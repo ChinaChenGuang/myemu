@@ -12,6 +12,9 @@
 {% for macro in define_list | default([]) %}
   +define+{{ macro }} \
 {% endfor %}
+{% if wipe_modules | default([]) %}
+  +ModuleStub+{{ wipe_modules | join('+') }} \
+{% endif %}
 {% for opt in opts %}
   {{ opt }} \
 {% endfor %}

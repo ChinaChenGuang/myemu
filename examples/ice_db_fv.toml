@@ -3,7 +3,7 @@
 
 [env]
 emu_root = '/proj/soc/emu'
-setup_scripts = ['$EMU_ROOT/env/setup_palladium.csh']
+setup_scripts = ['env/setup_palladium.csh']
 bsub = false
 queues = ['verif_r8', 'design_r8']
 
@@ -22,10 +22,9 @@ emu_z2 = { host = 'emu_z2', et3confg = 'match3/scd.et3confg.emu_z2' }
 [database]
 name = 'base_fv'
 netlist = 'soc_rtl_v1'
-desc = 'FV debug database reusing soc_rtl_v1'
 
 [precomp]
-clocks_qel = '$EMU_ROOT/qel/clocks.qel'
+clocks_qel = 'qel/clocks.qel'
 keep_nets = ['dut_top.clk_gen.*']
 precompile_options = ['asyncReset']
 # module_stubs = ['gpu_core']           # 可选：1 份网表拆多 DB 时按模块裁剪（moduleStub）
@@ -35,12 +34,11 @@ precompile_options = ['asyncReset']
 flow = 'unified'
 compiler_options = ['visionMode FV']
 boards = '0-5'
-# symmetric_boards = '0-17'
-# target_compile_scripts = ['$EMU_ROOT/qel/target_assign.qel']
+# target_compile_scripts = ['qel/target_assign.qel']
 # ice_prepare = false
 
 [sim]
-tcl_file = '$EMU_ROOT/sim/run_ice.tcl'
+tcl_file = 'sim/run_ice.tcl'
 opts = ['-fsdb']
 pm_mode = 'la'
 run_cmd = 'run'
@@ -54,21 +52,18 @@ continuous_upload = true
 time_unit = 'ns'
 trigger_pos = 50
 probe_scripts = [
-  '$EMU_ROOT/sim/probes_clk.tcl',
-  '$EMU_ROOT/sim/probes_cpu.tcl',
+  'sim/probes_clk.tcl',
+  'sim/probes_cpu.tcl',
 ]
 probes = [
   'probe -create -depth 2 tb_top.u_dut',
 ]
 
 [sim.tdf]
-scope = 'tb_top.u_dut'
-triggers = [
-  'err_flag == 1',
-]
+tdf_file = 'sim/trigger.tdf'
 halt_on_trigger = true
 
 [release]
-dest_dir = '$EMU_ROOT/release'
+dest_dir = 'release'
 include = ['xe_db', 'import.qel', 'precompile.qel', 'compile.qel', 'sim.csh']
 exclude = ['*.tmp', '*.bak']

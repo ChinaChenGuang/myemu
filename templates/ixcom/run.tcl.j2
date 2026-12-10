@@ -56,17 +56,11 @@ if { [file exists "{{ tcl_file }}"] } {
     exit 1
 }
 {% endif %}
-{% for line in user_command_pre_run %}
-{{ line }}
-{% endfor %}
 {% if run_cmd %}
 
 # Execute run command
 {{ run_cmd }}
 {% endif %}
-{% for line in user_command_post_run %}
-{{ line }}
-{% endfor %}
 {% if auto_exit %}
 exit
 {% endif %}
