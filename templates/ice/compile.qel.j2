@@ -16,7 +16,6 @@ emulatorConfiguration -add {file {{ et3confg }}}{% if boards %} {boards {{ board
 emulatorConfiguration -add {host {{ emu_host }}}{% if boards %} {boards {{ boards }}}{% endif %}
 
 {% endif %}
-{% include 'shared/_symmetric_config.qel.j2' %}
 {% if flow == 'ppc' and use_lsf %}
 set PPC(computeFarm) "auto"
 {% endif %}

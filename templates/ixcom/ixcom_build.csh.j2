@@ -18,38 +18,23 @@ setenv XE_BOARDS '{{ boards }}'
 
 {{ cmd | default('ixcom') }} \
   +sv -ua -libmaprc {{ libmaprc | default('libmaprc') }} \
-  +dut+{{ design_top }}{% if clk_module %}+{{ clk_module }}{% endif %} \
-  -top {{ testbench_top }} \
+  +dut+{{ top }}{% if clk_module %}+{{ clk_module }}{% endif %} \
+  -top {{ top }} \
 {% if clk_module %}
   -top {{ clk_module }} \
   -timescale {{ clk_timescale }} \
 {% endif %}
-  {% if hw_mode %}+1xua {% endif %}+targetTop+{{ testbench_top }} -rtlNameForGenerate +tran_relax +tb_import_systf+stop \
+  {% if hw_mode %}+1xua {% endif %}+targetTop+{{ top }} -rtlNameForGenerate +tran_relax +tb_import_systf+stop \
   +ignoreSimVerCheck -rtlchk warn \
 {% if vaelab_opts or parallel_hdlice or clk_module %}
   -vaelabargs "{% if vaelab_opts %}{{ vaelab_opts | join(' ') }} {% endif %}{% if parallel_hdlice %}-parallel {{ parallel_hdlice }} {% endif %}-keepAllFlipFlop{% if clk_module %} -iscDelay={{ clk_module }}{% endif %}" \
 {% endif %}
-{% if hw_mode and use_custom_impt_qel %}
-  -xeCompile import=import.qel \
-{% endif %}
-{% if hw_mode and use_custom_comp_qel %}
-  -xeCompile compile=compile.qel \
-{% endif %}
-{% if hw_mode and xecompile_opts %}
-  -xecompileargs "{{ xecompile_opts | join(' ') }}" \
-{% endif %}
-{% if dump_mode == 'offline' %}
-  -enableLWD \
-{% endif %}
+{% for mod in wipe_modules | default([]) %}
+  -bbcell {{ mod }} \
+{% endfor %}
 {% for opt in opts %}
   {{ opt }} \
 {% endfor %}
   -l ixcom_build.log
 set rc = $status
 if ( $rc != 0 ) exit $rc
-
-{% if dump_mode == 'offline' %}
-{{ cmd | default('ixcom') }} -target lwdmodel -l ixcom_lwd.log
-set rc = $status
-if ( $rc != 0 ) exit $rc
-{% endif %}

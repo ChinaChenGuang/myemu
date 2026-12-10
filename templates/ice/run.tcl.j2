@@ -25,9 +25,6 @@ if { [file exists "{{ script }}"] } {
     exit 1
 }
 {% endfor %}
-{% for line in user_command_post_download %}
-{{ line }}
-{% endfor %}
 {% if wave.enable %}
 
 # Configure waveform trace buffer ({{ wave.name }})
@@ -81,17 +78,11 @@ if { [file exists "{{ tcl_file }}"] } {
     exit 1
 }
 {% endif %}
-{% for line in user_command_pre_run %}
-{{ line }}
-{% endfor %}
 {% if run_cmd %}
 
 # Execute run command
 {{ run_cmd }}
 {% endif %}
-{% for line in user_command_post_run %}
-{{ line }}
-{% endfor %}
 {% if wave.enable and (run_cmd or auto_exit) %}
 
 # Flush and finalize waveform database

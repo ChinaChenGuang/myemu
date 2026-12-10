@@ -3,13 +3,11 @@
 
 [database]
 name = 'base_ixcom'
-design_top = 'dut_top'
-testbench_top = 'tb_top'
-desc = 'min system IXCOM/SA database'
+top = 'tb_dut_top'
 
 [env]
 emu_root = '/proj/soc/emu'
-setup_scripts = ['$EMU_ROOT/env/setup_palladium.csh']
+setup_scripts = ['env/setup_palladium.csh']
 bsub = false
 queues = ['verif_r8', 'design_r8']
 
@@ -42,23 +40,22 @@ vlog_opts = ['-timescale 1ns/1ps']
 [[analysis.module]]
 name = 'dut_top'
 worklib = 'dut_lib'
-verilog_filelist = ['$EMU_ROOT/rtl/flist/dut_verilog_flat.f']
-vhdl_filelist = ['$EMU_ROOT/rtl/flist/dut_vhdl_flat.f']
+verilog_filelist = ['rtl/flist/dut_verilog_flat.f']
+vhdl_filelist = ['rtl/flist/dut_vhdl_flat.f']
 
 [[analysis.module]]
 name = 'tb_top'
 worklib = 'tb_lib'
-verilog_filelist = ['$EMU_ROOT/tb/flist/tb_verilog_flat.f']
+verilog_filelist = ['tb/flist/tb_verilog_flat.f']
 
 [ixcom]
 parallel_hdlice = 4
-dump_mode = 'online'
 
 [comp]
 boards = '0-5'
 
 [sim]
-tcl_file = '$EMU_ROOT/sim/run_sa.tcl'
+tcl_file = 'sim/run_sa.tcl'
 # run_cmd = 'run'           # 可选：留空则由 run_sa.tcl 或 Xcelium 交互控制
 # auto_exit = false
 
@@ -67,6 +64,6 @@ enable = false
 name = 'wave'
 
 [release]
-dest_dir = '$EMU_ROOT/release'
+dest_dir = 'release'
 include = ['xc_work', 'WORK', 'sim.csh']
 exclude = ['*.tmp', '*.bak']

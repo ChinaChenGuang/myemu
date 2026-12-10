@@ -5,15 +5,13 @@
 name = 'soc_rtl_v1'
 design_top = 'dut_top'
 testbench_top = 'tb_top'
-desc = 'min system RTL netlist'
 
 [database]
 name = 'base'
-desc = 'min system ICE database'
 
 [env]
 emu_root = '/proj/soc/emu'
-setup_scripts = ['$EMU_ROOT/env/setup_palladium.csh']
+setup_scripts = ['env/setup_palladium.csh']
 bsub = false
 queues = ['verif_r8', 'design_r8']
 
@@ -50,21 +48,21 @@ vlog_opts = ['-timescale 1ns/1ps']
 name = 'dut_top'
 worklib = 'dut_lib'
 verilog_filelist = [
-  '$EMU_ROOT/rtl/flist/dut_verilog_flat.f',
-  '$EMU_ROOT/rtl/flist/palladium/mmp.f',
-  '$EMU_ROOT/rtl/flist/palladium/memory_module.f',
+  'rtl/flist/dut_verilog_flat.f',
+  'rtl/flist/palladium/mmp.f',
+  'rtl/flist/palladium/memory_module.f',
 ]
-vhdl_filelist = ['$EMU_ROOT/rtl/flist/dut_vhdl_flat.f']
+vhdl_filelist = ['rtl/flist/dut_vhdl_flat.f']
 define_list = ['DUT_ICE']
 
 [[analysis.module]]
 name = 'tb_top'
 worklib = 'tb_lib'
-verilog_filelist = ['$EMU_ROOT/tb/flist/tb_verilog_flat.f']
+verilog_filelist = ['tb/flist/tb_verilog_flat.f']
 define_list = ['ICE_TB']
 
 [precomp]
-clocks_qel = '$EMU_ROOT/qel/clocks.qel' # 由 tools/emu_gen_clocks 解析 DE 时钟表格生成
+clocks_qel = 'qel/clocks.qel' # 由 tools/emu_gen_clocks 解析 DE 时钟表格生成
 keep_nets = ['dut_top.clk_gen.*']
 precompile_options = ['asyncReset']
 # module_stubs = ['gpu_core']           # 可选：按模块裁剪（moduleStub）
@@ -74,11 +72,10 @@ precompile_options = ['asyncReset']
 flow = 'unified'
 compiler_options = ['visionMode FV']
 boards = '0-5'
-# symmetric_boards = '0-17' # 可选：启用单机 symmetric compile 扩域（写 'ALL' 则扩到整机）
 # compile_cmd = 'compile'
 
 [sim]
-tcl_file = '$EMU_ROOT/sim/run_ice.tcl'
+tcl_file = 'sim/run_ice.tcl'
 opts = ['-fsdb']
 # pm_mode = 'la'            # 可选：'la' / 'stb' / 'vd'
 # run_cmd = 'run'           # 可选：留空则由 tcl_file 或 XE> 交互控制
@@ -92,6 +89,6 @@ time_unit = 'ns'
 trigger_pos = 50
 
 [release]
-dest_dir = '$EMU_ROOT/release'
+dest_dir = 'release'
 include = ['xe_db', 'import.qel', 'precompile.qel', 'compile.qel', 'sim.csh']
 exclude = ['*.tmp', '*.bak']
