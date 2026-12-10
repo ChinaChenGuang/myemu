@@ -15,6 +15,15 @@ When designing, editing, or reviewing anything related to Cadence Palladium (ICE
 - **Keep `kemu` core lean**: Standalone preprocessing utilities (filelist cleaning, `computeFarm.json` generation, DE clock-table to `clocks.qel` conversion) belong under `tools/` sharing the same `database.toml`.
 - **Strict over flexible (no redundant syntax)**: Keep CLI flags, config schema, and interfaces rigid and canonical—never add redundant compatibility aliases, fallback shims, or dual-input conveniences (e.g., use `--db` only, never `-db` + `--db`). Fewer branches mean less code and lower maintenance cost; `kemu` is a simple, maintainable template-rendering and executable-script scheduling tool, not a flexible general-purpose framework.
 
+## Git Collaboration, Pull Request & Review Workflow
+
+This repository has multiple contributors (`ChinaChenGuang`, `bigxun`). Always follow strict GitHub Flow:
+
+- **Never commit or push directly to `main`**: Always branch from the latest `main` (`git switch main && git pull` -> `git switch -c <type>/<topic>`, where `<type>` is `feat`, `fix`, `docs`, or `refactor`).
+- **PR & collaborator review required before merge**: Never merge directly. Push the branch (`git push -u origin <branch>`), create a GitHub Pull Request into `main` (`gh pr create --base main --head <branch>`), and explicitly request review from the collaborator (`--reviewer bigxun` when authored by `ChinaChenGuang`, or `--reviewer ChinaChenGuang` when authored by `bigxun`).
+- **Wait for explicit approval before merging**: Do **not** merge any PR into `main` until the collaborator has reviewed and approved the changes. Address any review comments with follow-up commits on the same PR branch and wait for approval before merging.
+- **Sync after merge**: After a PR is merged, switch back to `main`, run `git pull origin main`, and clean up the merged branch.
+
 ## Beginner-Friendly Line-by-Line Code Review
 
 When the user asks for a code review (`review` / `审查` / `讲解代码`), treat the user as a complete beginner with zero prior programming or project background and follow **interactive, function-scoped pacing**:
