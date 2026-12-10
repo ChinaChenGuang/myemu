@@ -19,11 +19,16 @@ CLI 参数 + database.toml -> Python 解析与严格校验 -> Jinja2 渲染 xxx.
 
 ## 2. 团队协作规范（GitHub Flow）
 
-1. **`main` 保护**：`main` 分支永远保持可用，禁止直接 `git push origin main`；在 GitHub 开启 Branch Protection，要求所有改动通过 Pull Request (PR) 合入。
-2. **分支开发**：每次开工从最新 `main` 切出独立分支（`feat/<模块>`、`fix/<问题>`、`docs/<文档>`、`refactor/<重构>`），单分支只聚焦一件事。
-3. **PR 审阅与测试门禁**：涉及 CLI、TOML 规范、模板或删改已有流程的改动，先推分支开 PR 让协作者审阅确认，跑通单元测试后再 Merge；合并后双方执行 `git switch main && git pull`。
-4. **运行环境隔离**：实际跑 Palladium 项目的目录固定在稳定 tag / commit（如 `v0.1`），与日常开发分支分离，避免开发改动打断正在运行的环境。
-5. **当前阶段说明**：当前处于**规则与规范对齐期**，已暂时清理旧版 Python 代码，待协作者就 `PLAN.md`、`TOML_SPEC.md` 与 `templates/ixcom/` 达成一致后再按里程碑启动编码。
+`main` 分支永远保持可用，**禁止直接向 `main` 提交或推送**；每次开发都按以下 6 步走独立新分支（绝不复用已合并的旧分支）：
+
+1. **拉取最新代码**：`git switch main && git pull origin main`。
+2. **新建清晰分支**：`git switch -c <type>/<topic>`（如 `feat/...`、`fix/...`、`docs/...`、`refactor/...`），单分支只聚焦一件事。
+3. **本地开发并提交**：在该分支完成修改与验证后执行 `git commit`。
+4. **推送到 GitHub**：`git push -u origin <分支名>`。
+5. **发起 PR 并请求协作者 Review**：向 `main` 发起 Pull Request，指定协作者 Review；跑通单元测试并等待对方明确 Approve 同意后再 Merge（有评审意见则在原 PR 分支继续修改推送）。
+6. **合并与清理**：Merge 到 `main` 后删除远程分支与本地分支（`git push origin --delete <分支名>`、`git switch main && git pull origin main --prune && git branch -d <分支名>`）；推荐在 GitHub 仓库设置开启 *Automatically delete head branches* 自动删除已合并的远程分支。
+7. **运行环境隔离**：实际跑 Palladium 项目的目录固定在稳定 tag / commit（如 `v0.1`），与日常开发分支分离，避免开发改动打断正在运行的环境。
+8. **当前阶段说明**：当前处于**规则与规范对齐期**，已暂时清理旧版 Python 代码，待协作者就 `PLAN.md`、`TOML_SPEC.md` 与 `templates/ixcom/` 达成一致后再按里程碑启动编码。
 
 ---
 

@@ -17,12 +17,14 @@ When designing, editing, or reviewing anything related to Cadence Palladium (ICE
 
 ## Git Collaboration, Pull Request & Review Workflow
 
-This repository has multiple contributors (`ChinaChenGuang`, `bigxun`). Always follow strict GitHub Flow:
+This repository has multiple contributors (`ChinaChenGuang`, `bigxun`). Always follow this strict 6-step GitHub Flow—never commit or push directly to `main`, and always create a fresh branch for every new task (never reuse a merged branch):
 
-- **Never commit or push directly to `main`**: Always branch from the latest `main` (`git switch main && git pull` -> `git switch -c <type>/<topic>`, where `<type>` is `feat`, `fix`, `docs`, or `refactor`).
-- **PR & collaborator review required before merge**: Never merge directly. Push the branch (`git push -u origin <branch>`), create a GitHub Pull Request into `main` (`gh pr create --base main --head <branch>`), and explicitly request review from the collaborator (`--reviewer bigxun` when authored by `ChinaChenGuang`, or `--reviewer ChinaChenGuang` when authored by `bigxun`).
-- **Wait for explicit approval before merging**: Do **not** merge any PR into `main` until the collaborator has reviewed and approved the changes. Address any review comments with follow-up commits on the same PR branch and wait for approval before merging.
-- **Sync after merge**: After a PR is merged, switch back to `main`, run `git pull origin main`, and clean up the merged branch.
+1. **Pull latest `main`**: Start every task from an up-to-date `main` (`git switch main && git pull origin main`).
+2. **Create a fresh branch**: Cut a clearly named branch (`git switch -c <type>/<topic>`, e.g. `feat/...`, `fix/...`, `docs/...`, `refactor/...`).
+3. **Develop & commit locally**: Make focused edits and `git commit` on that branch.
+4. **Push the branch**: Push to GitHub (`git push -u origin <branch>`).
+5. **Open a PR & request collaborator review**: Create a Pull Request into `main` (`gh pr create --base main --head <branch>`) and request review (`--reviewer bigxun` when authored by `ChinaChenGuang`, or `--reviewer ChinaChenGuang` when authored by `bigxun`). Wait for explicit approval before merging; push follow-up fixes to the same PR branch if changes are requested.
+6. **Delete remote & local branch after merge**: Once merged into `main`, delete the remote branch (`git push origin --delete <branch>`, if not auto-deleted by GitHub), switch back to `main`, run `git pull origin main --prune`, and delete the local branch (`git branch -d <branch>`).
 
 ## Beginner-Friendly Line-by-Line Code Review
 
