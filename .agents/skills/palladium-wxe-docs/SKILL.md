@@ -10,7 +10,7 @@ description: >-
 
 # Cadence Palladium (WXE 24.05) Official Docs Lookup & Reference
 
-## 1. Authoritative Local Manuals (`/home/chen/proj/Cadence/wxe_doc/`)
+## 1. Authoritative Local Manuals (`/home/wangcx/Project/Cadence/wxe_doc/`)
 
 | Manual | Scope | Use For |
 |---|---|---|
@@ -28,11 +28,11 @@ Before writing or changing any Palladium command, flag, QEL line, or config sche
 
 1. **Locate the section** via outline:
    ```bash
-   mutool show /home/chen/proj/Cadence/wxe_doc/<manual>.pdf outline | grep -i "<keyword>"
+   mutool show /home/wangcx/Project/Cadence/wxe_doc/<manual>.pdf outline | grep -i "<keyword>"
    ```
 2. **Extract and read exact pages** (never extrapolate flags from memory or Xcelium/VCS habits):
    ```bash
-   pdftotext /home/chen/proj/Cadence/wxe_doc/<manual>.pdf - | python3 -c "
+   pdftotext /home/wangcx/Project/Cadence/wxe_doc/<manual>.pdf - | python3 -c "
    import sys
    pages = sys.stdin.read().split('\x0c')
    for i, p in enumerate(pages, 1):

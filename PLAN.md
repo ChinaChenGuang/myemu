@@ -13,7 +13,7 @@ CLI 参数 + database.toml -> Python 解析与严格校验 -> Jinja2 渲染 xxx.
 **开发原则**：
 1. **宁可死板也不留冗余写法**：CLI 与配置规范保持严格单一，不引入兼容别名、兜底分支或双形态写法；核心定位是简单可维护的模板渲染与可执行脚本调度工具，而不是“灵活”的通用框架。
 2. **简单易懂、可维护**：生成的 `.csh` / `.tcl` / `libmap.rc` 直观可读，工程师能直接看懂生成产物并快速排查问题。
-3. **官方手册强对齐**：所有命令行选项、QEL/XEL/Tcl 语句与 `computeFarm.json` 结构均以 `/home/chen/proj/Cadence/wxe_doc/` 官方 WXE 24.05 手册为唯一准绳。
+3. **官方手册强对齐**：所有命令行选项、QEL/XEL/Tcl 语句与 `computeFarm.json` 结构均以 `/home/wangcx/Project/Cadence/wxe_doc/` 官方 WXE 24.05 手册为唯一准绳。
 
 ---
 
@@ -38,7 +38,8 @@ CLI 参数 + database.toml -> Python 解析与严格校验 -> Jinja2 渲染 xxx.
 - **内置工具命令**（版本通过 `[env].setup_scripts` 的 `PATH` 控制，均核对 WXE 24.05 手册）：
   - **分析**：`vlan`（Verilog/SV，`xecmdref.pdf` P1007–P1008）、`vhan`（VHDL，`xecmdref.pdf` P972–P973）、`libmap.rc`（`compileIXCOM.pdf` P32–P34）；
   - **时钟**：`ixclkgen`（消费 `tools/emu_gen_clocks` 生成的 `clocks.qel`，`compileIXCOM.pdf` P286, P311）；
-  - **编译**：单次 `ixcom`（兼容 SA 与 ICE/Target 场景，`compileIXCOM.pdf` P17–P50, P189–P216, P311，`xecmdref.pdf` P1058；不可综合模块裁剪通过 `[analysis].wipe_modules` 渲染为 `-bbcell <mod>`，`compileIXCOM.pdf` P46–P48）；
+  - **编译**：单次 `ixcom`（兼容 SA 与 ICE/Target 场景，`compileIXCOM.pdf` P17–P50, P189–P216, P311，`xecmdref.pdf` P1058；不可综合模块裁剪通过 `[analysis].wipe_modules` 渲染为 `-bbcell <mod>`，`compileIXCOM.pdf` P46–P48）；SA 模式软件部分编译使用 `xrun`（Compile for SA Mode）；
+  - **Verdi Lib库**：供 Verdi Debug 使用，`vhdlcom` 编译 VHDL 文件，`vericom` 编译 Verilog 文件；
   - **仿真**：`xrun -R`（`DebuggingDesigns.pdf` P14，`xecmdref.pdf` P606, P812–P813）。
 - **严格环境隔离**：Python 侧绝不读取外部 `os.environ`；路径锚点来自 `[env].emu_root`（相对路径自动挂到 `emu_root` 下，支持 `../`），TOML 变量引用严格只认 `${VAR}`（拒绝裸 `$VAR`）；生成的脚本采用 `#!/usr/bin/env tcsh` + `setenv` + `source` + 显式 `$status` 检查。
 - **调度方式**：LSF 参数仅在 `[env]` 全局配置一套（`bsub` / `queues` / `bsub_opts` / `[env.farm]`）；提供 `--gen-only` 选项仅渲染脚本而不执行。
