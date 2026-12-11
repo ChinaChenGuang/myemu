@@ -100,7 +100,7 @@ KEMU/
   - **`--act` 支持的动作**：
     - `analysis`：生成 `libmap.rc`、按需执行 `ixclkgen`（消费 `clocks.qel`）、并发执行 `vlan` / `vhan`。
     - `comp`：单次执行 `ixcom` 编译（支持 `[analysis].wipe_modules` -> `-bbcell`、`-vaelabargs`、硬件环境变量 `XE_HOST` / `XE_HOST_FILE` / `XE_BOARDS`）。
-    - `all`：顺序执行 `analysis` -> `comp`。
+    - `all`：顺序执行 `analysis` -> `comp` -> `swcomp`。
 
 ### 5.3 `kemu sim`
 - `kemu sim --db <db_name> --db-path <path> --simdir <path> --session <session_name> [--gen-only]`
