@@ -15,6 +15,17 @@ When designing, editing, or reviewing anything related to Cadence Palladium (ICE
 - **Keep `kemu` core lean**: Standalone preprocessing utilities (filelist cleaning, `computeFarm.json` generation, DE clock-table to `clocks.qel` conversion) belong under `tools/` sharing the same `database.toml`.
 - **Strict over flexible (no redundant syntax)**: Keep CLI flags, config schema, and interfaces rigid and canonical—never add redundant compatibility aliases, fallback shims, or dual-input conveniences (e.g., use `--db` only, never `-db` + `--db`). Fewer branches mean less code and lower maintenance cost; `kemu` is a simple, maintainable template-rendering and executable-script scheduling tool, not a flexible general-purpose framework.
 
+## Git Collaboration, Pull Request & Review Workflow
+
+This repository has multiple contributors (`ChinaChenGuang`, `bigxun`). Always follow this strict 6-step GitHub Flow—never commit or push directly to `main`, and always create a fresh branch for every new task (never reuse a merged branch):
+
+1. **Pull latest `main`**: Start every task from an up-to-date `main` (`git switch main && git pull origin main`).
+2. **Create a fresh branch**: Cut a clearly named branch (`git switch -c <type>/<topic>`, e.g. `feat/...`, `fix/...`, `docs/...`, `refactor/...`).
+3. **Develop & commit locally**: Make focused edits and `git commit` on that branch.
+4. **Push the branch**: Push to GitHub (`git push -u origin <branch>`).
+5. **Open a PR & request collaborator review**: Create a Pull Request into `main` (`gh pr create --base main --head <branch>`) and request review (`--reviewer bigxun` when authored by `ChinaChenGuang`, or `--reviewer ChinaChenGuang` when authored by `bigxun`). Wait for explicit approval before merging; push follow-up fixes to the same PR branch if changes are requested.
+6. **Delete remote & local branch after merge**: Once merged into `main`, delete the remote branch (`git push origin --delete <branch>`, if not auto-deleted by GitHub), switch back to `main`, run `git pull origin main --prune`, and delete the local branch (`git branch -d <branch>`).
+
 ## Beginner-Friendly Line-by-Line Code Review
 
 When the user asks for a code review (`review` / `审查` / `讲解代码`), treat the user as a complete beginner with zero prior programming or project background and follow **interactive, function-scoped pacing**:
