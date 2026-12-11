@@ -73,6 +73,10 @@ KEMU/
 │       ├── analysis_vlan.csh.j2
 │       ├── analysis_vhan.csh.j2
 │       ├── ixcom_build.csh.j2  # 单次编译模板（ixcom）
+│       ├── compilerOptions.qel.j2  # 编译配置模板
+│       ├── tieNet.qel.j2       # tieNet 生成模板
+│       ├── keepNet.qel.j2      # keepNet 生成模板
+│       ├── instanceStub.qel.j2 # instanceStub 生成模板
 │       ├── sim.csh.j2
 │       └── run.tcl.j2
 ├── tools/                      # 解耦的独立专属脚本工具（共用 database.toml）
