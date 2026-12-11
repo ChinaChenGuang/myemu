@@ -13,7 +13,7 @@ CLI 参数 + database.toml -> Python 解析与严格校验 -> Jinja2 渲染 xxx.
 **开发原则**：
 1. **宁可死板也不留冗余写法**：CLI 与配置规范保持严格单一，不引入兼容别名、兜底分支或双形态写法；核心定位是简单可维护的模板渲染与可执行脚本调度工具，而不是“灵活”的通用框架。
 2. **简单易懂、可维护**：生成的 `.csh` / `.tcl` / `libmap.rc` 直观可读，工程师能直接看懂生成产物并快速排查问题。
-3. **官方手册强对齐**：所有命令行选项、QEL/XEL/Tcl 语句与 `computeFarm.json` 结构均以 `/home/wangcx/Project/Cadence/wxe_doc/` 官方 WXE 24.05 手册为唯一准绳。
+3. **官方手册强对齐**：所有命令行选项、QEL/XEL/Tcl 语句与 `computeFarm.json` 结构均以 `../../Cadence/wxe_doc/` 官方 WXE 24.05 手册为唯一准绳。
 
 ---
 
