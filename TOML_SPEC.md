@@ -4,16 +4,15 @@
 
 ---
 
-## 1. 设计约定（仅 8 个 Section）
+## 1. 设计约定（仅 7 个 Section）
 
-1. **职责单一、无冗余语法**：全面收敛为 **IXCOM 统一流（兼容 ICE / Target / SpeedBridge 场景）**，删掉独立 ICE 段，仅保留 8 个顶层 Section：
+1. **职责单一、无冗余语法**：全面收敛为 **IXCOM 统一流（兼容 ICE / Target / SpeedBridge 场景）**，删掉独立 ICE 段与 filelist 清洗职责，仅保留 7 个顶层 Section：
 
 | Section | 职责定位 | 核心字段 |
 |---|---|---|
 | `[database]` | Database 身份与唯一顶层 | `name`、`top` |
 | `[env]` / `[env.vars]` / `[env.farm]` | 运行环境、变量与全局 LSF 调度 | `emu_root`、`setup_scripts`、`bsub`、`queues`、`bsub_opts`、`[env.vars]`、`[env.farm]` |
 | `[emulator]` / `[emulator.machines]` | Palladium 硬件机器池与激活目标 | `active`、`target_system`、`[emulator.machines]`（`host`、`et3confg`、可选 `target_system`） |
-| `[filelist]` | 源码清洗规则（供 `tools/emu_filelist_process` 使用） | `delete`、`replace` |
 | `[analysis]` / `[[analysis.module]]` | RTL/TB 分析与不可综合模块裁剪 | `max_workers`、`vlog_opts`、`vhdl_opts`、`define_list`、`wipe_modules`、`module` |
 | `[ixcom]` | `ixcom` 编译、板卡分配、Stub 与时钟 | `boards`、`hw_mode`、`parallel_hdlice`、`vaelab_opts`、`instance_stubs`、`compiler_options`、`tie_nets`、`keep_nets`、`clocks_qel`、`opts` |
 | `[sim]` / `[sim.wave]` / `[sim.tdf]` | 运行期仿真、波形与手工触发定义 | `tcl_file`、`opts`、`target_run_scripts`、`run_cmd`、`auto_exit`、`extra_lines`、`wave`、`tdf` |
@@ -71,16 +70,7 @@
 
 ---
 
-### 2.4 `[filelist]` — 源码清洗规则（供独立工具使用）
-
-| 字段 | 类型 | 必填 | 默认值 | 说明 |
-|---|---|---|---|---|
-| `delete` | list[str] | 否 | `[]` | 正则列表；命中任意一条的行被删除（先执行） |
-| `replace` | list[list[str]] | 否 | `[]` | 有序二元数组 `[['old_regex', 'new_str'], ...]`（后执行） |
-
----
-
-### 2.5 `[analysis]` 与 `[[analysis.module]]` — 模块分析与裁剪（`vlan` / `vhan`）
+### 2.4 `[analysis]` 与 `[[analysis.module]]` — 模块分析与裁剪（`vlan` / `vhan`）
 
 对应 `kemu build --act analysis`（生成 `libmap.rc` 并并发执行 `vlan` / `vhan`，`compileIXCOM.pdf` P32–P34、`xecmdref.pdf` P972, P1007）。
 
@@ -95,11 +85,11 @@
 | `wipe_modules` | list[str] | 否 | `[]` | 不可综合/模拟模块裁剪名单，在 `ixcom` 中逐项渲染为 `-bbcell <mod>` 删除定义与全部例化（`compileIXCOM.pdf` P46–P48） |
 
 `[[analysis.module]]` 单项字段（`build --act analysis|all` 时至少配置 1 项）：
-- `name`（必填）、`worklib`（默认同 `name`，写入 `libmap.rc`）、`verilog_filelist` / `vhdl_filelist`（至少填一项）、模块级 `define_list` / `vlog_opts` / `vhdl_opts`（追加在全局之后）。
+- `name`（必填）、`worklib`（默认同 `name`，写入 `libmap.rc`）、`verilog_filelist` / `vhdl_filelist`（至少填一项；直接消费 DE 交付的干净可编译 filelist，`kemu` 不做 filelist 清洗）、模块级 `define_list` / `vlog_opts` / `vhdl_opts`（追加在全局之后）。
 
 ---
 
-### 2.6 `[ixcom]` — IXCOM 编译配置（`ixcom` / `ixclkgen`）
+### 2.5 `[ixcom]` — IXCOM 编译配置（`ixcom` / `ixclkgen`）
 
 对应 `kemu build --db <db_name> --comdir <path> --act <analysis|comp|all> [--gen-only]`。
 
@@ -118,7 +108,7 @@
 
 ---
 
-### 2.7 `[sim]`、`[sim.wave]` 与 `[sim.tdf]` — 运行期仿真（`xrun -R`）
+### 2.6 `[sim]`、`[sim.wave]` 与 `[sim.tdf]` — 运行期仿真（`xrun -R`）
 
 对应 `kemu sim --db <db_name> --db-path <path> --simdir <path> --session <name> [--gen-only]`（`DebuggingDesigns.pdf` P14、`xecmdref.pdf` P606, P812–P813, P833–P859）。
 
@@ -128,7 +118,7 @@
 
 ---
 
-### 2.8 `[release]` — 发布打包配置
+### 2.7 `[release]` — 发布打包配置
 
 对应 `kemu release --db <db_name> --comdir <path> --type <tar|DB>`（收集 `<comdir>/database/<database.name>/` 下的文件，缺失任意 `include` 项即报错中止）：
 - `dest_dir`（必填）、`db_prefix`（默认 `'database'`）、`include`（必填）、`exclude`（通配符排除列表）。

@@ -24,16 +24,6 @@ target_system = 'Z2'
 horizon_z2 = { host = 'horizon_z2', et3confg = '/match3/scd.et3confg' }
 emu_z2 = { host = 'emu_z2', et3confg = 'match3/scd.et3confg.emu_z2' }
 
-[filelist]
-delete = [
-  'sim_only_model\.sv$',
-  '^\s*//',
-]
-replace = [
-  ['rtl/mem/sram_behav\.v', 'emu/mem/sram_emu.v'],
-  ['\+define\+SIM_ONLY', '+define+PALLADIUM'],
-]
-
 [analysis]
 define_list = ['PALLADIUM']
 vlog_opts = ['-timescale 1ns/1ps']
