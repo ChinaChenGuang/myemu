@@ -27,21 +27,21 @@ if { [file exists "{{ script }}"] } {
 {% for line in wave.probes %}
 {{ line }}
 {% endfor %}
-{% if tdf_path %}
+{% if tdf.tdf_file %}
 
 # Load & enable SDL trigger definition (.tdf, xecmdref.pdf P833/P839/P842/P849/P859)
-if { [file exists "{{ tdf_path }}"] } {
+if { [file exists "{{ tdf.tdf_file }}"] } {
 {% if tdf.auto_probe %}
     sdl -auto on
 {% endif %}
 {% if tdf.halt_on_trigger %}
     sdl -haltOnTrigger 1
 {% endif %}
-    sdl -setFile "{{ tdf_path }}"
+    sdl -setFile "{{ tdf.tdf_file }}"
     sdl -load
     sdl -enable
 } else {
-    puts "ERROR: SDL trigger file not found: {{ tdf_path }}"
+    puts "ERROR: SDL trigger file not found: {{ tdf.tdf_file }}"
     exit 1
 }
 {% endif %}

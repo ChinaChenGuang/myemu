@@ -1,5 +1,5 @@
-# KEMU IXCOM (SA) 示例配置（日常单文件无需单独 netlist TOML，全程位于 <comdir>/database/<database.name>/）
-# 完整可选字段与高级覆写说明见 TOML_SPEC.md
+# KEMU IXCOM 统一流示例配置（兼容 SA 与 ICE/Target 场景）
+# 完整字段规范见 TOML_SPEC.md
 
 [database]
 name = 'base_ixcom'
@@ -13,7 +13,8 @@ queues = ['verif_r8', 'design_r8']
 
 [env.vars]
 XE_SA_FAST_DOWNLOAD = '1'
-# DBE_HOST = 'dbengine_host' # 可选，通过官方 DBE_HOST 环境变量指定 DBEngine 主机
+# RTL_TAG = 'rtl0.5_0818'          # 可在路径中用 ${RTL_TAG} 引用
+# DBE_HOST = 'dbengine_host'       # 可选：指定 DBEngine 主机
 
 [emulator]
 active = 'horizon_z2'
@@ -36,6 +37,7 @@ replace = [
 [analysis]
 define_list = ['PALLADIUM']
 vlog_opts = ['-timescale 1ns/1ps']
+# wipe_modules = ['aks_vsensor_top', 'aks_psensor_top']  # ixcom -bbcell 裁剪不可综合模块
 
 [[analysis.module]]
 name = 'dut_top'
@@ -49,19 +51,29 @@ worklib = 'tb_lib'
 verilog_filelist = ['tb/flist/tb_verilog_flat.f']
 
 [ixcom]
+boards = '0-11'
+hw_mode = true
 parallel_hdlice = 4
-
-[comp]
-boards = '0-5'
+# vaelab_opts = ['-keepRtlSymbol']
+# instance_stubs = ['tb_dut_top.u_dut.u_ana_phy']
+# compiler_options = ['compilerOption -add {SAProtocol CLASSIC}']
+# tie_nets = [['tb_dut_top.u_dut.test_mode', '0']]
+# keep_nets = ['tb_dut_top.u_dut.u_core.dbg_sig']
+# clocks_qel = 'qel/clocks.qel'    # 由 tools/emu_gen_clocks 解析时钟表格生成
+# opts = ['-xmvlogargs "-delay_trigger"', '-enableCrossLibPkgReference']
 
 [sim]
 tcl_file = 'sim/run_sa.tcl'
-# run_cmd = 'run'           # 可选：留空则由 run_sa.tcl 或 Xcelium 交互控制
+# run_cmd = 'run'                  # 可选：留空则由 run_sa.tcl 或交互终端控制
 # auto_exit = false
 
 [sim.wave]
 enable = false
 name = 'wave'
+
+# [sim.tdf]
+# tdf_file = 'sim/trigger.tdf'     # 仅支持引用手工编写的 .tdf 文件
+# halt_on_trigger = true
 
 [release]
 dest_dir = 'release'

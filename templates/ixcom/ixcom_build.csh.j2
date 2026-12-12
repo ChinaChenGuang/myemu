@@ -1,7 +1,8 @@
 {% include 'shared/_env_header.csh.j2' %}
 {## =========================================================================== ##}
-{## Stage: IXCOM Single-Step Compilation (ixcom)                                ##}
-{## Reference: compileIXCOM.pdf P19/P189-P190, xecmdref.pdf P1058, emulator.pdf P15-P16 ##}
+{## Stage: IXCOM Single-Pass Compilation (ixcom)                                ##}
+{## Reference: compileIXCOM.pdf P19/P42/P46-P48/P189-P190/P311,                 ##}
+{##            xecmdref.pdf P1058, emulator.pdf P15-P16 (WXE 24.05)             ##}
 {## =========================================================================== ##}
 mkdir -p ./WORK
 if ( $status != 0 ) exit $status
@@ -16,8 +17,8 @@ setenv XE_HOST '{{ emu_host }}'
 setenv XE_BOARDS '{{ boards }}'
 {% endif %}
 
-{{ cmd | default('ixcom') }} \
-  +sv -ua -libmaprc {{ libmaprc | default('libmaprc') }} \
+ixcom \
+  +sv -ua -libmaprc {{ libmaprc | default('libmap.rc') }} \
   +dut+{{ top }}{% if clk_module %}+{{ clk_module }}{% endif %} \
   -top {{ top }} \
 {% if clk_module %}
@@ -29,9 +30,12 @@ setenv XE_BOARDS '{{ boards }}'
 {% if vaelab_opts or parallel_hdlice or clk_module %}
   -vaelabargs "{% if vaelab_opts %}{{ vaelab_opts | join(' ') }} {% endif %}{% if parallel_hdlice %}-parallel {{ parallel_hdlice }} {% endif %}-keepAllFlipFlop{% if clk_module %} -iscDelay={{ clk_module }}{% endif %}" \
 {% endif %}
-{% for mod in wipe_modules | default([]) %}
+{% for mod in wipe_modules %}
   -bbcell {{ mod }} \
 {% endfor %}
+{% if instance_stubs %}
+  -instanceStubFile ./stubConfig \
+{% endif %}
 {% for opt in opts %}
   {{ opt }} \
 {% endfor %}

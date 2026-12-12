@@ -6,9 +6,9 @@
 mkdir -p ./WORK
 if ( $status != 0 ) exit $status
 
-{{ cmd | default('vhan') }} \
+vhan \
   -work {{ worklib }} \
-  -libmaprc {{ libmaprc | default('libmaprc') }} \
+  -libmaprc {{ libmaprc | default('libmap.rc') }} \
   -l analysis_{{ module_name }}_vhan.log \
 {% for opt in opts %}
   {{ opt }} \

@@ -6,18 +6,22 @@
 mkdir -p ./WORK
 if ( $status != 0 ) exit $status
 
-{{ cmd | default('vlan') }} \
+vlan -sv \
   -work {{ worklib }} \
-  -libmaprc {{ libmaprc | default('libmaprc') }} \
+  -libmaprc {{ libmaprc | default('libmap.rc') }} \
   -l analysis_{{ module_name }}_vlan.log \
-{% for macro in define_list | default([]) %}
+{% for macro in define_list %}
   +define+{{ macro }} \
 {% endfor %}
 {% for opt in opts %}
   {{ opt }} \
 {% endfor %}
 {% for fl in filelists %}
-  -f {{ fl }}{% if not loop.last %} \{% endif %}
+  -f {{ fl }}{% if not loop.last or extra_sources %} \{% endif %}
+
+{% endfor %}
+{% for src in extra_sources %}
+  {{ src }}{% if not loop.last %} \{% endif %}
 
 {% endfor %}
 set rc = $status

@@ -20,7 +20,7 @@ else
 endif
 {% endif %}
 
-{{ cmd | default('xrun') }} -R $DB_ARG \
+xrun -R $DB_ARG \
 {% for opt in opts %}
   {{ opt }} \
 {% endfor %}

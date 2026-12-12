@@ -1,0 +1,7 @@
+{## =========================================================================== ##}
+{## IXCOM Tie-Net QEL File (tieNet.qel) - sourced by compilerOptions.qel        ##}
+{## Reference: xecmdref.pdf P492-P493 (WXE 24.05)                               ##}
+{## =========================================================================== ##}
+{% for item in tie_nets %}
+tieNet -add {{ "{" }}{{ item[0] }} {{ item[1] }}{{ "}" }}
+{% endfor %}
