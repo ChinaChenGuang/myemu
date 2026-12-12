@@ -28,7 +28,3 @@ xrun -R $DB_ARG \
   -input {{ run_tcl | default('run.tcl') }}
 set rc = $status
 if ( $rc != 0 ) exit $rc
-{% for line in extra_lines %}
-{{ line }}
-if ( $status != 0 ) exit $status
-{% endfor %}

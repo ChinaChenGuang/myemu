@@ -5,12 +5,11 @@
 {## =========================================================================== ##}
 ixclkgen \
   -input {{ clocks_qel }} \
-  -output {{ clk_module }}.sv \
-  -module {{ clk_module }} \
-  -timescale {{ clk_timescale }} \
+  -output {{ clk_module | default('ixcom_clks', true) }}.sv \
+  -module {{ clk_module | default('ixcom_clks', true) }} \
+  -timescale {{ clk_timescale | default('1ps/1ps', true) }} \
   -use_ixc_clkgen \
-  -hierarchy "{{ clk_hierarchy }}"{% for opt in opts %} \
-  {{ opt }}{% endfor %}
+  -hierarchy "{{ clk_hierarchy }}"
 
 set rc = $status
 if ( $rc != 0 ) exit $rc

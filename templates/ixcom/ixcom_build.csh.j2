@@ -23,12 +23,12 @@ ixcom \
   -top {{ top }} \
 {% if clk_module %}
   -top {{ clk_module }} \
-  -timescale {{ clk_timescale }} \
+  -timescale {{ clk_timescale | default('1ps/1ps', true) }} \
 {% endif %}
-  {% if hw_mode %}+1xua {% endif %}+targetTop+{{ top }} -rtlNameForGenerate +tran_relax +tb_import_systf+stop \
+  +1xua +targetTop+{{ top }} -rtlNameForGenerate +tran_relax +tb_import_systf+stop \
   +ignoreSimVerCheck -rtlchk warn \
-{% if vaelab_opts or parallel_hdlice or clk_module %}
-  -vaelabargs "{% if vaelab_opts %}{{ vaelab_opts | join(' ') }} {% endif %}{% if parallel_hdlice %}-parallel {{ parallel_hdlice }} {% endif %}-keepAllFlipFlop{% if clk_module %} -iscDelay={{ clk_module }}{% endif %}" \
+{% if vaelab_opts or clk_module %}
+  -vaelabargs "{% if vaelab_opts %}{{ vaelab_opts | join(' ') }}{% endif %}{% if vaelab_opts and clk_module %} {% endif %}{% if clk_module %}-iscDelay={{ clk_module }}{% endif %}" \
 {% endif %}
 {% for mod in wipe_modules %}
   -bbcell {{ mod }} \

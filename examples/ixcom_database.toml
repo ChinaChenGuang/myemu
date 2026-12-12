@@ -1,4 +1,4 @@
-# KEMU IXCOM 统一流示例配置（兼容 SA 与 ICE/Target 场景）
+# KEMU IXCOM 统一流示例配置（精简 v1 基线）
 # 完整字段规范见 TOML_SPEC.md
 
 [database]
@@ -18,16 +18,15 @@ XE_SA_FAST_DOWNLOAD = '1'
 
 [emulator]
 active = 'horizon_z2'
-target_system = 'Z2'
 
 [emulator.machines]
 horizon_z2 = { host = 'horizon_z2', et3confg = '/match3/scd.et3confg' }
 emu_z2 = { host = 'emu_z2', et3confg = 'match3/scd.et3confg.emu_z2' }
 
 [analysis]
+# default_libmaprc = 'cfg/default_libmap.rc'
 define_list = ['PALLADIUM']
 vlog_opts = ['-timescale 1ns/1ps']
-# wipe_modules = ['aks_vsensor_top', 'aks_psensor_top']  # ixcom -bbcell 裁剪不可综合模块
 
 [[analysis.module]]
 name = 'dut_top'
@@ -42,9 +41,8 @@ verilog_filelist = ['tb/flist/tb_verilog_flat.f']
 
 [ixcom]
 boards = '0-11'
-hw_mode = true
-parallel_hdlice = 4
-# vaelab_opts = ['-keepRtlSymbol']
+# vaelab_opts = ['-parallel 64', '-keepRtlSymbol', '-keepAllFlipFlop']
+# wipe_modules = ['aks_vsensor_top', 'aks_psensor_top']
 # instance_stubs = ['tb_dut_top.u_dut.u_ana_phy']
 # compiler_options = ['compilerOption -add {SAProtocol CLASSIC}']
 # tie_nets = [['tb_dut_top.u_dut.test_mode', '0']]
@@ -54,16 +52,8 @@ parallel_hdlice = 4
 
 [sim]
 tcl_file = 'sim/run_sa.tcl'
-# run_cmd = 'run'                  # 可选：留空则由 run_sa.tcl 或交互终端控制
-# auto_exit = false
-
-[sim.wave]
-enable = false
-name = 'wave'
-
-# [sim.tdf]
-# tdf_file = 'sim/trigger.tdf'     # 仅支持引用手工编写的 .tdf 文件
-# halt_on_trigger = true
+# tdf_file = 'sim/trigger.tdf'
+# opts = []
 
 [release]
 dest_dir = 'release'
