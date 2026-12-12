@@ -1,5 +1,5 @@
-# KEMU IXCOM (SA) 示例配置（日常单文件无需单独 netlist TOML，全程位于 <comdir>/database/<database.name>/）
-# 完整可选字段与高级覆写说明见 TOML_SPEC.md
+# KEMU IXCOM 统一流示例配置（精简 v1 基线）
+# 完整字段规范见 TOML_SPEC.md
 
 [database]
 name = 'base_ixcom'
@@ -13,27 +13,18 @@ queues = ['verif_r8', 'design_r8']
 
 [env.vars]
 XE_SA_FAST_DOWNLOAD = '1'
-# DBE_HOST = 'dbengine_host' # 可选，通过官方 DBE_HOST 环境变量指定 DBEngine 主机
+# RTL_TAG = 'rtl0.5_0818'          # 可在路径中用 ${RTL_TAG} 引用
+# DBE_HOST = 'dbengine_host'       # 可选：指定 DBEngine 主机
 
 [emulator]
 active = 'horizon_z2'
-target_system = 'Z2'
 
 [emulator.machines]
 horizon_z2 = { host = 'horizon_z2', et3confg = '/match3/scd.et3confg' }
 emu_z2 = { host = 'emu_z2', et3confg = 'match3/scd.et3confg.emu_z2' }
 
-[filelist]
-delete = [
-  'sim_only_model\.sv$',
-  '^\s*//',
-]
-replace = [
-  ['rtl/mem/sram_behav\.v', 'emu/mem/sram_emu.v'],
-  ['\+define\+SIM_ONLY', '+define+PALLADIUM'],
-]
-
 [analysis]
+# default_libmaprc = 'cfg/default_libmap.rc'
 define_list = ['PALLADIUM']
 vlog_opts = ['-timescale 1ns/1ps']
 
@@ -49,19 +40,20 @@ worklib = 'tb_lib'
 verilog_filelist = ['tb/flist/tb_verilog_flat.f']
 
 [ixcom]
-parallel_hdlice = 4
-
-[comp]
-boards = '0-5'
+boards = '0-11'
+# vaelab_opts = ['-parallel 64', '-keepRtlSymbol', '-keepAllFlipFlop']
+# wipe_modules = ['aks_vsensor_top', 'aks_psensor_top']
+# instance_stubs = ['tb_dut_top.u_dut.u_ana_phy']
+# compiler_options = ['compilerOption -add {SAProtocol CLASSIC}']
+# tie_nets = [['tb_dut_top.u_dut.test_mode', '0']]
+# keep_nets = ['tb_dut_top.u_dut.u_core.dbg_sig']
+# clocks_qel = 'qel/clocks.qel'    # 由 tools/emu_gen_clocks 解析时钟表格生成
+# opts = ['-xmvlogargs "-delay_trigger"', '-enableCrossLibPkgReference']
 
 [sim]
 tcl_file = 'sim/run_sa.tcl'
-# run_cmd = 'run'           # 可选：留空则由 run_sa.tcl 或 Xcelium 交互控制
-# auto_exit = false
-
-[sim.wave]
-enable = false
-name = 'wave'
+# tdf_file = 'sim/trigger.tdf'
+# opts = []
 
 [release]
 dest_dir = 'release'

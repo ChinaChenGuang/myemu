@@ -20,7 +20,7 @@ else
 endif
 {% endif %}
 
-{{ cmd | default('xrun') }} -R $DB_ARG \
+xrun -R $DB_ARG \
 {% for opt in opts %}
   {{ opt }} \
 {% endfor %}
@@ -28,7 +28,3 @@ endif
   -input {{ run_tcl | default('run.tcl') }}
 set rc = $status
 if ( $rc != 0 ) exit $rc
-{% for line in extra_lines %}
-{{ line }}
-if ( $status != 0 ) exit $status
-{% endfor %}
