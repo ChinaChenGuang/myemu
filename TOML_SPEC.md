@@ -4,9 +4,9 @@
 
 ---
 
-## 1. 设计约定（仅 7 个 Section）
+## 1. 设计约定（仅 8 个 Section）
 
-1. **职责单一、能省则省**：全面收敛为 **IXCOM 统一流（兼容 ICE / Target / SpeedBridge 场景）**，删掉独立 ICE 段与非核心预处理/冗余字段，仅保留 7 个顶层 Section：
+1. **职责单一、能省则省**：全面收敛为 **IXCOM 统一流（兼容 ICE / Target / SpeedBridge 场景）**，删掉独立 ICE 段与非核心预处理/冗余字段，仅保留 8 个顶层 Section：
 
 | Section | 职责定位 | 核心字段 |
 |---|---|---|
@@ -15,7 +15,8 @@
 | `[emulator]` / `[emulator.machines]` | Palladium 硬件机器池与激活目标 | `active`、`[emulator.machines]`（`host`、可选 `et3confg`） |
 | `[analysis]` / `[[analysis.module]]` | RTL/TB 库映射与前端分析 | `max_workers`、`default_libmaprc`、`vlog_opts`、`vhdl_opts`、`define_list`、`module` |
 | `[ixcom]` | `ixcom` 编译、裁剪、QEL 与时钟 | `boards`、`vaelab_opts`、`wipe_modules`、`instance_stubs`、`compiler_options`、`tie_nets`、`keep_nets`、`clocks_qel`、`opts` |
-| `[sim]` | 运行期仿真（`xrun -R`） | `tcl_file`、`tdf_file`、`opts` |
+| `[xrun]` | HVL/软件侧编译链接（`xrun -elaborate`） | `opts`、`cpp_files` |
+| `[sim]` | 运行期仿真（`xrun -R -xeDebug`） | `tcl_file`、`tdf_file`、`opts` |
 | `[release]` | 交付打包规则 | `dest_dir`、`db_prefix`、`include`、`exclude` |
 
 2. **严格接口与路径规则**：
@@ -99,13 +100,24 @@
 | `tie_nets` | list[list[str]] | 否 | `[]` | 可选，二元数组 `[['<net>', '<0|1|width\'b...>'], ...]`；非空时由 `tieNet.qel.j2` 生成 `./tieNet.qel`（`tieNet -add {<net> <val>}`，`xecmdref.pdf` P492–P493）并在 `compilerOptions.qel` 中 `source` |
 | `keep_nets` | list[str] | 否 | `[]` | 可选，保留信号列表；非空时由 `keepNet.qel.j2` 生成 `./keepNet.qel`（`keepNet -add {<net>}`，`xecmdref.pdf` P374–P375）并在 `compilerOptions.qel` 中 `source`（注：`ixcom -directiveFile` 方案见 `compileIXCOM.pdf` P235–P239，留待后续验证） |
 | `clocks_qel` | string | 否 | `''` | 可选，由 `tools/emu_gen_clocks` 生成的 `clocks.qel` 路径；非空时调用 `ixclkgen` 按固定约定生成时钟模块并并入编译（模块名 `ixcom_clks`、timescale `1ps/1ps`、hierarchy `<database.top>.`，`compileIXCOM.pdf` P286, P311） |
-| `opts` | list[str] | 否 | `[]` | 传给 `ixcom` 的额外命令行参数（如 `['-xmvlogargs "-delay_trigger"', '-enableCrossLibPkgReference']`） |
+| `opts` | list[str] | 否 | `[]` | 传给 `ixcom` 的额外命令行参数；模板仅固定最小骨架（`+sv -ua -libmaprc ... +dut+... -top ... +1xua +targetTop+...`），项目级开关（如 `'-64'`、`'-xmcompile'`、`'-rtlchk warn'`、`'+tran_relax'`、`'+tb_import_systf+stop'`、`'+ignoreSimVerCheck'`、`'-xmvlogargs "-delay_trigger"'`）统一在此配置（两步编译时需包含 `'-xmcompile'`，`compileIXCOM.pdf` P105） |
 
 ---
 
-### 2.6 `[sim]` — 运行期仿真（`xrun -R`）
+### 2.6 `[xrun]` — HVL / 软件侧编译链接（`xrun -elaborate`）
 
-对应 `kemu sim --db <db_name> --db-path <path> --simdir <path> --session <name> [--gen-only]`（`DebuggingDesigns.pdf` P14、`xecmdref.pdf` P606, P833–P849）。
+对应两步编译流中 `ixcom -xmcompile` 之后的 HVL/AVIP 软件侧链接阶段（生成固定输出库 `./hw_lib`，`compileIXCOM.pdf` P104–P105, P112）。
+
+| 字段 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|
+| `opts` | list[str] | 否 | `[]` | 传给 `xrun` 的额外选项（如 `['-dpi', '-timescale 1ps/1ps', '-Wcxx,-std=c++17']`；模板固定 `-64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib`） |
+| `cpp_files` | list[str] | 否 | `[]` | 可选，AVIP/DPI 所需的 C++ 源文件路径列表（相对 `[env].emu_root` 或绝对路径） |
+
+---
+
+### 2.7 `[sim]` — 运行期仿真（`xrun -R -xeDebug`）
+
+对应 `kemu sim --db <db_name> --db-path <path> --simdir <path> --session <name> [--gen-only]`，固定以 `xrun -R -xeDebug -xmlibdirname <db_path>/hw_lib` 启动（`DebuggingDesigns.pdf` P14, P53–P54, P201、`xecmdref.pdf` P606, P833–P849）。
 
 | 字段 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|
@@ -115,7 +127,7 @@
 
 ---
 
-### 2.7 `[release]` — 发布打包配置
+### 2.8 `[release]` — 发布打包配置
 
 对应 `kemu release --db <db_name> --comdir <path> --type <tar|DB>`（收集 `<comdir>/database/<database.name>/` 下的文件，缺失任意 `include` 项即报错中止）：
 - `dest_dir`（必填）、`db_prefix`（默认 `'database'`）、`include`（必填）、`exclude`（通配符排除列表）。
@@ -128,3 +140,4 @@
 - **严格字段校验**：除自由键值表 `[env.vars]` 与 `[emulator.machines]`（key 满足 `[A-Za-z0-9_-]+`）外，任意 Section 写入未定义字段直接报错并提示合法键列表；所有命名类字段（`database.name`、`analysis.module[].name`/`worklib`、`ixcom.wipe_modules[]`、`release.db_prefix`、`--session`）仅允许 `[A-Za-z0-9_-]+`。
 - **按需校验**：各子命令仅校验当前执行阶段必需的 Section（如 `build --act analysis` 不校验 `[release]`；`release` 不校验 `[emulator]` 与 `[[analysis.module]]`）。
 - 完整示例见：[examples/ixcom_database.toml](./examples/ixcom_database.toml)
+- 模板渲染字段契约见：[TEMPLATE_SPEC.md](./TEMPLATE_SPEC.md)

@@ -48,7 +48,11 @@ boards = '0-11'
 # tie_nets = [['tb_dut_top.u_dut.test_mode', '0']]
 # keep_nets = ['tb_dut_top.u_dut.u_core.dbg_sig']
 # clocks_qel = 'qel/clocks.qel'    # 由 tools/emu_gen_clocks 解析时钟表格生成
-# opts = ['-xmvlogargs "-delay_trigger"', '-enableCrossLibPkgReference']
+# opts = ['-64', '-xmcompile', '-rtlchk warn', '+tran_relax', '+tb_import_systf+stop', '+ignoreSimVerCheck', '-xmvlogargs "-delay_trigger"', '-enableCrossLibPkgReference']
+
+[xrun]
+# opts = ['-dpi', '-timescale 1ps/1ps', '-Wcxx,-std=c++17', '-D_GLIBCXX_USE_CXX11_ABI=1']
+# cpp_files = ['tb/avip/test.cpp']
 
 [sim]
 tcl_file = 'sim/run_sa.tcl'
@@ -57,5 +61,5 @@ tcl_file = 'sim/run_sa.tcl'
 
 [release]
 dest_dir = 'release'
-include = ['xc_work', 'WORK', 'sim.csh']
+include = ['xc_work', 'WORK', 'hw_lib', 'sim.csh']
 exclude = ['*.tmp', '*.bak']

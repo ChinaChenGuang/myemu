@@ -8,7 +8,7 @@ if ( $status != 0 ) exit $status
 
 vlan -sv \
   -work {{ worklib }} \
-  -libmaprc {{ libmaprc | default('libmap.rc') }} \
+  -libmaprc {{ libmaprc | default('libmap.rc', true) }} \
   -l analysis_{{ module_name }}_vlan.log \
 {% for macro in define_list %}
   +define+{{ macro }} \

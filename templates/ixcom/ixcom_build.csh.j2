@@ -18,15 +18,14 @@ setenv XE_BOARDS '{{ boards }}'
 {% endif %}
 
 ixcom \
-  +sv -ua -libmaprc {{ libmaprc | default('libmap.rc') }} \
+  +sv -ua -libmaprc {{ libmaprc | default('libmap.rc', true) }} \
   +dut+{{ top }}{% if clk_module %}+{{ clk_module }}{% endif %} \
   -top {{ top }} \
 {% if clk_module %}
   -top {{ clk_module }} \
   -timescale {{ clk_timescale | default('1ps/1ps', true) }} \
 {% endif %}
-  +1xua +targetTop+{{ top }} -rtlNameForGenerate +tran_relax +tb_import_systf+stop \
-  +ignoreSimVerCheck -rtlchk warn \
+  +1xua +targetTop+{{ top }} \
 {% if vaelab_opts or clk_module %}
   -vaelabargs "{% if vaelab_opts %}{{ vaelab_opts | join(' ') }}{% endif %}{% if vaelab_opts and clk_module %} {% endif %}{% if clk_module %}-iscDelay={{ clk_module }}{% endif %}" \
 {% endif %}
