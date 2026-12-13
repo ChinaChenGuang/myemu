@@ -98,7 +98,7 @@
    - `cpp_files` (`list[str]`): `[xrun].cpp_files`（已按 `emu_root` 解析路径）。
 8. **`ixcom/sim.csh.j2`**
    - `emu_host` (`str`), `et3confg` (`str`): 来自 `[emulator.machines][active]`。
-   - `db_path` (`str`): CLI `--db-path` 解析后的绝对路径（模板固定检查并传入 `-xmlibdirname {{ db_path }}/hw_lib`）。
+   - `db_path` (`str`): CLI `--db-path` 解析后的绝对路径（模板固定检查 `<db_path>/hw_lib` 并传入 `-xmlibdirpath {{ db_path }} -xmlibdirname hw_lib`）。
    - `opts` (`list[str]`): `[sim].opts`（如 `-gui`、`'-sv_lib ...'`）。
    - `run_tcl` (`str`): 固定传 `'run.tcl'`。
 9. **`ixcom/run.tcl.j2`**

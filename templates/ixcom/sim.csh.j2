@@ -1,8 +1,8 @@
 {% include 'shared/_env_header.csh.j2' %}
 {## =========================================================================== ##}
 {## Stage: IXCOM Simulation Run (xrun -R -xeDebug)                             ##}
-{## Reference: DebuggingDesigns.pdf P14/P53-P54/P201, emulator.pdf P15-P16,      ##}
-{##            WXE 24.05                                                        ##}
+{## Reference: compileIXCOM.pdf P281-P282, DebuggingDesigns.pdf P14/P53-P54/P201, ##}
+{##            emulator.pdf P15-P16, WXE 24.05                                  ##}
 {## =========================================================================== ##}
 {% if et3confg %}
 unsetenv XE_HOST
@@ -14,7 +14,7 @@ setenv XE_HOST '{{ emu_host }}'
 set DB_ARG = ""
 {% if db_path %}
 if ( -d "{{ db_path }}/hw_lib" ) then
-    set DB_ARG = "-xmlibdirname {{ db_path }}/hw_lib"
+    set DB_ARG = "-xmlibdirpath {{ db_path }} -xmlibdirname hw_lib"
 else
     echo "ERROR: IXCOM snapshot directory not found: {{ db_path }}/hw_lib"
     exit 1

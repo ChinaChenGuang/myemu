@@ -117,7 +117,7 @@
 
 ### 2.7 `[sim]` — 运行期仿真（`xrun -R -xeDebug`）
 
-对应 `kemu sim --db <db_name> --db-path <path> --simdir <path> --session <name> [--gen-only]`，固定以 `xrun -R -xeDebug -xmlibdirname <db_path>/hw_lib` 启动（`DebuggingDesigns.pdf` P14, P53–P54, P201、`xecmdref.pdf` P606, P833–P849）。
+对应 `kemu sim --db <db_name> --db-path <path> --simdir <path> --session <name> [--gen-only]`，固定以 `xrun -R -xeDebug -xmlibdirpath <db_path> -xmlibdirname hw_lib` 启动（`-xmlibdirname` 仅接收目录名不可含 `/`，需与 `-xmlibdirpath` 成对使用，`compileIXCOM.pdf` P281–P282、`DebuggingDesigns.pdf` P14, P53–P54, P201、`xecmdref.pdf` P606, P833–P849）。
 
 | 字段 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|
