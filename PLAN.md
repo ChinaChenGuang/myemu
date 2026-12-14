@@ -8,12 +8,12 @@
 CLI 参数 + database.toml -> Python 解析与严格校验 -> Jinja2 渲染 xxx.csh / xxx.tcl / libmap.rc -> 执行（支持多线程 / 可选 LSF）
 ```
 
-*(注：Filelist 清洗（`tools/emu_filelist_process`）、`computeFarm.json` 生成（`tools/emu_gen_computefarm`，`[env].bsub = true` 时）与 `clocks.qel` 生成（`tools/emu_gen_clocks`，解析 DE 时钟表格）均拆分为独立专属脚本工具，共用同一份 `database.toml` 配置，保持 `kemu` 核心简洁。)*
+*(注：Filelist 清洗（`tools/emu_filelist_process`）、`computeFarm.json` 生成（`tools/emu_gen_computefarm`，`[env].bsub = true` 时）、`clocks.qel` 生成（`tools/emu_gen_clocks`，解析 DE 时钟表格）与 Verdi Lib 库生成（`tools/emu_gen_verdi_lib`，`vhdlcom`/`vericom`）均拆分为独立专属脚本工具，共用同一份 `database.toml` 配置，保持 `kemu` 核心简洁。)*
 
 **开发原则**：
 1. **宁可死板也不留冗余写法**：CLI 与配置规范保持严格单一，不引入兼容别名、兜底分支或双形态写法；核心定位是简单可维护的模板渲染与可执行脚本调度工具，而不是“灵活”的通用框架。
 2. **简单易懂、可维护**：生成的 `.csh` / `.tcl` / `libmap.rc` 直观可读，工程师能直接看懂生成产物并快速排查问题。
-3. **官方手册强对齐**：所有命令行选项、QEL/XEL/Tcl 语句与 `computeFarm.json` 结构均以 `/home/chen/proj/Cadence/wxe_doc/` 官方 WXE 24.05 手册为唯一准绳。
+3. **官方手册强对齐**：所有命令行选项、QEL/XEL/Tcl 语句与 `computeFarm.json` 结构均以 `${WXE_DOC_DIR}/` 官方 WXE 24.05 手册为唯一准绳。
 
 ---
 
@@ -39,6 +39,8 @@ CLI 参数 + database.toml -> Python 解析与严格校验 -> Jinja2 渲染 xxx.
   - **分析**：`vlan`（Verilog/SV，`xecmdref.pdf` P1007–P1008）、`vhan`（VHDL，`xecmdref.pdf` P972–P973）、`libmap.rc`（`compileIXCOM.pdf` P32–P34）；
   - **时钟**：`ixclkgen`（消费 `tools/emu_gen_clocks` 生成的 `clocks.qel`，`compileIXCOM.pdf` P286, P311）；
   - **编译**：单次 `ixcom`（兼容 SA 与 ICE/Target 场景，`compileIXCOM.pdf` P17–P50, P189–P216, P311，`xecmdref.pdf` P1058；不可综合模块裁剪通过 `[analysis].wipe_modules` 渲染为 `-bbcell <mod>`，`compileIXCOM.pdf` P46–P48）；
+  - **SA 软件编译**：独立阶段，使用 `xrun`（Compile for SA Mode），与硬件编译 `comp` 解耦；
+  - **Verdi Lib 库**：由 `tools/emu_gen_verdi_lib` 独立工具生成（`vhdlcom` 编译 VHDL、`vericom` 编译 Verilog），编译阶段并行调用；
   - **仿真**：`xrun -R`（`DebuggingDesigns.pdf` P14，`xecmdref.pdf` P606, P812–P813）。
 - **严格环境隔离**：Python 侧绝不读取外部 `os.environ`；路径锚点来自 `[env].emu_root`（相对路径自动挂到 `emu_root` 下，支持 `../`），TOML 变量引用严格只认 `${VAR}`（拒绝裸 `$VAR`）；生成的脚本采用 `#!/usr/bin/env tcsh` + `setenv` + `source` + 显式 `$status` 检查。
 - **调度方式**：LSF 参数仅在 `[env]` 全局配置一套（`bsub` / `queues` / `bsub_opts` / `[env.farm]`）；提供 `--gen-only` 选项仅渲染脚本而不执行。
@@ -79,7 +81,8 @@ KEMU/
 │   ├── prep_flists.csh.j2      # Filelist 清洗脚本模板
 │   ├── emu_filelist_process    # 独立 filelist 清洗脚本
 │   ├── emu_gen_computefarm     # 独立 computeFarm.json 生成脚本
-│   └── emu_gen_clocks          # 解析 DE 时钟表格生成 clocks.qel
+│   ├── emu_gen_clocks          # 解析 DE 时钟表格生成 clocks.qel
+│   └── emu_gen_verdi_lib       # 并行生成 Verdi Lib 库（vhdlcom / vericom）
 ├── examples/                   # IXCOM 统一流示例配置
 └── tests/                      # 单元测试（不依赖真实 Palladium 环境即可运行）
 ```
@@ -94,13 +97,14 @@ KEMU/
 - 输出 `build` / `sim` / `release` 的用法说明与典型使用示例。
 
 ### 5.2 `kemu build`
-- `kemu build --db <db_name> --comdir <path> --act <analysis|comp|all> [--gen-only]`
+- `kemu build --db <db_name> --comdir <path> --act <analysis|comp|swcomp|all> [--gen-only]`
   - **唯一参数规范**：仅支持 `--db`（无 `-db` 别名）；`--comdir` 绝对路径直接使用，相对路径以 `[env].emu_root` 为基准解析。
   - **工作目录**：`<comdir>/database/<database.name>/`
   - **`--act` 支持的动作**：
     - `analysis`：生成 `libmap.rc`、按需执行 `ixclkgen`（消费 `clocks.qel`）、并发执行 `vlan` / `vhan`。
     - `comp`：单次执行 `ixcom` 编译（支持 `[analysis].wipe_modules` -> `-bbcell`、`-vaelabargs`、硬件环境变量 `XE_HOST` / `XE_HOST_FILE` / `XE_BOARDS`）。
-    - `all`：顺序执行 `analysis` -> `comp`。
+    - `swcomp`：SA 软件部分编译（`xrun`），作为独立阶段，与硬件编译 `comp` 解耦。
+    - `all`：顺序执行 `analysis` -> `comp` -> `swcomp`。
 
 ### 5.3 `kemu sim`
 - `kemu sim --db <db_name> --db-path <path> --simdir <path> --session <session_name> [--gen-only]`
