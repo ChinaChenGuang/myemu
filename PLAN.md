@@ -8,7 +8,7 @@
 CLI 参数 + database.toml -> Python 解析与严格校验 -> Jinja2 渲染 xxx.csh / xxx.tcl / libmap.rc -> 执行（支持多线程 / 可选 LSF）
 ```
 
-*(注：Filelist 清洗（`tools/emu_filelist_process`）、`computeFarm.json` 生成（`tools/emu_gen_computefarm`，`[env].bsub = true` 时）、`clocks.qel` 生成（`tools/emu_gen_clocks`，解析 DE 时钟表格）与 Verdi Lib 库生成（`tools/emu_gen_verdi_lib`，`vhdlcom`/`vericom`）均拆分为独立专属脚本工具，共用同一份 `database.toml` 配置，保持 `kemu` 核心简洁。)*
+*(注：`computeFarm.json` 生成（`tools/emu_gen_computefarm`）、`clocks.qel` 生成（`tools/emu_gen_clocks`，解析 DE CRG 时钟表格）与 Verdi Lib 库生成（`tools/emu_gen_verdi_lib`，`vhdlcom`/`vericom`）拆分为独立专属脚本工具，共用同一份 `database.toml` 配置，保持 `kemu` 核心简洁；DE 交付干净可编译的 filelist，由 `[[analysis.module]]` 直接消费，不再在 `kemu` 内做 filelist 清洗。)*
 
 **开发原则**：
 1. **宁可死板也不留冗余写法**：CLI 与配置规范保持严格单一，不引入兼容别名、兜底分支或双形态写法；核心定位是简单可维护的模板渲染与可执行脚本调度工具，而不是“灵活”的通用框架。
@@ -28,7 +28,7 @@ CLI 参数 + database.toml -> Python 解析与严格校验 -> Jinja2 渲染 xxx.
 5. **发起 PR 并请求协作者 Review**：向 `main` 发起 Pull Request，指定协作者 Review；跑通单元测试并等待对方明确 Approve 同意后再 Merge（有评审意见则在原 PR 分支继续修改推送）。
 6. **合并与清理**：Merge 到 `main` 后删除远程分支与本地分支（`git push origin --delete <分支名>`、`git switch main && git pull origin main --prune && git branch -d <分支名>`）；推荐在 GitHub 仓库设置开启 *Automatically delete head branches* 自动删除已合并的远程分支。
 7. **运行环境隔离**：实际跑 Palladium 项目的目录固定在稳定 tag / commit（如 `v0.1`），与日常开发分支分离，避免开发改动打断正在运行的环境。
-8. **当前阶段说明**：当前处于**规则与规范对齐期**，已暂时清理旧版 Python 代码，待协作者就 `PLAN.md`、`TOML_SPEC.md` 与 `templates/ixcom/` 达成一致后再按里程碑启动编码。
+8. **当前阶段说明**：已完成 M0 规范与模板对齐（[TOML_SPEC.md](./TOML_SPEC.md)、[TEMPLATE_SPEC.md](./TEMPLATE_SPEC.md) 与 `templates/ixcom/` 12 个模板已合入 `main`）；本规划同步合并后即按 M1–M7 里程碑启动编码。
 
 ---
 
@@ -38,12 +38,12 @@ CLI 参数 + database.toml -> Python 解析与严格校验 -> Jinja2 渲染 xxx.
 - **内置工具命令**（版本通过 `[env].setup_scripts` 的 `PATH` 控制，均核对 WXE 24.05 手册）：
   - **分析**：`vlan`（Verilog/SV，`xecmdref.pdf` P1007–P1008）、`vhan`（VHDL，`xecmdref.pdf` P972–P973）、`libmap.rc`（`compileIXCOM.pdf` P32–P34）；
   - **时钟**：`ixclkgen`（消费 `tools/emu_gen_clocks` 生成的 `clocks.qel`，`compileIXCOM.pdf` P286, P311）；
-  - **编译**：单次 `ixcom`（兼容 SA 与 ICE/Target 场景，`compileIXCOM.pdf` P17–P50, P189–P216, P311，`xecmdref.pdf` P1058；不可综合模块裁剪通过 `[analysis].wipe_modules` 渲染为 `-bbcell <mod>`，`compileIXCOM.pdf` P46–P48）；
-  - **SA 软件编译**：独立阶段，使用 `xrun`（Compile for SA Mode），与硬件编译 `comp` 解耦；
+  - **编译**：单次 `ixcom`（兼容 SA 与 ICE/Target 场景，`compileIXCOM.pdf` P17–P50, P189–P216, P311，`xecmdref.pdf` P1058；模块裁剪通过 `[ixcom].wipe_modules` 渲染为 `-bbcell <mod>`，实例裁剪通过 `[ixcom].instance_stubs` 渲染 `stubConfig` 传给 `-instanceStubFile ./stubConfig`，并按需生成 `compilerOptions.qel` / `tieNet.qel` / `keepNet.qel`）；
+  - **SA 软件编译**：独立阶段（`xrun_comp.csh.j2`），使用 `xrun -64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib`（消费 `[xrun]`，`compileIXCOM.pdf` P104–P105），与硬件编译 `comp` 解耦；
   - **Verdi Lib 库**：由 `tools/emu_gen_verdi_lib` 独立工具生成（`vhdlcom` 编译 VHDL、`vericom` 编译 Verilog），编译阶段并行调用；
-  - **仿真**：`xrun -R`（`DebuggingDesigns.pdf` P14，`xecmdref.pdf` P606, P812–P813）。
+  - **仿真**：`xrun -R -xeDebug -xmlibdirpath <db_path> -xmlibdirname hw_lib`（`compileIXCOM.pdf` P281–P282、`DebuggingDesigns.pdf` P14, P53–P54, P201、`xecmdref.pdf` P606, P833–P849）。
 - **严格环境隔离**：Python 侧绝不读取外部 `os.environ`；路径锚点来自 `[env].emu_root`（相对路径自动挂到 `emu_root` 下，支持 `../`），TOML 变量引用严格只认 `${VAR}`（拒绝裸 `$VAR`）；生成的脚本采用 `#!/usr/bin/env tcsh` + `setenv` + `source` + 显式 `$status` 检查。
-- **调度方式**：LSF 参数仅在 `[env]` 全局配置一套（`bsub` / `queues` / `bsub_opts` / `[env.farm]`）；提供 `--gen-only` 选项仅渲染脚本而不执行。
+- **调度方式**：LSF 参数仅在 `[env]` 全局配置一套（`bsub` / `queues` / `bsub_opts`）；提供 `--gen-only` 选项仅渲染脚本而不执行。
 
 ---
 
@@ -55,35 +55,34 @@ KEMU/
 ├── pyproject.toml              # 精简项目配置（Python >= 3.11, 仅依赖 jinja2, console_scripts = kemu）
 ├── GEMINI.md                   # 工作区强约束规则（WXE 24.05 官方手册核验 + tcsh/隔离/极简接口约定）
 ├── PLAN.md                     # 项目规划与协作约束
-├── TOML_SPEC.md                # database.toml 规范（IXCOM 统一流）
+├── TOML_SPEC.md                # database.toml 规范（8-Section IXCOM 统一流）
+├── TEMPLATE_SPEC.md            # Jinja2 模板边界原则与 13 个模板渲染字段契约
 ├── kemu_src/                   # 核心代码（扁平结构，不区分 *_ice.py / *_ixcom.py）
 │   ├── __init__.py
 │   ├── cli.py                  # 命令行入口：help / build / sim / release
 │   ├── db_config.py            # 读取与严格校验 database.toml，基于 [env].emu_root 与 [env.vars] 解析路径
 │   ├── render.py               # Jinja2 模板加载与渲染（StrictUndefined）
 │   ├── runner.py               # tcsh 脚本执行、多线程并发与全局 LSF 调度
-│   ├── build.py                # build：analysis / comp / all
+│   ├── build.py                # build：analysis / comp / swcomp / all
 │   ├── sim.py                  # sim：run.tcl 与 sim.csh 生成与执行
 │   └── release.py              # release：tar 打包与 DB 单层时间戳目录发布
-├── templates/                  # Jinja2 模板（严格对齐 WXE 24.05）
+├── templates/                  # Jinja2 模板（共 13 个，严格对齐 WXE 24.05）
 │   ├── shared/
-│   │   ├── _env_header.csh.j2  # 公共 tcsh 环境头部模板（setenv / source / cd）
-│   │   └── clocks.qel.j2       # 共享时钟 QEL 模板（tools/emu_gen_clocks 输出）
+│   │   └── _env_header.csh.j2  # 公共 tcsh 环境头部模板（setenv / source / cd）
 │   └── ixcom/
 │       ├── libmaprc.j2         # IXCOM 库映射文件模板（libmap.rc）
 │       ├── gen_clk.csh.j2      # ixclkgen 时钟模块生成模板
 │       ├── analysis_vlan.csh.j2
 │       ├── analysis_vhan.csh.j2
-│       ├── ixcom_build.csh.j2  # 单次编译模板（ixcom）
+│       ├── ixcom_build.csh.j2  # 最小骨架编译模板（项目开关统一走 [ixcom].opts）
+│       ├── xrun_comp.csh.j2    # SA 软件编译链接模板（xrun -elaborate -> hw_lib）
 │       ├── compilerOptions.qel.j2  # IXCOM 自动读取的编译配置，通过 source 加载 tieNet.qel / keepNet.qel
 │       ├── tieNet.qel.j2       # tieNet 模板（由 compilerOptions.qel source 加载）
 │       ├── keepNet.qel.j2      # keepNet 模板（由 compilerOptions.qel source 加载）
 │       ├── stubConfig.j2       # instanceStub 纯文本 RTL 层次路径（每行一个点分路径，供 ixcom -instanceStubFile 使用）
 │       ├── sim.csh.j2
 │       └── run.tcl.j2
-├── tools/                      # 解耦的独立专属脚本工具（共用 database.toml）
-│   ├── prep_flists.csh.j2      # Filelist 清洗脚本模板
-│   ├── emu_filelist_process    # 独立 filelist 清洗脚本
+├── tools/                      # 解耦的独立专属脚本工具（一次性/CRG/集群产物，不写模板，共用 database.toml）
 │   ├── emu_gen_computefarm     # 独立 computeFarm.json 生成脚本
 │   ├── emu_gen_clocks          # 解析 DE 时钟表格生成 clocks.qel
 │   └── emu_gen_verdi_lib       # 并行生成 Verdi Lib 库（vhdlcom / vericom）
@@ -92,8 +91,8 @@ KEMU/
 ```
 
 > **QEL 加载关系**：`compilerOptions.qel` 由 IXCOM 自动读取（`compileIXCOM.pdf` P49–P50、`xecmdref.pdf` P1058），并在其中通过 `source` 加载 `tieNet.qel` 与 `keepNet.qel`（`xecmdref.pdf` P492–P493、P374）；`stubConfig` 为纯文本 RTL 层次路径文件（每行一个点分路径，如 `top.mid1.bot`），经 `ixcom -instanceStubFile ./stubConfig` 使用（`compileIXCOM.pdf` P42），不使用 `xeCompile` 的 `instanceStub -add {...}` QEL 语法（`xecmdref.pdf` P366）。
-
-> **注记**：当前仓库中旧的 `templates/ice/`、`examples/ice_*.toml` 以及 `TOML_SPEC.md` 中的独立 ICE 章节，将在本规划 PR 合并后于下一分支（M0 收尾）统一清理。
+>
+> **模板与 `tools/` 边界**：仅骨架固定且随 `database.toml` / `session` 变化的文件放在 `templates/`；整个项目周期或仅当 CRG/环境更新时生成一次的产物（如 `clocks.qel`、`computeFarm.json`、`verdi_lib`）统一由 `tools/` 独立脚本生成。
 
 ---
 
@@ -108,13 +107,13 @@ KEMU/
   - **工作目录**：`<comdir>/database/<database.name>/`
   - **`--act` 支持的动作**：
     - `analysis`：生成 `libmap.rc`、按需执行 `ixclkgen`（消费 `clocks.qel`）、并发执行 `vlan` / `vhan`。
-    - `comp`：单次执行 `ixcom` 编译（支持 `[analysis].wipe_modules` -> `-bbcell`、`-vaelabargs`、硬件环境变量 `XE_HOST` / `XE_HOST_FILE` / `XE_BOARDS`）。
-    - `swcomp`：SA 软件部分编译（`xrun`），作为独立阶段，与硬件编译 `comp` 解耦。
+    - `comp`：按需生成 `compilerOptions.qel` / `tieNet.qel` / `keepNet.qel` / `stubConfig`，单次执行 `ixcom` 编译（支持 `[ixcom].wipe_modules` -> `-bbcell`、`-vaelabargs`、硬件环境变量 `XE_HOST` / `XE_HOST_FILE` / `XE_BOARDS`）。
+    - `swcomp`：通过 `xrun_comp.csh.j2` 渲染并执行 SA 软件部分编译链接（`xrun -64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib`，消费 `[xrun]`），与硬件编译 `comp` 解耦。
     - `all`：顺序执行 `analysis` -> `comp` -> `swcomp`。
 
 ### 5.3 `kemu sim`
 - `kemu sim --db <db_name> --db-path <path> --simdir <path> --session <session_name> [--gen-only]`
-  - 渲染 `run.tcl`（支持 `target_run_scripts`、`[sim.wave]`、`[sim.tdf]` 仅引用外部手工 `.tdf` 文件、`tcl_file`、`run_cmd`、`auto_exit`）与 `sim.csh`（注入 `XE_HOST` / `XE_HOST_FILE` 与可选 `DBE_HOST`，运行 `xrun -R -xmlibdirname <db_path> -l sim.log -input run.tcl`）。
+  - 渲染 `run.tcl`（支持 `[sim].tdf_file` 手工触发文件与 `[sim].tcl_file`）与 `sim.csh`（注入 `XE_HOST` / `XE_HOST_FILE` 与可选 `DBE_HOST`，运行 `xrun -R -xeDebug -xmlibdirpath <db_path> -xmlibdirname hw_lib -l sim.log -input run.tcl`）。
 
 ### 5.4 `kemu release`
 - `kemu release --db <db_name> --comdir <path> --type <tar|DB>`
@@ -128,22 +127,22 @@ KEMU/
 
 | 阶段           | 任务                                                                                                                                               | 验证方式                                                                            |
 |----------------|----------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------|
-| **M0（当前）** | 对齐团队协作规则与 `PLAN.md`，清理 `TOML_SPEC.md` 独立 ICE 章节、删除 `templates/ice/` 与 `examples/ice_*.toml`                                    | 协作者审阅 PR 并就规范与模板达成一致                                                |
-| **M1**         | 重建精简骨架、`cli.py`（仅 `help` / `build` / `sim` / `release`，无二级模式，仅 `--db`）与 `db_config.py`（仅保留 IXCOM 统一流所需字段与严格校验） | 运行 `kemu help`、单元测试覆盖全部配置校验规则                                      |
-| **M2**         | 实现 `render.py`（Jinja2 `StrictUndefined` + 统一上下文命名契约）与 `runner.py`（`tcsh`、并发、全局 `[env]` LSF 调度、`--gen-only`）               | 单元测试并发执行、LSF 命令拼接、失败捕获与 `--gen-only` 模式                        |
-| **M3**         | 实现 `build.py`（`libmap.rc`、`ixclkgen`、`vlan`/`vhan`、`ixcom` 单次编译与 `wipe_modules` `-bbcell` 接线）                                        | 在临时 `EMU_ROOT` 下验证 `analysis` / `comp` / `all` 渲染与执行                     |
-| **M4**         | 实现 `sim.py`（`--db-path`/`--simdir`/`--session`、`run.tcl`、`sim.csh`、手工 `tdf_file` 接入）                                                    | 验证多编译目录切换仿真、日志归集与 `run.tcl` / `sim.csh` 生成                       |
-| **M5**         | 实现 `release.py`（`tar` 与 `DB` 单层时间戳目录）                                                                                                  | 验证 tar 包内容完整性、DB 目录命名与缺失文件校验                                    |
-| **M6**         | 编写完整单元测试 `tests/`、维护 IXCOM 示例配置与精简 `README.md`                                                                                   | 运行 `unittest` 全量通过                                                            |
-| **M7**         | 实现 `tools/` 下的三个独立专属脚本工具（`tools/emu_filelist_process`、`tools/emu_gen_computefarm`、`tools/emu_gen_clocks`）及单元测试              | 在临时 `EMU_ROOT` 下验证 filelist 清洗、`computeFarm.json` 及 `clocks.qel` 生成结果 |
+| **M0（已完成）** | 对齐团队协作规则、`PLAN.md`、`TOML_SPEC.md`（8-Section 基线）与 `TEMPLATE_SPEC.md`（13 个模板），清理独立 ICE 残留 | PR #1/#2/#4/#5/#7 已合并，`13/13` 模板 AST 与 `StrictUndefined` 校验通过 |
+| **M1（下一阶段）** | 重建精简骨架、`cli.py`（仅 `help` / `build` / `sim` / `release`，无二级模式，仅 `--db`）与 `db_config.py`（8-Section IXCOM 基线与严格校验） | 运行 `kemu help`、单元测试覆盖全部配置校验规则 |
+| **M2**         | 实现 `render.py`（Jinja2 `StrictUndefined`，100% 对齐 `TEMPLATE_SPEC.md` 契约与 AST 校验）与 `runner.py`（`tcsh`、并发、全局 `[env]` LSF 调度、`--gen-only`） | 单元测试 AST 契约、并发执行、LSF 命令拼接、失败捕获与 `--gen-only` 模式 |
+| **M3**         | 实现 `build.py`（`libmap.rc`、`ixclkgen`、`vlan`/`vhan`、`compilerOptions`/`tieNet`/`keepNet`/`stubConfig`、`ixcom` 单次编译与 `xrun_comp.csh.j2`） | 在临时 `EMU_ROOT` 下验证 `analysis` / `comp` / `swcomp` / `all` 渲染与执行 |
+| **M4**         | 实现 `sim.py`（`--db-path`/`--simdir`/`--session`、`run.tcl`、`sim.csh`、`xrun -R -xeDebug -xmlibdirpath/-xmlibdirname hw_lib`） | 验证多编译目录切换仿真、日志归集与 `run.tcl` / `sim.csh` 生成 |
+| **M5**         | 实现 `release.py`（`tar` 与 `DB` 单层时间戳目录） | 验证 tar 包内容完整性、DB 目录命名与缺失文件校验 |
+| **M6**         | 编写完整单元测试 `tests/`、维护 IXCOM 示例配置与精简 `README.md` | 运行 `unittest` 全量通过 |
+| **M7**         | 实现 `tools/` 下的三个独立专属脚本工具（`tools/emu_gen_computefarm`、`tools/emu_gen_clocks`、`tools/emu_gen_verdi_lib`）及单元测试 | 在临时 `EMU_ROOT` 下验证 `computeFarm.json`、`clocks.qel` 及 `verdi_lib` 生成结果 |
 
 ---
 
 ## 7. 后续迭代项（暂不纳入首版）
 
-1. **IXCOM 分阶段 `-target`（`swmodel` / `hdlice` / `xecompile`）编译流**：当前版本聚焦已跑通的 `analysis` 与单次 `comp`（`ixcom`），待梳理清楚后再按需迭代扩展。
+1. **IXCOM 分阶段 `-target`（`swmodel` / `hdlice` / `xecompile`）编译流**：当前版本聚焦已跑通的 `analysis`、`comp`（`ixcom`）与 `swcomp`（`xrun`），待梳理清楚后再按需迭代扩展。
 2. **Symmetric Compile（`symmetricConfiguration`）**：暂未在真实环境跑通，待流程稳定后再按实际需求评估加入。
 3. **IXCOM 兼容 ICE 场景下的 SpeedBridge / Target 模板补齐**：按实测需求逐步收敛所需 Target 脚本与 QEL 片段。
-4. **模板上下文变量命名统一**：在 M2–M4 实现过程中同步审计 `templates/ixcom/*.j2` 上下文变量命名，确保 `StrictUndefined` 下命名一致、零残留。
+4. **`ixcom -directiveFile` 的 `keep_net` pragma 方案**：`xecmdref.pdf` P374 与 `compileIXCOM.pdf` P235–P239 推荐的高阶做法，待团队后续实测验证后再评估演进。
 
-*(详细 TOML 配置规范见 [TOML_SPEC.md](./TOML_SPEC.md))*
+*(详细 TOML 与模板字段契约见 [TOML_SPEC.md](./TOML_SPEC.md) 与 [TEMPLATE_SPEC.md](./TEMPLATE_SPEC.md))*
