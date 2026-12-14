@@ -51,8 +51,8 @@
 | `ixcom/tieNet.qel.j2` | `tieNet.qel` | `[ixcom].tie_nets` 非空 | `tie_nets` | `xecmdref.pdf` P492–493 |
 | `ixcom/keepNet.qel.j2` | `keepNet.qel` | `[ixcom].keep_nets` 非空 | `keep_nets` | `xecmdref.pdf` P374–375 |
 | `ixcom/stubConfig.j2` | `stubConfig` | `[ixcom].instance_stubs` 非空 | `instance_stubs` | `compileIXCOM.pdf` P42–43 |
-| `ixcom/ixcom_build.csh.j2` | `ixcom_build.csh` | `build --act comp\|all` | `emu_host`, `et3confg`, `boards`, `libmaprc`, `top`, `clk_module`, `clk_timescale`, `vaelab_opts`, `wipe_modules`, `instance_stubs`, `opts` | `compileIXCOM.pdf` P19/P42/P46–48/P190, `emulator.pdf` P15–16 |
-| `ixcom/xrun_comp.csh.j2` | `xrun_comp.csh` | `build --act swcomp\|all` | `opts`, `cpp_files` | `compileIXCOM.pdf` P104–105, P112 |
+| `ixcom/ixcom_build.csh.j2` | `ixcom_build.csh` | `build --act ixcom\|all` | `emu_host`, `et3confg`, `boards`, `libmaprc`, `top`, `clk_module`, `clk_timescale`, `vaelab_opts`, `wipe_modules`, `instance_stubs`, `opts` | `compileIXCOM.pdf` P19/P42/P46–48/P190, `emulator.pdf` P15–16 |
+| `ixcom/xrun_comp.csh.j2` | `xrun_comp.csh` | `build --act xrun\|all` | `opts`, `cpp_files` | `compileIXCOM.pdf` P104–105, P112 |
 | `ixcom/sim.csh.j2` | `sim.csh` | `kemu sim` | `emu_host`, `et3confg`, `db_path`, `opts`, `run_tcl` | `DebuggingDesigns.pdf` P14/P53–54/P201, `emulator.pdf` P15–16 |
 | `ixcom/run.tcl.j2` | `run.tcl` | `kemu sim` | `db_name`, `tdf_file`, `tcl_file` | `DebuggingDesigns.pdf` P14, `xecmdref.pdf` P833–849 |
 
