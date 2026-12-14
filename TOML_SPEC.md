@@ -88,7 +88,7 @@
 
 ### 2.5 `[ixcom]` — IXCOM 编译配置（`ixcom` / `ixclkgen`）
 
-对应 `kemu build --db <db_name> --comdir <path> --act <analysis|comp|all> [--gen-only]`（硬件模式固定启用 `+1xua`）。
+对应 `kemu build --db <db_name> --comdir <path> --act <analysis|ixcom|xrun|all> [--gen-only]`（硬件模式固定启用 `+1xua`）。
 
 | 字段 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|
