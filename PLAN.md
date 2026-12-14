@@ -86,13 +86,16 @@ KEMU/
 │   ├── emu_gen_computefarm     # 独立 computeFarm.json 生成脚本
 │   ├── emu_gen_clocks          # 解析 DE 时钟表格生成 clocks.qel
 │   └── emu_gen_verdi_lib       # 并行生成 Verdi Lib 库（vhdlcom / vericom）
-├── examples/                   # IXCOM 统一流示例配置
+├── examples/                   # IXCOM 统一流示例配置（文件名主干与 [database].name 对齐）
+│   └── base_ixcom.toml         # 示例配置：[database].name = 'base_ixcom'
 └── tests/                      # 单元测试（不依赖真实 Palladium 环境即可运行）
 ```
 
 > **QEL 加载关系**：`compilerOptions.qel` 由 IXCOM 自动读取（`compileIXCOM.pdf` P49–P50、`xecmdref.pdf` P1058），并在其中通过 `source` 加载 `tieNet.qel` 与 `keepNet.qel`（`xecmdref.pdf` P492–P493、P374）；`stubConfig` 为纯文本 RTL 层次路径文件（每行一个点分路径，如 `top.mid1.bot`），经 `ixcom -instanceStubFile ./stubConfig` 使用（`compileIXCOM.pdf` P42），不使用 `xeCompile` 的 `instanceStub -add {...}` QEL 语法（`xecmdref.pdf` P366）。
 >
 > **模板与 `tools/` 边界**：仅骨架固定且随 `database.toml` / `session` 变化的文件放在 `templates/`；整个项目周期或仅当 CRG/环境更新时生成一次的产物（如 `clocks.qel`、`computeFarm.json`、`verdi_lib`）统一由 `tools/` 独立脚本生成。
+>
+> **`examples/` 命名对齐规则**：每个 `database.toml`（含 `examples/` 下的示例）的文件名主干必须与 `[database].name` 完全一致（如 `examples/base_ixcom.toml` ↔ `[database].name = 'base_ixcom'`），从而 `kemu ... --db <db_name>`（未带 `.toml` 后缀时自动补全）与配置文件一一对应，避免同名歧义；文件名与 DB 名不一致视为非法配置，由 `db_config.py` 在加载时严格校验并报错，不做自动推断或回退。
 
 ---
 

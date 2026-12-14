@@ -139,5 +139,5 @@
 
 - **严格字段校验**：除自由键值表 `[env.vars]` 与 `[emulator.machines]`（key 满足 `[A-Za-z0-9_-]+`）外，任意 Section 写入未定义字段直接报错并提示合法键列表；所有命名类字段（`database.name`、`analysis.module[].name`/`worklib`、`ixcom.wipe_modules[]`、`release.db_prefix`、`--session`）仅允许 `[A-Za-z0-9_-]+`。
 - **按需校验**：各子命令仅校验当前执行阶段必需的 Section（如 `build --act analysis` 不校验 `[release]`；`release` 不校验 `[emulator]` 与 `[[analysis.module]]`）。
-- 完整示例见：[examples/ixcom_database.toml](./examples/ixcom_database.toml)
+- 完整示例见：[examples/base_ixcom.toml](./examples/base_ixcom.toml)
 - 模板渲染字段契约见：[TEMPLATE_SPEC.md](./TEMPLATE_SPEC.md)
