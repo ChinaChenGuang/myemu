@@ -73,10 +73,10 @@ KEMU/
 │       ├── analysis_vlan.csh.j2
 │       ├── analysis_vhan.csh.j2
 │       ├── ixcom_build.csh.j2  # 单次编译模板（ixcom）
-│       ├── compilerOptions.qel.j2  # 编译配置模板
-│       ├── tieNet.qel.j2       # tieNet 生成模板
-│       ├── keepNet.qel.j2      # keepNet 生成模板
-│       ├── instanceStub.qel.j2 # instanceStub 生成模板
+│       ├── compilerOptions.qel.j2  # IXCOM 自动读取的编译配置，通过 source 加载 tieNet.qel / keepNet.qel
+│       ├── tieNet.qel.j2       # tieNet 模板（由 compilerOptions.qel source 加载）
+│       ├── keepNet.qel.j2      # keepNet 模板（由 compilerOptions.qel source 加载）
+│       ├── stubConfig.j2       # instanceStub 纯文本 RTL 层次路径（每行一个点分路径，供 ixcom -instanceStubFile 使用）
 │       ├── sim.csh.j2
 │       └── run.tcl.j2
 ├── tools/                      # 解耦的独立专属脚本工具（共用 database.toml）
@@ -87,6 +87,8 @@ KEMU/
 ├── examples/                   # IXCOM 统一流示例配置
 └── tests/                      # 单元测试（不依赖真实 Palladium 环境即可运行）
 ```
+
+> **QEL 加载关系**：`compilerOptions.qel` 由 IXCOM 自动读取（`compileIXCOM.pdf` P49–P50、`xecmdref.pdf` P1058），并在其中通过 `source` 加载 `tieNet.qel` 与 `keepNet.qel`（`xecmdref.pdf` P492–P493、P374）；`stubConfig` 为纯文本 RTL 层次路径文件（每行一个点分路径，如 `top.mid1.bot`），经 `ixcom -instanceStubFile ./stubConfig` 使用（`compileIXCOM.pdf` P42），不使用 `xeCompile` 的 `instanceStub -add {...}` QEL 语法（`xecmdref.pdf` P366）。
 
 > **注记**：当前仓库中旧的 `templates/ice/`、`examples/ice_*.toml` 以及 `TOML_SPEC.md` 中的独立 ICE 章节，将在本规划 PR 合并后于下一分支（M0 收尾）统一清理。
 
