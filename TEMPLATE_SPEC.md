@@ -1,0 +1,124 @@
+# KEMU Jinja2 模板渲染字段契约规范（WXE 24.05 基线）
+
+本文档定义 `templates/` 下所有 `.j2` 模板的边界原则、渲染环境约定与**逐模板输入字段契约**。Python 渲染层（M2 `render.py`）与各命令模块（M3–M4）必须严格按本文档构造上下文字典；配置入口规则见 [TOML_SPEC.md](./TOML_SPEC.md)。
+
+---
+
+## 1. 模板与 `tools/` 的边界原则
+
+1. **何时写 Jinja2 模板（`templates/`）**：仅用于**主体骨架固定、少量参数随 `database.toml` / 构建目标 / `session` 变化**的文件（如各阶段 `.csh` 执行脚本、`libmap.rc`、`compilerOptions.qel`、`tieNet.qel`、`keepNet.qel`、`stubConfig`、`run.tcl`）。
+2. **何时放独立脚本（`tools/`）**：如果某个文件在**整个项目周期或仅当 CRG / 环境表更新时生成一次**（如解析 DE CRG 时钟表格生成 `clocks.qel`、生成集群级 `computeFarm.json`、构建 `verdi_lib`），**不要做成 Jinja2 模板**，直接在 `tools/` 下提供独立脚本生成。
+
+---
+
+## 2. 全局渲染约定
+
+- **Jinja2 环境配置**：`StrictUndefined` + `trim_blocks=True` + `lstrip_blocks=True`（任何未传入的变量都会立刻报错，杜绝静默空值）。
+- **命名规则**：全部模板变量统一使用小写 `snake_case`；跨模板复用字段保持同名同义（`db_name`、`stage_name`、`emu_root`、`env_vars`、`setup_scripts`、`workdir`、`emu_host`、`et3confg`、`libmaprc`、`opts`）。
+- **空串默认值 safety**：模板内带默认值的可选变量统一写成 `{{ var | default('...', true) }}`，保证 Python 传入 `""` 时也能回退到默认值。
+- **路径与变量展开责任**：`${VAR}` 展开与相对 `[env].emu_root` 的路径解析**全部在 Python 层完成**；模板只接收最终字符串，不做路径拼接、不读外部环境变量。
+
+---
+
+## 3. 全量模板渲染字段契约（共 13 个模板）
+
+### 3.1 公共环境头模板（`templates/shared/`，1 个）
+
+#### `shared/_env_header.csh.j2`（被全部 `.csh.j2` 通过 `{% include 'shared/_env_header.csh.j2' %}` 引用）
+
+| 变量名 | 类型 | 必填 | 默认/空值行为 | 来源 / Python 推导规则 |
+|---|---|---|---|---|
+| `stage_name` | `str` | 是 | 无 | 阶段标识（如 `'analysis_vlan'`、`'ixcom_build'`、`'xrun_comp'`、`'sim'`） |
+| `db_name` | `str` | 是 | 无 | `[database].name` |
+| `emu_root` | `str` | 是 | `''` 时跳过 `setenv EMU_ROOT` | `[env].emu_root`（绝对路径） |
+| `env_vars` | `dict[str, str]` | 是 | `{}`（循环为空） | `[env.vars]`（排除 `EMU_ROOT`） |
+| `setup_scripts` | `list[str]` | 是 | `[]`（循环为空） | `[env].setup_scripts`（已展开并按 `emu_root` 解析路径） |
+| `workdir` | `str` | 是 | `''` 时跳过 `cd` | 执行目录（build 为 `<comdir>/database/<name>`；sim 为 `<simdir>/<session>`） |
+
+> 注：所有 `{% include 'shared/_env_header.csh.j2' %}` 的 `.csh.j2` 模板，渲染时除下表列出的一级自有变量外，都必须一并传入上述 6 个公共头部变量。
+
+---
+
+### 3.2 IXCOM 统一流模板（`templates/ixcom/`，12 个）
+
+| 模板 | 产物文件名 | 触发条件 | 自身模板变量（除 `_env_header` 外） | WXE 24.05 依据 |
+|---|---|---|---|---|
+| `ixcom/libmaprc.j2` | `libmap.rc` | `build --act analysis\|all` | `default_libmaprc`, `worklibs` | `compileIXCOM.pdf` P32–34 |
+| `ixcom/gen_clk.csh.j2` | `gen_clk.csh` | `[ixcom].clocks_qel` 非空 | `clocks_qel`, `clk_module`, `clk_timescale`, `clk_hierarchy` | `compileIXCOM.pdf` P286, P311 |
+| `ixcom/analysis_vlan.csh.j2` | `analysis_<mod>_vlan.csh` | module 配有 `verilog_filelist` | `module_name`, `worklib`, `libmaprc`, `define_list`, `opts`, `filelists`, `extra_sources` | `xecmdref.pdf` P1007–1008 |
+| `ixcom/analysis_vhan.csh.j2` | `analysis_<mod>_vhan.csh` | module 配有 `vhdl_filelist` | `module_name`, `worklib`, `libmaprc`, `opts`, `filelists` | `xecmdref.pdf` P972–973 |
+| `ixcom/compilerOptions.qel.j2` | `compilerOptions.qel` | `compiler_options` / `tie_nets` / `keep_nets` 任一非空 | `compiler_options`, `tie_nets`, `keep_nets` | `compileIXCOM.pdf` P49–50, `xecmdref.pdf` P1058 |
+| `ixcom/tieNet.qel.j2` | `tieNet.qel` | `[ixcom].tie_nets` 非空 | `tie_nets` | `xecmdref.pdf` P492–493 |
+| `ixcom/keepNet.qel.j2` | `keepNet.qel` | `[ixcom].keep_nets` 非空 | `keep_nets` | `xecmdref.pdf` P374–375 |
+| `ixcom/stubConfig.j2` | `stubConfig` | `[ixcom].instance_stubs` 非空 | `instance_stubs` | `compileIXCOM.pdf` P42–43 |
+| `ixcom/ixcom_build.csh.j2` | `ixcom_build.csh` | `build --act comp\|all` | `emu_host`, `et3confg`, `boards`, `libmaprc`, `top`, `clk_module`, `clk_timescale`, `vaelab_opts`, `wipe_modules`, `instance_stubs`, `opts` | `compileIXCOM.pdf` P19/P42/P46–48/P190, `emulator.pdf` P15–16 |
+| `ixcom/xrun_comp.csh.j2` | `xrun_comp.csh` | `build --act swcomp\|all` | `opts`, `cpp_files` | `compileIXCOM.pdf` P104–105, P112 |
+| `ixcom/sim.csh.j2` | `sim.csh` | `kemu sim` | `emu_host`, `et3confg`, `db_path`, `opts`, `run_tcl` | `DebuggingDesigns.pdf` P14/P53–54/P201, `emulator.pdf` P15–16 |
+| `ixcom/run.tcl.j2` | `run.tcl` | `kemu sim` | `db_name`, `tdf_file`, `tcl_file` | `DebuggingDesigns.pdf` P14, `xecmdref.pdf` P833–849 |
+
+#### 逐模板字段类型与来源说明
+
+1. **`ixcom/libmaprc.j2`**
+   - `default_libmaprc` (`str`): 来自 `[analysis].default_libmaprc`（为空则不输出 `include` 行）。
+   - `worklibs` (`list[dict[str, str]]`): 由 `[[analysis.module]]` 推导 `[{'name': worklib, 'path': './WORK/' + worklib}, ...]`。
+2. **`ixcom/gen_clk.csh.j2`**
+   - `clocks_qel` (`str`): 来自 `[ixcom].clocks_qel`（已按 `emu_root` 解析）。
+   - `clk_module` (`str`): 固定约定 `'ixcom_clks'`（模板空串兜底 `'ixcom_clks'`）。
+   - `clk_timescale` (`str`): 固定约定 `'1ps/1ps'`（模板空串兜底 `'1ps/1ps'`）。
+   - `clk_hierarchy` (`str`): 由 `[database].top` 自动推导 `'<top>.'`。
+3. **`ixcom/analysis_vlan.csh.j2`**
+   - `module_name` (`str`): `module.name`。
+   - `worklib` (`str`): `module.worklib or module.name`。
+   - `libmaprc` (`str`): 固定传 `'libmap.rc'`。
+   - `define_list` (`list[str]`): `[analysis].define_list + module.define_list`（纯宏名）。
+   - `opts` (`list[str]`): `[analysis].vlog_opts + module.vlog_opts`。
+   - `filelists` (`list[str]`): `module.verilog_filelist`。
+   - `extra_sources` (`list[str]`): `[ixcom].clocks_qel` 非空时追加 `['./ixcom_clks.sv']`，否则 `[]`。
+4. **`ixcom/analysis_vhan.csh.j2`**
+   - `module_name` (`str`), `worklib` (`str`), `libmaprc` (`str`): 同 `analysis_vlan.csh.j2`。
+   - `opts` (`list[str]`): `[analysis].vhdl_opts + module.vhdl_opts`。
+   - `filelists` (`list[str]`): `module.vhdl_filelist`。
+5. **`ixcom/compilerOptions.qel.j2`、`tieNet.qel.j2`、`keepNet.qel.j2`、`stubConfig.j2`**
+   - `compiler_options` (`list[str]`): `[ixcom].compiler_options`。
+   - `tie_nets` (`list[list[str]]`): `[ixcom].tie_nets`（每项 `['<net>', '<0|1|width\'b...>']`）。
+   - `keep_nets` (`list[str]`): `[ixcom].keep_nets`。
+   - `instance_stubs` (`list[str]`): `[ixcom].instance_stubs`（纯点分路径，禁止注释或 QEL 命令）。
+6. **`ixcom/ixcom_build.csh.j2`**
+   - `emu_host` (`str`), `et3confg` (`str`): 来自 `[emulator.machines][active]`（`et3confg` 非空优先 `unsetenv XE_HOST` + `setenv XE_HOST_FILE`）。
+   - `boards` (`str`): `[ixcom].boards`。
+   - `libmaprc` (`str`): `'libmap.rc'`。
+   - `top` (`str`): `[database].top`。
+   - `clk_module` (`str`), `clk_timescale` (`str`): `[ixcom].clocks_qel` 非空时分别传 `'ixcom_clks'` 和 `'1ps/1ps'`，否则传 `''`。
+   - `vaelab_opts` (`list[str]`): `[ixcom].vaelab_opts`。
+   - `wipe_modules` (`list[str]`): `[ixcom].wipe_modules`（渲染为 `-bbcell <mod>`）。
+   - `instance_stubs` (`list[str]`): `[ixcom].instance_stubs`（非空时模板输出 `-instanceStubFile ./stubConfig`）。
+   - `opts` (`list[str]`): `[ixcom].opts`（如 `-64`、`-xmcompile`、`-rtlchk warn|error`、`+tran_relax`、`+tb_import_systf+stop`、`+ignoreSimVerCheck` 等）。
+7. **`ixcom/xrun_comp.csh.j2`**
+   - `opts` (`list[str]`): `[xrun].opts`（模板已固定 `-64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib`）。
+   - `cpp_files` (`list[str]`): `[xrun].cpp_files`（已按 `emu_root` 解析路径）。
+8. **`ixcom/sim.csh.j2`**
+   - `emu_host` (`str`), `et3confg` (`str`): 来自 `[emulator.machines][active]`。
+   - `db_path` (`str`): CLI `--db-path` 解析后的绝对路径（模板固定检查 `<db_path>/hw_lib` 并传入 `-xmlibdirpath {{ db_path }} -xmlibdirname hw_lib`）。
+   - `opts` (`list[str]`): `[sim].opts`（如 `-gui`、`'-sv_lib ...'`）。
+   - `run_tcl` (`str`): 固定传 `'run.tcl'`。
+9. **`ixcom/run.tcl.j2`**
+   - `db_name` (`str`): `[database].name`。
+   - `tdf_file` (`str`): `[sim].tdf_file`（已解析路径；空串则不渲染 `sdl` 段）。
+   - `tcl_file` (`str`): `[sim].tcl_file`（已解析路径；空串则不渲染 `source` 段）。
+
+---
+
+## 4. 静态契约校验
+
+任何模板新增或修改变量时，必须同步更新本文档并运行静态 AST + `StrictUndefined` 校验：
+
+```bash
+python3 -c '
+import pathlib
+from jinja2 import Environment, FileSystemLoader, meta
+env = Environment(loader=FileSystemLoader("templates"))
+for p in sorted(pathlib.Path("templates").rglob("*.j2")):
+    rel = str(p.relative_to("templates"))
+    print(f"{rel:32s} -> {sorted(meta.find_undeclared_variables(env.parse(p.read_text())))}")
+'
+```

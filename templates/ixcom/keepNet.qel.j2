@@ -1,0 +1,8 @@
+{## =========================================================================== ##}
+{## IXCOM Keep-Net QEL File (keepNet.qel) - sourced by compilerOptions.qel      ##}
+{## Reference: xecmdref.pdf P374-P375 (WXE 24.05)                               ##}
+{## Note: `ixcom -directiveFile` (compileIXCOM.pdf P235-P239) deferred for later##}
+{## =========================================================================== ##}
+{% for net in keep_nets %}
+keepNet -add {{ "{" }}{{ net }}{{ "}" }}
+{% endfor %}

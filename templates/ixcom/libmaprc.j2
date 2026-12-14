@@ -1,10 +1,11 @@
 {## =========================================================================== ##}
-{## IXCOM Library Mapping File (libmaprc)                                     ##}
+{## IXCOM Library Mapping File (libmap.rc)                                    ##}
 {## Reference: compileIXCOM.pdf "Using libmaprc Files" (P32-P34), WXE 24.05    ##}
 {## =========================================================================== ##}
 {% if default_libmaprc %}
 include {{ default_libmaprc }}
 {% endif %}
+WORK => ./WORK
 {% for lib in worklibs %}
 {{ lib.name }} => {{ lib.path }}
 {% endfor %}

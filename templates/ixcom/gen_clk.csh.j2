@@ -3,22 +3,13 @@
 {## Stage: IXCOM Clock Generation (ixclkgen)                                    ##}
 {## Reference: compileIXCOM.pdf (P286, P311), WXE 24.05                        ##}
 {## =========================================================================== ##}
-{% for line in pre_clkgen_lines %}
-{{ line }}
-if ( $status != 0 ) exit $status
-{% endfor %}
 ixclkgen \
-  -input {{ clk_cfg_script }} \
-  -output {{ clk_module }}.sv \
-  -module {{ clk_module }} \
-  -timescale {{ clk_timescale }} \
+  -input {{ clocks_qel }} \
+  -output {{ clk_module | default('ixcom_clks', true) }}.sv \
+  -module {{ clk_module | default('ixcom_clks', true) }} \
+  -timescale {{ clk_timescale | default('1ps/1ps', true) }} \
   -use_ixc_clkgen \
-  -hierarchy "{{ clk_hierarchy }}"{% for opt in opts %} \
-  {{ opt }}{% endfor %}
+  -hierarchy "{{ clk_hierarchy }}"
 
 set rc = $status
 if ( $rc != 0 ) exit $rc
-{% for line in post_clkgen_lines %}
-{{ line }}
-if ( $status != 0 ) exit $status
-{% endfor %}
