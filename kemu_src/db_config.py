@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Any
 
 NAME_RE = re.compile(r"\A[A-Za-z0-9_-]+\Z")
-VAR_BRACE_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+VAR_BRACE_RE = re.compile(r"\$\{([^}]*)\}")
+VAR_NAME_RE = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*\Z")
 BARE_VAR_RE = re.compile(r"\$(?!\{)[A-Za-z_][A-Za-z0-9_]*")
 
 ALLOWED_SECTIONS = frozenset(
@@ -275,15 +276,22 @@ def _as_str_list(data: dict[str, Any], key: str, section: str) -> list[str]:
 
 
 def _expand_vars(text: str, env_table: dict[str, str], field_name: str) -> str:
-    """Expand `${VAR}` strictly from `env_table` and forbid bare `$VAR`."""
+    """Expand `${VAR}` strictly from `env_table` and forbid bare/malformed `$` syntax."""
     bare = BARE_VAR_RE.search(text)
     if bare:
         raise ConfigError(
             f"{field_name} uses bare variable syntax '{bare.group(0)}'; use '${{VAR}}' instead"
         )
+    if "${" in VAR_BRACE_RE.sub("", text):
+        raise ConfigError(f"{field_name} contains unclosed variable syntax '${{'")
 
     def _replace(match: re.Match[str]) -> str:
         name = match.group(1)
+        if not VAR_NAME_RE.fullmatch(name):
+            raise ConfigError(
+                f"{field_name} uses malformed variable syntax '{match.group(0)}'; "
+                "variable name must match [A-Za-z_][A-Za-z0-9_]*"
+            )
         if name not in env_table:
             raise ConfigError(
                 f"{field_name} references undefined variable '${{{name}}}' "

@@ -146,6 +146,29 @@ cpp_files = ['tb/${SUB}/avip.cpp']
             with self.assertRaisesRegex(ConfigError, "bare variable syntax"):
                 load_db_config(str(p))
 
+    def test_malformed_and_unclosed_brace_var_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cases = [
+                ("bad_num.toml", "${1BAD}/s.csh", "malformed variable syntax"),
+                ("bad_dash.toml", "${FOO-BAR}/s.csh", "malformed variable syntax"),
+                ("bad_empty.toml", "${}/s.csh", "malformed variable syntax"),
+                ("bad_nested.toml", "${FOO_${EMU_ROOT}}/s.csh", "malformed variable syntax"),
+                ("bad_unclosed.toml", "${UNCLOSED/s.csh", "unclosed variable syntax"),
+            ]
+            for fname, script_val, pattern in cases:
+                stem = Path(fname).stem
+                p = self._write_toml(
+                    Path(tmp),
+                    (
+                        f"[database]\nname='{stem}'\n[env]\nemu_root='/proj/emu'\n"
+                        f"setup_scripts=['{script_val}']\n{_MIN_EMULATOR}"
+                    ),
+                    fname,
+                )
+                with self.subTest(fname=fname):
+                    with self.assertRaisesRegex(ConfigError, pattern):
+                        load_db_config(str(p))
+
     def test_env_constraints_and_type_checks(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             cases = [
