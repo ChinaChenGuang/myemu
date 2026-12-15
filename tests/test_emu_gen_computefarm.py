@@ -1,0 +1,470 @@
+"""Unit tests for `tools/emu_gen_computefarm`."""
+
+from __future__ import annotations
+
+import importlib.machinery
+import importlib.util
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+_TOOL_PATH = _REPO_ROOT / "tools" / "emu_gen_computefarm"
+
+
+def _load_tool_module():
+    loader = importlib.machinery.SourceFileLoader("emu_gen_computefarm", str(_TOOL_PATH))
+    spec = importlib.util.spec_from_loader("emu_gen_computefarm", loader)
+    assert spec is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["emu_gen_computefarm"] = mod
+    loader.exec_module(mod)
+    return mod
+
+
+tool = _load_tool_module()
+
+
+def _make_fake_lsf_runner(
+    *,
+    bqueues_out: str,
+    bmgroup_out: str = "",
+    bhosts_out: str = "",
+    lshosts_out: str = "",
+    lsload_out: str = "",
+):
+    def _runner(cmd: list[str]) -> str:
+        prog = cmd[0]
+        if prog == "bqueues":
+            return bqueues_out
+        if prog == "bmgroup":
+            return bmgroup_out
+        if prog == "bhosts":
+            return bhosts_out
+        if prog == "lshosts":
+            return lshosts_out
+        if prog == "lsload":
+            return lsload_out
+        raise AssertionError(f"Unexpected LSF command: {cmd}")
+
+    return _runner
+
+
+class TestEmuGenComputefarm(unittest.TestCase):
+    """Test `[env].bsub` gating, LSF probing, queue selection, and official JSON schema."""
+
+    def _write_toml(self, directory: Path, content: str, name: str = "soc_db.toml") -> Path:
+        path = directory / name
+        path.write_text(content, encoding="utf-8")
+        return path
+
+    def test_bsub_false_skips_and_removes_stale_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            abs_comdir = Path(tmp) / "com_out"
+            stale_file = abs_comdir / "ixcom_database" / "computeFarm.json"
+            stale_file.parent.mkdir(parents=True)
+            stale_file.write_text('{"stale": true}\n', encoding="utf-8")
+
+            out_buf = io.StringIO()
+            with mock.patch.object(tool, "_run_lsf_cmd") as mocked_lsf:
+                with redirect_stdout(out_buf):
+                    rc = tool.main(
+                        [
+                            "--db",
+                            str(_REPO_ROOT / "examples" / "ixcom_database"),
+                            "--comdir",
+                            str(abs_comdir),
+                        ]
+                    )
+            self.assertEqual(rc, 0)
+            mocked_lsf.assert_not_called()
+            self.assertFalse(stale_file.exists())
+            self.assertIn("SKIP: [env].bsub is false", out_buf.getvalue())
+
+    def test_lsf_resource_aware_selection_with_host_groups(self) -> None:
+        bqueues_out = """
+-------------------------------------------------------------------------------
+QUEUE: verif_r8
+PARAMETERS/STATISTICS
+PRIO NICE STATUS          MAX JL/U JL/P JL/H NJOBS  PEND   RUN SSUSP USUSP  RSV
+ 40    0  Open:Active       -    -    -    -    24     1    23     0     0    0
+HOSTS:  verif_grp/ ~h_bad
+
+-------------------------------------------------------------------------------
+QUEUE: bigmem_r8
+PARAMETERS/STATISTICS
+PRIO NICE STATUS          MAX JL/U JL/P JL/H NJOBS  PEND   RUN SSUSP USUSP  RSV
+ 30    0  Open:Active       -    -    -    -    24     0    24     0     0    0
+HOSTS:  h_big
+"""
+        bmgroup_out = """
+GROUP_NAME    HOSTS
+verif_grp     h_fast1 h_fast2 h_bad
+"""
+        bhosts_out = """
+HOST_NAME          STATUS          JL/U    MAX  NJOBS    RUN  SSUSP  USUSP    RSV
+h_fast1            ok              -       32     12     12      0      0      0
+h_fast2            ok              -       32     12     12      0      0      0
+h_bad              unavail         -       64      0      0      0      0      0
+h_big              ok              -       32     24     24      0      0      0
+"""
+        lshosts_out = """
+HOST_NAME      type    model  cpuf ncpus maxmem maxswp server RESOURCES
+h_fast1        X86_64  Intel  10.0    32   128G    16G    Yes   ()
+h_fast2        X86_64  Intel  10.0    32   128G    16G    Yes   ()
+h_bad          X86_64  Intel  10.0    64  2048G    16G    Yes   ()
+h_big          X86_64  Intel  10.0    32  1024G    32G    Yes   ()
+"""
+        lsload_out = """
+HOST_NAME       status  r15s   r1m  r15m   ut    pg  ls    it   tmp   swp   mem
+h_fast1             ok   0.5   0.4   0.4  10%   0.0   2     0  100G   16G   96G
+h_fast2             ok   0.5   0.4   0.4  10%   0.0   2     0  100G   16G   90G
+h_bad          unavail     -     -     -    -     -   -     -     -     -     -
+h_big               ok   1.0   1.0   0.9  30%   0.0   4     0  200G   32G  780G
+"""
+        fake_runner = _make_fake_lsf_runner(
+            bqueues_out=bqueues_out,
+            bmgroup_out=bmgroup_out,
+            bhosts_out=bhosts_out,
+            lshosts_out=lshosts_out,
+            lsload_out=lsload_out,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "proj" / "emu"
+            root.mkdir(parents=True)
+            db_toml = self._write_toml(
+                Path(tmp),
+                f"""
+[database]
+name = 'soc_db'
+
+[env]
+emu_root = '{root}'
+bsub = true
+queues = ['${{Q_FAST}}', 'bigmem_r8']
+bsub_opts = ['-Is', '-R "rusage[mem=999]"']
+
+[env.vars]
+Q_FAST = 'verif_r8'
+""",
+                "soc_db.toml",
+            )
+            out_buf = io.StringIO()
+            err_buf = io.StringIO()
+            with mock.patch.object(tool, "_run_lsf_cmd", side_effect=fake_runner):
+                with redirect_stdout(out_buf), redirect_stderr(err_buf):
+                    rc = tool.main(
+                        [
+                            "--db",
+                            str(db_toml),
+                            "--comdir",
+                            "../build_com",
+                            "--buckets",
+                            "-W 3:00",
+                        ]
+                    )
+            self.assertEqual(rc, 0)
+            expected = Path(tmp) / "proj" / "build_com" / "soc_db" / "computeFarm.json"
+            self.assertEqual(out_buf.getvalue().strip(), str(expected))
+
+            data = json.loads(expected.read_text(encoding="utf-8"))
+            self.assertEqual(data["farmName"], "LSF")
+            self.assertEqual(data["memoryRequests"], "auto")
+            # verif_r8 free=(32-12)+(32-12)=40; bigmem_r8 free=32-24=8 => total 48
+            self.assertEqual(data["maxCumulativeThreads"], 48)
+            self.assertEqual(
+                set(data["farmOptions"].keys()),
+                {"FullDesign", "Partitions", "Buckets", "Import", "dbgPrepare", "remotePDBServers"},
+            )
+            self.assertEqual(data["farmOptions"]["FullDesign"], "-q bigmem_r8")
+            self.assertEqual(data["farmOptions"]["Buckets"], "-q bigmem_r8 -W 3:00")
+            self.assertEqual(data["farmOptions"]["dbgPrepare"], "-q bigmem_r8")
+            self.assertEqual(data["farmOptions"]["Import"], "-q verif_r8")
+            self.assertEqual(data["farmOptions"]["Partitions"], "-q verif_r8")
+            self.assertEqual(data["farmOptions"]["remotePDBServers"], "-q verif_r8")
+            # Ensure interactive `-Is` from `[env].bsub_opts` was not leaked
+            self.assertNotIn("-Is", json.dumps(data))
+
+    def test_all_active_queues_full_warns_and_falls_back_by_pend_and_mem(self) -> None:
+        bqueues_out = """
+QUEUE: q_low_pend
+PARAMETERS/STATISTICS
+PRIO NICE STATUS          MAX JL/U JL/P JL/H NJOBS  PEND   RUN SSUSP USUSP  RSV
+ 40    0  Open:Active       -    -    -    -    64     2    64     0     0    0
+HOSTS:  h1
+
+QUEUE: q_big_busy
+PARAMETERS/STATISTICS
+PRIO NICE STATUS          MAX JL/U JL/P JL/H NJOBS  PEND   RUN SSUSP USUSP  RSV
+ 30    0  Open:Active       -    -    -    -    64    12    64     0     0    0
+HOSTS:  h2
+"""
+        bhosts_out = """
+HOST_NAME          STATUS          JL/U    MAX  NJOBS    RUN  SSUSP  USUSP    RSV
+h1                 closed_Full     -       64     64     64      0      0      0
+h2                 closed_Full     -       64     64     64      0      0      0
+"""
+        lshosts_out = """
+HOST_NAME      type    model  cpuf ncpus maxmem maxswp server RESOURCES
+h1             X86_64  Intel  10.0    64   256G    16G    Yes   ()
+h2             X86_64  Intel  10.0    64  1024G    16G    Yes   ()
+"""
+        lsload_out = """
+HOST_NAME       status  r15s   r1m  r15m   ut    pg  ls    it   tmp   swp   mem
+h1                  ok   8.0   8.0   8.0  99%   0.0   2     0  100G   16G   20G
+h2                  ok   8.0   8.0   8.0  99%   0.0   2     0  100G   16G   40G
+"""
+        fake_runner = _make_fake_lsf_runner(
+            bqueues_out=bqueues_out,
+            bhosts_out=bhosts_out,
+            lshosts_out=lshosts_out,
+            lsload_out=lsload_out,
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            p = self._write_toml(
+                Path(tmp),
+                f"[database]\nname='full_q'\n[env]\nemu_root='{tmp}'\nbsub=true\nqueues=['q_low_pend', 'q_big_busy']\n",
+                "full_q.toml",
+            )
+            err = io.StringIO()
+            with mock.patch.object(tool, "_run_lsf_cmd", side_effect=fake_runner):
+                with redirect_stdout(io.StringIO()), redirect_stderr(err):
+                    rc = tool.main(["--db", str(p), "--comdir", "com"])
+            self.assertEqual(rc, 0)
+            self.assertIn("WARNING:", err.getvalue())
+            data = json.loads((Path(tmp) / "com" / "full_q" / "computeFarm.json").read_text())
+            self.assertEqual(data["farmOptions"]["Buckets"], "-q q_big_busy")
+            self.assertEqual(data["farmOptions"]["Import"], "-q q_low_pend")
+            self.assertEqual(data["maxCumulativeThreads"], 128)
+
+    def test_closed_queues_or_missing_lsf_fail_closed(self) -> None:
+        closed_bq = """
+QUEUE: q_closed
+PARAMETERS/STATISTICS
+PRIO NICE STATUS          MAX JL/U JL/P JL/H NJOBS  PEND   RUN SSUSP USUSP  RSV
+ 40    0  Closed:Inact      -    -    -    -     0     0     0     0     0    0
+HOSTS:  all
+"""
+        bhosts_ok = """
+HOST_NAME          STATUS          JL/U    MAX  NJOBS    RUN  SSUSP  USUSP    RSV
+h1                 ok              -       32      0      0      0      0      0
+"""
+        lshosts_ok = """
+HOST_NAME      type    model  cpuf ncpus maxmem maxswp server RESOURCES
+h1             X86_64  Intel  10.0    32   256G    16G    Yes   ()
+"""
+        lsload_ok = """
+HOST_NAME       status  r15s   r1m  r15m   ut    pg  ls    it   tmp   swp   mem
+h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  200G
+"""
+        fake_closed = _make_fake_lsf_runner(
+            bqueues_out=closed_bq,
+            bhosts_out=bhosts_ok,
+            lshosts_out=lshosts_ok,
+            lsload_out=lsload_ok,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = self._write_toml(
+                Path(tmp),
+                f"[database]\nname='q_fail'\n[env]\nemu_root='{tmp}'\nbsub=true\nqueues=['q_closed']\n",
+                "q_fail.toml",
+            )
+            err = io.StringIO()
+            with mock.patch.object(tool, "_run_lsf_cmd", side_effect=fake_closed):
+                with redirect_stderr(err):
+                    rc = tool.main(["--db", str(p), "--comdir", "com"])
+            self.assertEqual(rc, 2)
+            self.assertIn("No Open:Active", err.getvalue())
+
+            # Missing LSF command in PATH
+            err2 = io.StringIO()
+            with mock.patch.object(tool.subprocess, "run", side_effect=FileNotFoundError("bqueues")):
+                with redirect_stderr(err2):
+                    rc2 = tool.main(["--db", str(p), "--comdir", "com"])
+            self.assertEqual(rc2, 2)
+            self.assertIn("not found in PATH", err2.getvalue())
+
+            # Empty queues when bsub = true
+            p_empty_q = self._write_toml(
+                Path(tmp),
+                f"[database]\nname='empty_q'\n[env]\nemu_root='{tmp}'\nbsub=true\n",
+                "empty_q.toml",
+            )
+            err3 = io.StringIO()
+            with redirect_stderr(err3):
+                rc3 = tool.main(["--db", str(p_empty_q), "--comdir", "com"])
+            self.assertEqual(rc3, 2)
+            self.assertIn("at least one LSF queue", err3.getvalue())
+
+    def test_buckets_rejects_dash_r_under_auto_memory(self) -> None:
+        bqueues_out = """
+QUEUE: q1
+PARAMETERS/STATISTICS
+PRIO NICE STATUS          MAX JL/U JL/P JL/H NJOBS  PEND   RUN SSUSP USUSP  RSV
+ 40    0  Open:Active       -    -    -    -     0     0     0     0     0    0
+HOSTS:  all
+"""
+        bhosts_out = """
+HOST_NAME          STATUS          JL/U    MAX  NJOBS    RUN  SSUSP  USUSP    RSV
+h1                 ok              -       64      0      0      0      0      0
+"""
+        lshosts_out = """
+HOST_NAME      type    model  cpuf ncpus maxmem maxswp server RESOURCES
+h1             X86_64  Intel  10.0    64   512G    16G    Yes   ()
+"""
+        lsload_out = """
+HOST_NAME       status  r15s   r1m  r15m   ut    pg  ls    it   tmp   swp   mem
+h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  400G
+"""
+        fake_runner = _make_fake_lsf_runner(
+            bqueues_out=bqueues_out,
+            bhosts_out=bhosts_out,
+            lshosts_out=lshosts_out,
+            lsload_out=lsload_out,
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            p = self._write_toml(
+                Path(tmp),
+                f"[database]\nname='bk_r'\n[env]\nemu_root='{tmp}'\nbsub=true\nqueues=['q1']\n",
+                "bk_r.toml",
+            )
+            err = io.StringIO()
+            with mock.patch.object(tool, "_run_lsf_cmd", side_effect=fake_runner):
+                with redirect_stderr(err):
+                    rc = tool.main(
+                        [
+                            "--db",
+                            str(p),
+                            "--comdir",
+                            "com",
+                            "--buckets",
+                            '-R "rusage[mem=1000]"',
+                        ]
+                    )
+            self.assertEqual(rc, 2)
+            self.assertIn("ModCompileW.pdf", err.getvalue())
+
+    def test_max_threads_override_and_invalid_value(self) -> None:
+        bqueues_out = """
+QUEUE: q1
+PARAMETERS/STATISTICS
+PRIO NICE STATUS          MAX JL/U JL/P JL/H NJOBS  PEND   RUN SSUSP USUSP  RSV
+ 40    0  Open:Active       -    -    -    -     0     0     0     0     0    0
+HOSTS:  all
+"""
+        bhosts_out = """
+HOST_NAME          STATUS          JL/U    MAX  NJOBS    RUN  SSUSP  USUSP    RSV
+h1                 ok              -       64      0      0      0      0      0
+"""
+        lshosts_out = """
+HOST_NAME      type    model  cpuf ncpus maxmem maxswp server RESOURCES
+h1             X86_64  Intel  10.0    64   512G    16G    Yes   ()
+"""
+        lsload_out = """
+HOST_NAME       status  r15s   r1m  r15m   ut    pg  ls    it   tmp   swp   mem
+h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  400G
+"""
+        fake_runner = _make_fake_lsf_runner(
+            bqueues_out=bqueues_out,
+            bhosts_out=bhosts_out,
+            lshosts_out=lshosts_out,
+            lsload_out=lsload_out,
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            p = self._write_toml(
+                Path(tmp),
+                f"[database]\nname='thr'\n[env]\nemu_root='{tmp}'\nbsub=true\nqueues=['q1']\n",
+                "thr.toml",
+            )
+            with mock.patch.object(tool, "_run_lsf_cmd", side_effect=fake_runner):
+                with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                    rc = tool.main(["--db", str(p), "--comdir", "com", "--max-threads", "32"])
+                self.assertEqual(rc, 0)
+                data = json.loads((Path(tmp) / "com" / "thr" / "computeFarm.json").read_text())
+                self.assertEqual(data["maxCumulativeThreads"], 32)
+
+                err = io.StringIO()
+                with redirect_stderr(err):
+                    rc_bad = tool.main(["--db", str(p), "--comdir", "com", "--max-threads", "0"])
+                self.assertEqual(rc_bad, 2)
+                self.assertIn("--max-threads must be >= 1", err.getvalue())
+
+    def test_strict_env_isolation_and_stem_mismatch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cases = [
+                (
+                    "mismatch.toml",
+                    "[database]\nname='other'\n[env]\nemu_root='/tmp'\nbsub=true\n",
+                    "does not match",
+                ),
+                (
+                    "bare_var.toml",
+                    "[database]\nname='bare_var'\n[env]\nemu_root='/tmp'\nbsub=true\nqueues=['$QUEUE']\n",
+                    "bare variable syntax",
+                ),
+                (
+                    "leak_ext.toml",
+                    "[database]\nname='leak_ext'\n[env]\nemu_root='/tmp'\nbsub=true\nqueues=['${EXT_Q}']\n",
+                    "undefined variable",
+                ),
+                (
+                    "newline_name.toml",
+                    '[database]\nname="bad\\n"\n[env]\nemu_root="/tmp"\n',
+                    "Invalid \\[database\\]\\.name",
+                ),
+            ]
+            for fname, body, pattern in cases:
+                p = self._write_toml(Path(tmp), body, fname)
+                with self.subTest(fname=fname):
+                    err = io.StringIO()
+                    with mock.patch.dict(os.environ, {"EXT_Q": "secret_q"}, clear=False):
+                        with redirect_stderr(err):
+                            rc = tool.main(["--db", str(p), "--comdir", str(tmp)])
+                    self.assertEqual(rc, 2)
+                    self.assertRegex(err.getvalue(), pattern)
+
+    def test_abbreviated_cli_flag_rejected(self) -> None:
+        parser = tool.build_parser()
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ctx:
+            parser.parse_args(["--db", "x", "--comd", "c"])
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_executable_smoke_help_and_example_bsub_false(self) -> None:
+        res_help = subprocess.run(
+            [sys.executable, str(_TOOL_PATH), "--help"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res_help.returncode, 0)
+        self.assertIn("Probe LSF queues", res_help.stdout)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            res_ex = subprocess.run(
+                [
+                    sys.executable,
+                    str(_TOOL_PATH),
+                    "--db",
+                    str(_REPO_ROOT / "examples" / "ixcom_database"),
+                    "--comdir",
+                    tmp,
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_ex.returncode, 0)
+            self.assertIn("SKIP: [env].bsub is false", res_ex.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
