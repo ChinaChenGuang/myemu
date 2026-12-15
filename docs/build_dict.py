@@ -27,6 +27,8 @@ _CODE_SPAN_RE = re.compile(r"`([^`]+)`")
 _BOLD_RE = re.compile(r"\*\*([^*]+)\*\*")
 _ITALIC_RE = re.compile(r"(?<!\*)\*([^*]+)\*(?!\*)")
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
+_FENCE_RE = re.compile(r"^(`{3,})(.*)$")
+_HR_RE = re.compile(r"^(-{3,}|\*{3,})$")
 _ORDERED_RE = re.compile(r"^\d+\.\s+(.*)$")
 _UNORDERED_RE = re.compile(r"^[-*]\s+(.*)$")
 _TABLE_SEP_RE = re.compile(r"^\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?$")
@@ -85,7 +87,7 @@ def markdown_to_html(md_text: str) -> str:
             continue
 
         # Fenced code block (supports ``` or ````)
-        fence_match = re.match(r"^(`{3,})(.*)$", stripped)
+        fence_match = _FENCE_RE.match(stripped)
         if fence_match:
             fence = fence_match.group(1)
             lang = fence_match.group(2).strip()
@@ -101,7 +103,7 @@ def markdown_to_html(md_text: str) -> str:
             continue
 
         # Horizontal rule
-        if re.match(r"^(-{3,}|\*{3,})$", stripped):
+        if _HR_RE.match(stripped):
             out.append("<hr>")
             i += 1
             continue
@@ -169,7 +171,10 @@ def markdown_to_html(md_text: str) -> str:
             cur = lines[i].strip()
             if (
                 not cur
-                or cur.startswith(("#", ">", "```", "````", "---"))
+                or _FENCE_RE.match(cur)
+                or _HR_RE.match(cur)
+                or _HEADING_RE.match(cur)
+                or cur.startswith(">")
                 or _UNORDERED_RE.match(cur)
                 or _ORDERED_RE.match(cur)
                 or ("|" in cur and i + 1 < n and _TABLE_SEP_RE.match(lines[i + 1].strip()))
@@ -177,8 +182,11 @@ def markdown_to_html(md_text: str) -> str:
                 break
             para_lines.append(cur)
             i += 1
-        if para_lines:
-            out.append(f"<p>{_format_inline(' '.join(para_lines))}</p>")
+        if not para_lines:
+            # Defensive guard: always advance at least one line so the loop can never stall.
+            para_lines.append(stripped)
+            i += 1
+        out.append(f"<p>{_format_inline(' '.join(para_lines))}</p>")
 
     return "\n".join(out)
 
