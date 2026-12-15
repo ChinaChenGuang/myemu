@@ -436,6 +436,16 @@ h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  400G
                     "[database]\nname='bad_unclosed_var'\n[env]\nemu_root='/tmp'\nqueues=['${UNCLOSED']\n",
                     "unclosed variable syntax",
                 ),
+                (
+                    "bad_var_key_num.toml",
+                    "[database]\nname='bad_var_key_num'\n[env]\nemu_root='/tmp'\n[env.vars]\n'1BAD'='x'\n",
+                    "Invalid \\[env\\.vars\\] key",
+                ),
+                (
+                    "bad_var_key_dash.toml",
+                    "[database]\nname='bad_var_key_dash'\n[env]\nemu_root='/tmp'\n[env.vars]\n'FOO-BAR'='x'\n",
+                    "Invalid \\[env\\.vars\\] key",
+                ),
             ]
             for fname, body, pattern in cases:
                 p = self._write_toml(Path(tmp), body, fname)
