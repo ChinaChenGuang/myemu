@@ -498,6 +498,87 @@ h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  400G
             self.assertFalse(h.is_healthy, bad_status)
             self.assertEqual(h.free_slots, 0, bad_status)
 
+    def test_config_read_errors_return_exit_2(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bad_utf8 = Path(tmp) / "bad_utf8.toml"
+            bad_utf8.write_bytes(b"\xff\xfe[env]\n")
+            err = io.StringIO()
+            with redirect_stderr(err):
+                rc = tool.main(["--db", str(bad_utf8), "--comdir", "com"])
+            self.assertEqual(rc, 2)
+            self.assertIn("Failed to read config", err.getvalue())
+
+            perm_toml = self._write_toml(Path(tmp), "[database]\nname='perm'\n", "perm.toml")
+            err2 = io.StringIO()
+            with mock.patch.object(Path, "read_text", side_effect=PermissionError("permission denied")):
+                with redirect_stderr(err2):
+                    rc2 = tool.main(["--db", str(perm_toml), "--comdir", "com"])
+            self.assertEqual(rc2, 2)
+            self.assertIn("Failed to read config", err2.getvalue())
+
+    def test_post_expansion_empty_queue_and_unknown_keys_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cases = [
+                (
+                    "empty_var_q.toml",
+                    (
+                        f"[database]\nname='empty_var_q'\n"
+                        f"[env]\nemu_root='{tmp}'\nbsub=true\nqueues=['${{EMPTY}}']\n"
+                        f"[env.vars]\nEMPTY=''\n"
+                    ),
+                    r"\[env\]\.queues\[0\] must not be empty",
+                ),
+                (
+                    "ws_q.toml",
+                    f"[database]\nname='ws_q'\n[env]\nemu_root='{tmp}'\nbsub=true\nqueues=['   ']\n",
+                    r"\[env\]\.queues\[0\] must not be empty",
+                ),
+                (
+                    "bad_sec.toml",
+                    f"[database]\nname='bad_sec'\n[env]\nemu_root='{tmp}'\n[env_typo]\nx=1\n",
+                    r"Unknown top-level section\(s\): env_typo",
+                ),
+                (
+                    "bad_env_key.toml",
+                    f"[database]\nname='bad_env_key'\n[env]\nemu_root='{tmp}'\nqeuues=['q1']\n",
+                    r"Unknown key\(s\) in \[env\]: qeuues",
+                ),
+                (
+                    "bad_db_key.toml",
+                    f"[database]\nname='bad_db_key'\nnmae='x'\n[env]\nemu_root='{tmp}'\n",
+                    r"Unknown key\(s\) in \[database\]: nmae",
+                ),
+                (
+                    "missing_env.toml",
+                    "[database]\nname='missing_env'\n",
+                    r"Missing required \[env\] section",
+                ),
+                (
+                    "empty_env.toml",
+                    "[database]\nname='empty_env'\n[env]\n",
+                    r"\[env\] section must not be empty",
+                ),
+                (
+                    "missing_db.toml",
+                    f"[env]\nemu_root='{tmp}'\n",
+                    r"Missing required \[database\] section",
+                ),
+                (
+                    "empty_db.toml",
+                    f"[database]\n[env]\nemu_root='{tmp}'\n",
+                    r"\[database\] section must not be empty",
+                ),
+            ]
+            for filename, content, pattern in cases:
+                with self.subTest(filename=filename):
+                    p = self._write_toml(root, content, filename)
+                    err = io.StringIO()
+                    with redirect_stderr(err):
+                        rc = tool.main(["--db", str(p), "--comdir", "com"])
+                    self.assertEqual(rc, 2)
+                    self.assertRegex(err.getvalue(), pattern)
+
     def test_executable_smoke_help_and_example_bsub_false(self) -> None:
         res_help = subprocess.run(
             [sys.executable, str(_TOOL_PATH), "--help"],

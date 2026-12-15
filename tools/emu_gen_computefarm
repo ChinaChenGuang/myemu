@@ -43,6 +43,13 @@ PHASE_KEYS: tuple[str, ...] = (
 )
 
 NAME_RE = re.compile(r"\A[A-Za-z0-9_-]+\Z")
+ALLOWED_SECTIONS = frozenset(
+    {"database", "env", "emulator", "analysis", "ixcom", "xrun", "sim", "release"}
+)
+SECTION_KEYS: dict[str, frozenset[str]] = {
+    "database": frozenset({"name", "top"}),
+    "env": frozenset({"emu_root", "setup_scripts", "bsub", "queues", "bsub_opts", "vars"}),
+}
 VAR_BRACE_RE = re.compile(r"\$\{([^}]*)\}")
 VAR_NAME_RE = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*\Z")
 BARE_VAR_RE = re.compile(r"\$(?!\{)[A-Za-z_][A-Za-z0-9_]*")
@@ -155,6 +162,16 @@ def _expand_vars(text: str, env_table: dict[str, str], field_name: str) -> str:
     return VAR_BRACE_RE.sub(_replace, text)
 
 
+def _check_keys(section: str, data: dict[str, Any], allowed: frozenset[str]) -> None:
+    """Reject any undefined keys in a TOML section."""
+    unknown = sorted(set(data.keys()) - allowed)
+    if unknown:
+        allowed_str = ", ".join(sorted(allowed))
+        raise ConfigError(
+            f"Unknown key(s) in [{section}]: {', '.join(unknown)} (allowed: {allowed_str})"
+        )
+
+
 def _as_table(parent: dict[str, Any], key: str, label: str) -> dict[str, Any]:
     """Extract an optional TOML table, verifying it is a mapping."""
     val = parent.get(key)
@@ -199,13 +216,27 @@ def load_farm_inputs(db_arg: str) -> FarmInputs:
     """Parse and validate `[database].name` and `[env]` without reading `os.environ`."""
     db_path = resolve_db_file(db_arg)
     try:
-        raw_root = tomllib.loads(db_path.read_text(encoding="utf-8"))
+        raw_text = db_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ConfigError(f"Failed to read config '{db_path}': {exc}") from exc
+    try:
+        raw_root = tomllib.loads(raw_text)
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"Failed to parse TOML '{db_path}': {exc}") from exc
 
+    unknown_sections = sorted(set(raw_root.keys()) - ALLOWED_SECTIONS)
+    if unknown_sections:
+        allowed_str = ", ".join(sorted(ALLOWED_SECTIONS))
+        raise ConfigError(
+            f"Unknown top-level section(s): {', '.join(unknown_sections)} (allowed: {allowed_str})"
+        )
+
+    if "env" not in raw_root:
+        raise ConfigError("Missing required [env] section")
     env_data = _as_table(raw_root, "env", "env")
     if not env_data:
-        raise ConfigError("Missing required [env] section")
+        raise ConfigError("[env] section must not be empty")
+    _check_keys("env", env_data, SECTION_KEYS["env"])
 
     emu_root_raw = _as_str(env_data, "emu_root", "env")
     if not emu_root_raw:
@@ -230,9 +261,12 @@ def load_farm_inputs(db_arg: str) -> FarmInputs:
             raise ConfigError(f"[env.vars].{key} must be a string")
         env_table[key] = _expand_vars(val, env_table, f"[env.vars].{key}")
 
+    if "database" not in raw_root:
+        raise ConfigError("Missing required [database] section")
     db_data = _as_table(raw_root, "database", "database")
     if not db_data:
-        raise ConfigError("Missing required [database] section")
+        raise ConfigError("[database] section must not be empty")
+    _check_keys("database", db_data, SECTION_KEYS["database"])
     db_name = _as_str(db_data, "name", "database")
     if not NAME_RE.fullmatch(db_name):
         raise ConfigError(
@@ -245,11 +279,12 @@ def load_farm_inputs(db_arg: str) -> FarmInputs:
         )
 
     bsub = _as_bool(env_data, "bsub", "env", default=False)
-    queues = [
-        _expand_vars(q, env_table, "[env].queues").strip()
-        for q in _as_str_list(env_data, "queues", "env")
-        if q.strip()
-    ]
+    queues: list[str] = []
+    for idx, raw_q in enumerate(_as_str_list(env_data, "queues", "env")):
+        expanded_q = _expand_vars(raw_q, env_table, f"[env].queues[{idx}]").strip()
+        if not expanded_q:
+            raise ConfigError(f"[env].queues[{idx}] must not be empty")
+        queues.append(expanded_q)
     return FarmInputs(
         db_name=db_name,
         emu_root=emu_root,
