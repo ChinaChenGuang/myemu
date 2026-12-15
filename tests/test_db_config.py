@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from kemu_src.db_config import ConfigError, load_db_config, validate_for_command
+from kemu_src.db_config import ConfigError, load_db_config, validate_for_command, validate_name
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -259,6 +259,22 @@ z2 = { host = 'z2' }
                 validate_for_command(cfg2, "build", act="analysis")
             with self.assertRaisesRegex(ConfigError, "release"):
                 validate_for_command(cfg2, "release")
+
+    def test_trailing_newline_in_name_rejected(self) -> None:
+        with self.assertRaisesRegex(ConfigError, "Invalid test"):
+            validate_name("test", "dut\n")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = self._write_toml(
+                Path(tmp),
+                (
+                    f"[database]\nname='nl_db'\ntop='top'\n[env]\nemu_root='/proj/emu'\n{_MIN_EMULATOR}"
+                    '[[analysis.module]]\nname="dut\\n"\nverilog_filelist=["a.f"]\n'
+                ),
+                "nl_db.toml",
+            )
+            with self.assertRaisesRegex(ConfigError, "Invalid \\[analysis\\.module\\[0\\]\\]\\.name"):
+                load_db_config(str(p))
 
 
 if __name__ == "__main__":

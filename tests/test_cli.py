@@ -45,6 +45,20 @@ class TestCli(unittest.TestCase):
                 )
             self.assertEqual(ctx.exception.code, 2)
 
+        # Abbreviated long options must be rejected (`allow_abbrev=False`)
+        abbrev_cases = [
+            ["build", "--db", _EXAMPLE_DB, "--comd", "c", "--act", "all"],
+            ["build", "--db", _EXAMPLE_DB, "--comdir", "c", "--ac", "all"],
+            ["build", "--db", _EXAMPLE_DB, "--comdir", "c", "--act", "all", "--gen"],
+            ["sim", "--db", _EXAMPLE_DB, "--db-p", "d", "--simdir", "s", "--session", "s1"],
+            ["release", "--db", _EXAMPLE_DB, "--comdir", "c", "--typ", "tar"],
+        ]
+        for argv in abbrev_cases:
+            with self.subTest(argv=argv):
+                with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ctx:
+                    parser.parse_args(argv)
+                self.assertEqual(ctx.exception.code, 2)
+
         # Valid canonical build actions parse cleanly
         for act in ("analysis", "ixcom", "xrun", "all"):
             ns = parser.parse_args(

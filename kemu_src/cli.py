@@ -33,25 +33,26 @@ def build_parser() -> argparse.ArgumentParser:
         prog="kemu",
         description="Cadence Palladium IXCOM unified-flow script orchestrator",
         add_help=True,
+        allow_abbrev=False,
     )
     subparsers = parser.add_subparsers(dest="command")
 
-    subparsers.add_parser("help", help="Show usage and canonical examples")
+    subparsers.add_parser("help", help="Show usage and canonical examples", allow_abbrev=False)
 
-    build_p = subparsers.add_parser("build", help="Compile database via IXCOM flow")
+    build_p = subparsers.add_parser("build", help="Compile database via IXCOM flow", allow_abbrev=False)
     build_p.add_argument("--db", required=True, help="Path to database.toml (.toml optional)")
     build_p.add_argument("--comdir", required=True, help="Compile output root directory")
     build_p.add_argument("--act", required=True, choices=BUILD_ACTIONS, help="Build action")
     build_p.add_argument("--gen-only", action="store_true", help="Render scripts only without executing")
 
-    sim_p = subparsers.add_parser("sim", help="Run SA simulation")
+    sim_p = subparsers.add_parser("sim", help="Run SA simulation", allow_abbrev=False)
     sim_p.add_argument("--db", required=True, help="Path to database.toml (.toml optional)")
     sim_p.add_argument("--db-path", required=True, help="Compiled database directory path")
     sim_p.add_argument("--simdir", required=True, help="Simulation output root directory")
     sim_p.add_argument("--session", required=True, help="Simulation session name")
     sim_p.add_argument("--gen-only", action="store_true", help="Render scripts only without executing")
 
-    rel_p = subparsers.add_parser("release", help="Package database artifacts")
+    rel_p = subparsers.add_parser("release", help="Package database artifacts", allow_abbrev=False)
     rel_p.add_argument("--db", required=True, help="Path to database.toml (.toml optional)")
     rel_p.add_argument("--comdir", required=True, help="Compile output root directory")
     rel_p.add_argument(

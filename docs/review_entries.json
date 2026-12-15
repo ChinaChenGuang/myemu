@@ -403,16 +403,16 @@
       "file": "kemu_src/cli.py",
       "symbol": "build_parser()",
       "start_line": 30,
-      "end_line": 65,
+      "end_line": 66,
       "tags": ["CLI", "argparse", "Strict over flexible"],
-      "summary": "构造刚性子命令解析器：仅支持 help/build/sim/release 与规范长参数，拒绝历史兼容别名。",
+      "summary": "构造刚性子命令解析器：禁掉选项前缀缩写（allow_abbrev=False），仅支持规范长参数与子命令。",
       "chunks": [
         {
-          "lines": "30-39",
-          "title": "创建顶层解析器与 help 子命令",
-          "what_written": "用 argparse.ArgumentParser(prog='kemu', ...) 创建主解析器，通过 add_subparsers(dest='command') 注册子命令分发器（结果存入 args.command），并先注册无参数的 help 子命令。",
-          "what_does": "建立 kemu <subcommand> 的两层命令结构，未传子命令时 args.command 为 None。",
-          "why_written": "子命令之间参数完全不重叠，用 subparsers 分开管理比把所有参数混在一个平铺解析器里清晰得多。"
+          "lines": "30-40",
+          "title": "创建顶层解析器与 help 子命令（显式 allow_abbrev=False）",
+          "what_written": "用 argparse.ArgumentParser(prog='kemu', ..., allow_abbrev=False) 创建主解析器，通过 add_subparsers 注册子命令，并在每个 add_parser(...) 上同样显式传入 allow_abbrev=False。",
+          "what_does": "建立 kemu <subcommand> 两层结构并彻底禁止 argparse 自动匹配长参数前缀缩写（如 --comd / --ac / --gen）。",
+          "why_written": "argparse 默认 allow_abbrev=True 且顶层设置不会自动继承给 add_parser 创建的子解析器；必须逐一关闭才能严格落实 Strict over flexible。"
         },
         {
           "lines": "41-45",
@@ -441,13 +441,13 @@
       "id": "cli-dispatch",
       "file": "kemu_src/cli.py",
       "symbol": "_dispatch()",
-      "start_line": 68,
-      "end_line": 76,
+      "start_line": 69,
+      "end_line": 77,
       "tags": ["CLI", "M1 占位钩子"],
       "summary": "M1 阶段的执行分发占位符：待 M3/M4/M5 接入实际编译/仿真/发布逻辑。",
       "chunks": [
         {
-          "lines": "68-76",
+          "lines": "69-77",
           "title": "当前尚未实现后端执行，打印清晰提示并返回退出码 1",
           "what_written": "定义内部函数 _dispatch(args, cfg) -> int，用 print(..., file=sys.stderr) 向标准错误流输出提示语，说明配置已校验通过但执行后端尚未接通，随后返回 1。",
           "what_does": "让 M1 阶段只专注验证参数和 TOML 配置合法性；在执行链路真正接到 M3/M4/M5 前，明确告知用户功能尚未就绪而不是悄无声息返回 0。",
@@ -459,20 +459,20 @@
       "id": "cli-main",
       "file": "kemu_src/cli.py",
       "symbol": "main()",
-      "start_line": 79,
-      "end_line": 98,
+      "start_line": 80,
+      "end_line": 99,
       "tags": ["CLI", "入口函数", "错误码约定"],
       "summary": "CLI 主控流水线：解析参数 -> 处理帮助 -> 捕获 ConfigError 并返回标准退出码。",
       "chunks": [
         {
-          "lines": "79-86",
+          "lines": "80-87",
           "title": "解析 argv 并提前处理无参数或 help",
           "what_written": "main(argv: list[str] | None = None) -> int 先调用 build_parser().parse_args(argv)；若 args.command 在 (None, 'help') 中，打印 format_help_text() 并返回 0。",
           "what_does": "把无参数（None）和显式 help 统一走帮助出口，正常退出码为 0。argv 默认 None 时 argparse 自动读取真实命令行 sys.argv[1:]。",
           "why_written": "留出可选参数 argv 是标准可测试性设计：真实运行传 None 读系统命令行，单元测试直接传列表即可在内存里秒级完成全部测试。"
         },
         {
-          "lines": "88-98",
+          "lines": "89-99",
           "title": "执行按需配置校验，统一将 ConfigError 转为退出码 2 并分发",
           "what_written": "在 try 块内：若为 sim 则先 validate_name('--session', args.session)；再 load_db_config(args.db) 加载全部配置；用 getattr(args, 'act', '') 安全取 --act；再调用 validate_for_command(cfg, args.command, act)。except ConfigError 捕获所有配置错误并打印到 stderr 后 return 2。一切正常则交给 _dispatch。",
           "what_does": "保证所有用户参数/配置文件错误都被拦在执行之前，以友好的单行 ERROR: 提示和退出码 2 结束，与 argparse 语法错误退出码保持一致。",
@@ -499,9 +499,9 @@
         {
           "lines": "12-14",
           "title": "预编译 3 条核心正则表达式",
-          "what_written": "NAME_RE 只允许字母/数字/下划线/短横线；VAR_BRACE_RE 匹配 ${VAR} 并用括号捕获变量名；BARE_VAR_RE 用负向前瞻 (?!\\{) 专门抓不带花括号的裸 $VAR。",
-          "what_does": "预先把校验规则编译好，后面直接反复使用，速度快且规则全局统一。",
-          "why_written": "放在模块顶层预编译一次即可重复使用，避免每次循环或函数调用时重新编译正则字符串。"
+          "what_written": "NAME_RE 使用 \\A...\\Z 严格限定整串只允许字母/数字/下划线/短横线；VAR_BRACE_RE 匹配 ${VAR} 并用括号捕获变量名；BARE_VAR_RE 用负向前瞻 (?!\\{) 专门抓不带花括号的裸 $VAR。",
+          "what_does": "预先把校验规则编译好，并用 \\A...\\Z 杜绝 ^...$ 放行尾部换行符的问题。",
+          "why_written": "Python 正则的 $ 会匹配字符串末尾换行符前的位置；改用 \\A...\\Z 才能彻底封死诸如 'dut\\n' 的多行字符混入。"
         },
         {
           "lines": "16-55",
@@ -620,10 +620,10 @@
       "chunks": [
         {
           "lines": "210-214",
-          "title": "类型与正则双重校验",
-          "what_written": "if not isinstance(value, str) or not NAME_RE.match(value): 任一不满足则抛 ConfigError，否则原样返回 value。",
-          "what_does": "拦截空串、空格、斜杠 /、点号 .、中文或变量符等非法名称，守护 --session、database.name、module.name、worklib 等标识符。",
-          "why_written": "这些名称都会直接用于创建磁盘子目录或拼入 shell 命令，通过正则白名单把路径穿越（../）和 shell 字符污染彻底堵死；同时利用 Python 短路特性先查 isinstance 再匹配正则。"
+          "title": "类型与 fullmatch 正则双重校验",
+          "what_written": "if not isinstance(value, str) or not NAME_RE.fullmatch(value): 任一不满足则抛 ConfigError，否则原样返回 value。",
+          "what_does": "拦截空串、尾部换行（如 'dut\\n'）、空格、斜杠 /、点号 .、中文或变量符等非法名称，守护 --session、database.name、module.name、worklib 等标识符。",
+          "why_written": "配合 \\A...\\Z 改用 fullmatch() 彻底杜绝尾部换行符漏网；同时利用 Python 短路特性先查 isinstance 再匹配正则。"
         }
       ]
     },

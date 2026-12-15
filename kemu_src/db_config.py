@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-NAME_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+NAME_RE = re.compile(r"\A[A-Za-z0-9_-]+\Z")
 VAR_BRACE_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 BARE_VAR_RE = re.compile(r"\$(?!\{)[A-Za-z_][A-Za-z0-9_]*")
 
@@ -209,7 +209,7 @@ def resolve_db_file(db_arg: str) -> Path:
 
 def validate_name(field_name: str, value: Any) -> str:
     """Validate that `value` is a string matching `[A-Za-z0-9_-]+`."""
-    if not isinstance(value, str) or not NAME_RE.match(value):
+    if not isinstance(value, str) or not NAME_RE.fullmatch(value):
         raise ConfigError(f"Invalid {field_name}: '{value}' (allowed pattern: [A-Za-z0-9_-]+)")
     return value
 
