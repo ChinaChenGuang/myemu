@@ -1,0 +1,263 @@
+"""Unit tests for `kemu_src/runner.py`."""
+
+from __future__ import annotations
+
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from kemu_src.db_config import EnvSection
+from kemu_src.runner import RunError, RunTask, build_exec_command, run_parallel, run_script
+
+
+def _env(
+    *,
+    bsub: bool = False,
+    queues: list[str] | None = None,
+    bsub_opts: list[str] | None = None,
+) -> EnvSection:
+    return EnvSection(
+        emu_root=Path("/emu"),
+        bsub=bsub,
+        queues=queues or [],
+        bsub_opts=bsub_opts or [],
+    )
+
+
+class TestRunner(unittest.TestCase):
+    """Test local tcsh execution, LSF bsub command generation, concurrency, and `--gen-only`."""
+
+    def test_build_exec_command_local_tcsh(self) -> None:
+        script = Path("/tmp/work/build.csh")
+        cmd = build_exec_command(script, _env(bsub=False), job_name="ignored", log_path=Path("/tmp/x.log"))
+        self.assertEqual(cmd, ["tcsh", "/tmp/work/build.csh"])
+
+    def test_build_exec_command_lsf_single_and_multi_queue_and_shlex_opts(self) -> None:
+        script = Path("/tmp/work/ixcom_build.csh")
+        log = Path("/tmp/work/ixcom.lsf.log")
+
+        # 0 queues
+        cmd0 = build_exec_command(script, _env(bsub=True), job_name="job0", log_path=log)
+        self.assertEqual(
+            cmd0,
+            ["bsub", "-K", "-J", "job0", "-oo", str(log), "tcsh", str(script)],
+        )
+
+        # 1 queue
+        cmd1 = build_exec_command(
+            script,
+            _env(bsub=True, queues=["verif_r8"], bsub_opts=['-R "rusage[mem=32000]"']),
+            job_name="job1",
+            log_path=log,
+        )
+        self.assertEqual(
+            cmd1,
+            [
+                "bsub",
+                "-K",
+                "-q",
+                "verif_r8",
+                "-J",
+                "job1",
+                "-oo",
+                str(log),
+                "-R",
+                "rusage[mem=32000]",
+                "tcsh",
+                str(script),
+            ],
+        )
+
+        # Multi-queue LSF native syntax: `-q "verif_r8 design_r8"`
+        cmd2 = build_exec_command(
+            script,
+            _env(bsub=True, queues=["verif_r8", "design_r8"]),
+        )
+        self.assertEqual(cmd2, ["bsub", "-K", "-q", "verif_r8 design_r8", "tcsh", str(script)])
+
+    def test_build_exec_command_lsf_interactive_and_invalid_opts(self) -> None:
+        script = Path("/tmp/work/sim.csh")
+        log = Path("/tmp/work/sim.lsf.log")
+
+        # Interactive flag skips -K and -oo
+        cmd = build_exec_command(
+            script,
+            _env(bsub=True, queues=["verif_r8"], bsub_opts=["-Is"]),
+            job_name="sim_s1",
+            log_path=log,
+        )
+        self.assertEqual(cmd, ["bsub", "-q", "verif_r8", "-J", "sim_s1", "-Is", "tcsh", str(script)])
+        self.assertNotIn("-K", cmd)
+        self.assertNotIn("-oo", cmd)
+
+        with self.assertRaisesRegex(RunError, "Cannot combine '-K' with interactive"):
+            build_exec_command(script, _env(bsub=True, bsub_opts=["-K", "-Is"]))
+
+        with self.assertRaisesRegex(RunError, "Do not specify '-q'"):
+            build_exec_command(script, _env(bsub=True, queues=["q1"], bsub_opts=["-q q2"]))
+
+        with self.assertRaisesRegex(RunError, "Invalid quoting"):
+            build_exec_command(script, _env(bsub=True, bsub_opts=['-R "unclosed']))
+
+        with self.assertRaisesRegex(RunError, "must be non-empty without whitespace"):
+            build_exec_command(script, _env(bsub=True, queues=["bad queue"]))
+
+        with self.assertRaisesRegex(RunError, "must not be empty"):
+            build_exec_command(script, _env(bsub=True, bsub_opts=["   "]))
+
+    def test_gen_only_skips_execution_single_and_parallel(self) -> None:
+        invoked: list[list[str]] = []
+
+        def fake_exec(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
+            invoked.append(cmd)
+            return 0
+
+        missing_script = Path("/tmp/nonexistent/script.csh")
+        res = run_script(missing_script, _env(bsub=False), gen_only=True, executor=fake_exec)
+        self.assertTrue(res.skipped)
+        self.assertEqual(res.returncode, 0)
+        self.assertEqual(res.command, ("tcsh", str(missing_script)))
+
+        tasks = [
+            RunTask(name="a", script_path=Path("/tmp/a.csh")),
+            RunTask(name="b", script_path=Path("/tmp/b.csh")),
+        ]
+        results = run_parallel(
+            tasks,
+            _env(bsub=True, queues=["q1"]),
+            max_workers=2,
+            gen_only=True,
+            executor=fake_exec,
+        )
+        self.assertEqual(invoked, [])
+        self.assertEqual([r.name for r in results], ["a", "b"])
+        self.assertTrue(all(r.skipped and r.returncode == 0 for r in results))
+
+    def test_run_script_real_tcsh_success_log_and_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ok_script = root / "ok.csh"
+            ok_script.write_text("#!/usr/bin/env tcsh\necho hello_kemu\nexit 0\n", encoding="utf-8")
+            log_path = root / "logs" / "ok.log"
+
+            res = run_script(ok_script, _env(bsub=False), cwd=root, log_path=log_path)
+            self.assertFalse(res.skipped)
+            self.assertEqual(res.returncode, 0)
+            self.assertIn("hello_kemu", log_path.read_text(encoding="utf-8"))
+
+            fail_script = root / "fail.csh"
+            fail_script.write_text("#!/usr/bin/env tcsh\necho failing_now\nexit 7\n", encoding="utf-8")
+            fail_log = root / "logs" / "fail.log"
+            with self.assertRaises(RunError) as ctx:
+                run_script(fail_script, _env(bsub=False), cwd=root, log_path=fail_log)
+            self.assertIn("exited with status 7", str(ctx.exception))
+            self.assertEqual(len(ctx.exception.failures), 1)
+            self.assertEqual(ctx.exception.failures[0].returncode, 7)
+            self.assertIn("failing_now", fail_log.read_text(encoding="utf-8"))
+
+    def test_run_script_missing_script_cwd_or_binary(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / "ok.csh"
+            script.write_text("#!/usr/bin/env tcsh\nexit 0\n", encoding="utf-8")
+
+            with self.assertRaisesRegex(RunError, "Script not found"):
+                run_script(root / "missing.csh", _env())
+
+            with self.assertRaisesRegex(RunError, "Working directory not found"):
+                run_script(script, _env(), cwd=root / "no_such_dir")
+
+            def raise_fnf(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
+                raise FileNotFoundError("bsub: No such file or directory")
+
+            with self.assertRaisesRegex(RunError, "Failed to launch"):
+                run_script(script, _env(bsub=True), executor=raise_fnf)
+
+    def test_run_parallel_preserves_order_and_executes_concurrently(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tasks: list[RunTask] = []
+            for idx in range(3):
+                p = root / f"t{idx}.csh"
+                p.write_text("#!/usr/bin/env tcsh\nexit 0\n", encoding="utf-8")
+                tasks.append(RunTask(name=f"task_{idx}", script_path=p, cwd=root))
+
+            barrier = threading.Barrier(3, timeout=5.0)
+
+            def concurrent_exec(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
+                barrier.wait()
+                return 0
+
+            results = run_parallel(tasks, _env(), max_workers=3, executor=concurrent_exec)
+            self.assertEqual([r.name for r in results], ["task_0", "task_1", "task_2"])
+            self.assertEqual([r.returncode for r in results], [0, 0, 0])
+            self.assertEqual(run_parallel([], _env()), [])
+
+            with self.assertRaisesRegex(RunError, "max_workers"):
+                run_parallel(tasks, _env(), max_workers=0)
+            with self.assertRaisesRegex(RunError, "max_workers"):
+                run_parallel(tasks, _env(), max_workers=True)  # type: ignore[arg-type]
+
+    def test_run_parallel_collects_multiple_failures(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            s_ok = root / "ok.csh"
+            s_fail1 = root / "fail1.csh"
+            s_fail2 = root / "fail2.csh"
+            for p in (s_ok, s_fail1, s_fail2):
+                p.write_text("#!/usr/bin/env tcsh\nexit 0\n", encoding="utf-8")
+
+            tasks = [
+                RunTask(name="u_ok", script_path=s_ok),
+                RunTask(name="u_fail1", script_path=s_fail1),
+                RunTask(name="u_missing", script_path=root / "missing.csh"),
+                RunTask(name="u_fail2", script_path=s_fail2),
+            ]
+
+            def fake_exec(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
+                script = Path(cmd[-1]).name
+                if script == "fail1.csh":
+                    return 3
+                if script == "fail2.csh":
+                    return 9
+                return 0
+
+            with self.assertRaises(RunError) as ctx:
+                run_parallel(tasks, _env(), max_workers=2, executor=fake_exec)
+
+            self.assertEqual(
+                [f.name for f in ctx.exception.failures],
+                ["u_fail1", "u_missing", "u_fail2"],
+            )
+            self.assertIn("3 parallel task(s) failed", str(ctx.exception))
+
+    def test_lsf_batch_log_avoids_python_capture_race(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / "job.csh"
+            script.write_text("#!/usr/bin/env tcsh\nexit 0\n", encoding="utf-8")
+
+            recorded_captures: list[Path | None] = []
+
+            def spy_exec(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
+                recorded_captures.append(capture_log)
+                return 0
+
+            batch_log = root / "lsf_logs" / "batch.log"
+            run_script(script, _env(bsub=True), log_path=batch_log, executor=spy_exec)
+            self.assertTrue(batch_log.parent.is_dir())
+            self.assertIsNone(recorded_captures[0])
+
+            interactive_log = root / "lsf_logs" / "interactive.log"
+            run_script(
+                script,
+                _env(bsub=True, bsub_opts=["-Is"]),
+                log_path=interactive_log,
+                executor=spy_exec,
+            )
+            self.assertEqual(recorded_captures[1], interactive_log)
+
+
+if __name__ == "__main__":
+    unittest.main()

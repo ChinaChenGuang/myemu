@@ -43,12 +43,18 @@ class TestBuildDict(unittest.TestCase):
     def test_build_dictionary_data_validates_all_line_ranges(self) -> None:
         payload = build_dict.build_dictionary_data()
         self.assertEqual(len(payload["example_sections"]), 8)
-        self.assertGreaterEqual(len(payload["code_reviews"]), 35)
-        self.assertEqual(len(payload["test_cases"]), 19)
+        self.assertGreaterEqual(len(payload["code_reviews"]), 65)
+        self.assertEqual(len(payload["test_cases"]), 35)
+        self.assertGreaterEqual(len(payload["glossary"]), 21)
         self.assertEqual(len(payload["docs"]), 4)
+        review_by_id = {entry["id"]: entry for entry in payload["code_reviews"]}
+        self.assertIn("kemu-entrypoint", review_by_id["cli-main"]["called_by"])
+        self.assertIn("runner-run_parallel", review_by_id["runner-run_script"]["called_by"])
+        self.assertIn("render-render_to_file", review_by_id["render-render_string"]["called_by"])
         rendered = build_dict.render_html(payload)
-        self.assertNotIn("全部 15 个单测总表", rendered)
+        self.assertNotIn("全部 " + "15 个单测总表", rendered)
         self.assertIn("全部 ${KB.test_cases.length} 个单测总表", rendered)
+        self.assertIn("代码调用链路全景", rendered)
 
 
 if __name__ == "__main__":
