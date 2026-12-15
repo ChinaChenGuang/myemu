@@ -34,7 +34,7 @@
 
 | 字段 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|
-| `name` | string | **是** | - | Database 名称（仅 `[A-Za-z0-9_-]+`），决定编译目录 `<comdir>/database/<name>/` 与 `release` 命名 |
+| `name` | string | **是** | - | Database 名称（仅 `[A-Za-z0-9_-]+`），决定编译目录 `<comdir>/database/<name>/` 与 `release` 命名；且必须与配置文件名主干完全一致（如 `ixcom_database.toml` ↔ `name = 'ixcom_database'`） |
 | `top` | string | **`build` 时是** | `''` | 唯一顶层模块名（design 例化在 testbench 内；渲染为 `ixcom` 的 `+dut+<top>`、`-top <top>` 与 `+targetTop+<top>`，`compileIXCOM.pdf` P19, P311） |
 
 ---
@@ -51,7 +51,7 @@
 | `queues` | list[str] | 否 | `[]` | 全局 LSF 队列列表（供 `bsub -q` 及 `tools/emu_gen_computefarm` 使用） |
 | `bsub_opts` | list[str] | 否 | `[]` | 全局 `bsub` 附加参数（如 `['-Is']`） |
 
-`[env.vars]`（可选，自由键值表）：定义需要在 `.csh` 头部 `setenv` 导出、或在 TOML 中用 `${VAR}` 引用的变量（如版本号、`XE_SA_FAST_DOWNLOAD`、`DBE_HOST`、`TCLLIB` 开关等）；禁止定义与 `[env].emu_root` 冲突的 `EMU_ROOT`，且不可同时设置 `XE_HOST` 与 `XE_HOST_FILE`（`emulator.pdf` P16）。
+`[env.vars]`（可选，自由键值表；键名须满足 `[A-Za-z_][A-Za-z0-9_]*`）：定义需要在 `.csh` 头部 `setenv` 导出、或在 TOML 中用 `${VAR}` 引用的变量（如版本号、`XE_SA_FAST_DOWNLOAD`、`DBE_HOST`、`TCLLIB` 开关等）；禁止定义与 `[env].emu_root` 冲突的 `EMU_ROOT`，且不可同时设置 `XE_HOST` 与 `XE_HOST_FILE`（`emulator.pdf` P16）。
 
 ---
 
@@ -59,7 +59,7 @@
 
 | `[emulator]` 字段 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|
-| `active` | string | **硬件编译/仿真时是** | `''` | 当前激活的机器别名，对应 `[emulator.machines]` 中的 key |
+| `active` | string | **是** | - | 当前激活的机器别名，必须存在于 `[emulator.machines]` 中 |
 
 `[emulator.machines]` 每项可写成 TOML inline table `alias = { host = '...', et3confg = '...' }`：
 - `host`（必填）：硬件主机名（`et3confg` 为空时导出 `setenv XE_HOST`）；
@@ -82,7 +82,7 @@
 | `define_list` | list[str] | 否 | `[]` | 共享宏定义（写纯宏名如 `'PALLADIUM'`，模板自动拼 `+define+`，`xecmdref.pdf` P1007） |
 
 `[[analysis.module]]` 单项字段（`build --act analysis|all` 时至少配置 1 项）：
-- `name`（必填）、`worklib`（默认同 `name`，写入 `libmap.rc`）、`verilog_filelist` / `vhdl_filelist`（至少填一项；直接消费 DE 交付的干净可编译 filelist，`kemu` 不做 filelist 清洗）、模块级 `define_list` / `vlog_opts` / `vhdl_opts`（追加在全局之后）。
+- `name`（必填，模块间唯一）、`worklib`（默认同 `name`，写入 `libmap.rc`）、`verilog_filelist` / `vhdl_filelist`（至少填一项；直接消费 DE 交付的干净可编译 filelist，`kemu` 不做 filelist 清洗）、模块级 `define_list` / `vlog_opts` / `vhdl_opts`（追加在全局之后）。
 
 ---
 
@@ -90,17 +90,17 @@
 
 对应 `kemu build --db <db_name> --comdir <path> --act <analysis|ixcom|xrun|all> [--gen-only]`（硬件模式固定启用 `+1xua`）。
 
-| 字段 | 类型 | 必填 | 默认值 | 说明 |
-|---|---|---|---|---|
-| `boards` | string | 否 | `''` | 硬件板卡/域分配（导出 `setenv XE_BOARDS '<boards>'`，如 `'0-11'`，`emulator.pdf` P15–P16） |
-| `vaelab_opts` | list[str] | 否 | `[]` | 透传给 `-vaelabargs` 的选项列表（如 `['-parallel 64', '-keepRtlSymbol', '-keepAllFlipFlop']`，`compileIXCOM.pdf` P190） |
-| `wipe_modules` | list[str] | 否 | `[]` | 不可综合/模拟模块裁剪名单，在 `ixcom` 中逐项渲染为 `-bbcell <mod>` 删除定义与全部例化（`compileIXCOM.pdf` P46–P48） |
-| `instance_stubs` | list[str] | 否 | `[]` | 可选，实例裁剪 RTL 层次路径列表（点分格式如 `'top.mid1.bot'`）；非空时由 `stubConfig.j2` 渲染纯文本 `./stubConfig` 并传给 `ixcom -instanceStubFile ./stubConfig`（`compileIXCOM.pdf` P42–P43） |
-| `compiler_options` | list[str] | 否 | `[]` | 可选，写入 `./compilerOptions.qel` 的 QEL/Tcl 配置行（`ixcom` 自动读取，`compileIXCOM.pdf` P49–P50、`xecmdref.pdf` P1058） |
-| `tie_nets` | list[list[str]] | 否 | `[]` | 可选，二元数组 `[['<net>', '<0|1|width\'b...>'], ...]`；非空时由 `tieNet.qel.j2` 生成 `./tieNet.qel`（`tieNet -add {<net> <val>}`，`xecmdref.pdf` P492–P493）并在 `compilerOptions.qel` 中 `source` |
-| `keep_nets` | list[str] | 否 | `[]` | 可选，保留信号列表；非空时由 `keepNet.qel.j2` 生成 `./keepNet.qel`（`keepNet -add {<net>}`，`xecmdref.pdf` P374–P375）并在 `compilerOptions.qel` 中 `source`（注：`ixcom -directiveFile` 方案见 `compileIXCOM.pdf` P235–P239，留待后续验证） |
-| `clocks_qel` | string | 否 | `''` | 可选，由 `tools/emu_gen_clocks` 生成的 `clocks.qel` 路径；非空时调用 `ixclkgen` 按固定约定生成时钟模块并并入编译（模块名 `ixcom_clks`、timescale `1ps/1ps`、hierarchy `<database.top>.`，`compileIXCOM.pdf` P286, P311） |
-| `opts` | list[str] | 否 | `[]` | 传给 `ixcom` 的额外命令行参数；模板仅固定最小骨架（`+sv -ua -libmaprc ... +dut+... -top ... +1xua +targetTop+...`），项目级开关（如 `'-64'`、`'-xmcompile'`、`'-rtlchk warn'`、`'+tran_relax'`、`'+tb_import_systf+stop'`、`'+ignoreSimVerCheck'`、`'-xmvlogargs "-delay_trigger"'`）统一在此配置（两步编译时需包含 `'-xmcompile'`，`compileIXCOM.pdf` P105） |
+| 字段               | 类型            | 必填 | 默认值 | 说明                                                                                                                                                                                                                                                                                                                                                          |
+|--------------------|-----------------|------|--------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `boards`           | string          | 否   | `''`   | 硬件板卡/域分配（导出 `setenv XE_BOARDS '<boards>'`，如 `'0-11'`，`emulator.pdf` P15–P16）                                                                                                                                                                                                                                                                    |
+| `vaelab_opts`      | list[str]       | 否   | `[]`   | 透传给 `-vaelabargs` 的选项列表（如 `['-parallel 64', '-keepRtlSymbol', '-keepAllFlipFlop']`，`compileIXCOM.pdf` P190）                                                                                                                                                                                                                                       |
+| `wipe_modules`     | list[str]       | 否   | `[]`   | 不可综合/模拟模块裁剪名单，在 `ixcom` 中逐项渲染为 `-bbcell <mod>` 删除定义与全部例化（`compileIXCOM.pdf` P46–P48）                                                                                                                                                                                                                                           |
+| `instance_stubs`   | list[str]       | 否   | `[]`   | 可选，实例裁剪 RTL 层次路径列表（点分格式如 `'top.mid1.bot'`）；非空时由 `stubConfig.j2` 渲染纯文本 `./stubConfig` 并传给 `ixcom -instanceStubFile ./stubConfig`（`compileIXCOM.pdf` P42–P43）                                                                                                                                                                |
+| `compiler_options` | list[str]       | 否   | `[]`   | 可选，写入 `./compilerOptions.qel` 的 QEL/Tcl 配置行（`ixcom` 自动读取，`compileIXCOM.pdf` P49–P50、`xecmdref.pdf` P1058）                                                                                                                                                                                                                                    |
+| `tie_nets`         | list[list[str]] | 否   | `[]`   | 可选，二元数组 `[['<net>', '<0|1|width\'b...>'], ...]`；非空时由 `tieNet.qel.j2` 生成 `./tieNet.qel`（`tieNet -add {<net> <val>}`，`xecmdref.pdf` P492–P493）并在 `compilerOptions.qel` 中 `source`                                                                                                                                                           |
+| `keep_nets`        | list[str]       | 否   | `[]`   | 可选，保留信号列表；非空时由 `keepNet.qel.j2` 生成 `./keepNet.qel`（`keepNet -add {<net>}`，`xecmdref.pdf` P374–P375）并在 `compilerOptions.qel` 中 `source`（注：`ixcom -directiveFile` 方案见 `compileIXCOM.pdf` P235–P239，留待后续验证）                                                                                                                  |
+| `clocks_qel`       | string          | 否   | `''`   | 可选，由 `tools/emu_gen_clocks` 生成的 `clocks.qel` 路径；非空时调用 `ixclkgen` 按固定约定生成时钟模块并并入编译（模块名 `ixcom_clks`、timescale `1ps/1ps`、hierarchy `<database.top>.`，`compileIXCOM.pdf` P286, P311）                                                                                                                                      |
+| `opts`             | list[str]       | 否   | `[]`   | 传给 `ixcom` 的额外命令行参数；模板仅固定最小骨架（`+sv -ua -libmaprc ... +dut+... -top ... +1xua +targetTop+...`），项目级开关（如 `'-64'`、`'-xmcompile'`、`'-rtlchk warn'`、`'+tran_relax'`、`'+tb_import_systf+stop'`、`'+ignoreSimVerCheck'`、`'-xmvlogargs "-delay_trigger"'`）统一在此配置（两步编译时需包含 `'-xmcompile'`，`compileIXCOM.pdf` P105） |
 
 ---
 
@@ -137,7 +137,7 @@
 
 ## 3. 校验规则与完整示例
 
-- **严格字段校验**：除自由键值表 `[env.vars]` 与 `[emulator.machines]`（key 满足 `[A-Za-z0-9_-]+`）外，任意 Section 写入未定义字段直接报错并提示合法键列表；所有命名类字段（`database.name`、`analysis.module[].name`/`worklib`、`ixcom.wipe_modules[]`、`release.db_prefix`、`--session`）仅允许 `[A-Za-z0-9_-]+`。
-- **按需校验**：各子命令仅校验当前执行阶段必需的 Section（如 `build --act analysis` 不校验 `[release]`；`release` 不校验 `[emulator]` 与 `[[analysis.module]]`）。
+- **严格字段校验**：除自由键值表 `[env.vars]`（key 满足 `[A-Za-z_][A-Za-z0-9_]*`）与 `[emulator.machines]`（key 满足 `[A-Za-z0-9_-]+`）外，任意 Section 写入未定义字段直接报错并提示合法键列表；所有命名类字段（`database.name`、`analysis.module[].name`/`worklib`、`ixcom.wipe_modules[]`、`release.db_prefix`、`--session`）仅允许 `[A-Za-z0-9_-]+`；配置文件名主干须与 `[database].name` 严格一致，否则加载报错。
+- **按需校验**：各子命令仅校验当前执行阶段必需的 Section（如 `build --act analysis` 不校验 `[release]`；`release` 不校验 `[database].top` 与 `[[analysis.module]]`）。
 - 完整示例见：[examples/ixcom_database.toml](./examples/ixcom_database.toml)
 - 模板渲染字段契约见：[TEMPLATE_SPEC.md](./TEMPLATE_SPEC.md)

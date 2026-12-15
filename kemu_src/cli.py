@@ -1,0 +1,99 @@
+"""Minimal canonical CLI entrypoint for kemu."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from kemu_src.db_config import ConfigError, DbConfig, load_db_config, validate_for_command, validate_name
+
+BUILD_ACTIONS = ("analysis", "ixcom", "xrun", "all")
+RELEASE_TYPES = ("tar", "DB")
+
+
+def format_help_text() -> str:
+    """Return top-level usage text and canonical command examples."""
+    return (
+        "Usage: kemu <command> [options]\n\n"
+        "Commands:\n"
+        "  help     Show usage and canonical examples\n"
+        "  build    Compile database (analysis / ixcom / xrun / all)\n"
+        "  sim      Run SA simulation via xrun -R -xeDebug\n"
+        "  release  Package database into tar.gz or timestamped DB directory\n\n"
+        "Examples:\n"
+        "  kemu build --db examples/ixcom_database --comdir com --act all [--gen-only]\n"
+        "  kemu sim --db examples/ixcom_database --db-path com/database/ixcom_database --simdir sim --session s1 [--gen-only]\n"
+        "  kemu release --db examples/ixcom_database --comdir com --type tar\n"
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Construct the rigid argument parser with canonical flags only."""
+    parser = argparse.ArgumentParser(
+        prog="kemu",
+        description="Cadence Palladium IXCOM unified-flow script orchestrator",
+        add_help=True,
+        allow_abbrev=False,
+    )
+    subparsers = parser.add_subparsers(dest="command")
+
+    subparsers.add_parser("help", help="Show usage and canonical examples", allow_abbrev=False)
+
+    build_p = subparsers.add_parser("build", help="Compile database via IXCOM flow", allow_abbrev=False)
+    build_p.add_argument("--db", required=True, help="Path to database.toml (.toml optional)")
+    build_p.add_argument("--comdir", required=True, help="Compile output root directory")
+    build_p.add_argument("--act", required=True, choices=BUILD_ACTIONS, help="Build action")
+    build_p.add_argument("--gen-only", action="store_true", help="Render scripts only without executing")
+
+    sim_p = subparsers.add_parser("sim", help="Run SA simulation", allow_abbrev=False)
+    sim_p.add_argument("--db", required=True, help="Path to database.toml (.toml optional)")
+    sim_p.add_argument("--db-path", required=True, help="Compiled database directory path")
+    sim_p.add_argument("--simdir", required=True, help="Simulation output root directory")
+    sim_p.add_argument("--session", required=True, help="Simulation session name")
+    sim_p.add_argument("--gen-only", action="store_true", help="Render scripts only without executing")
+
+    rel_p = subparsers.add_parser("release", help="Package database artifacts", allow_abbrev=False)
+    rel_p.add_argument("--db", required=True, help="Path to database.toml (.toml optional)")
+    rel_p.add_argument("--comdir", required=True, help="Compile output root directory")
+    rel_p.add_argument(
+        "--type",
+        dest="release_type",
+        required=True,
+        choices=RELEASE_TYPES,
+        help="Release packaging mode",
+    )
+
+    return parser
+
+
+def _dispatch(args: argparse.Namespace, cfg: DbConfig) -> int:
+    """Dispatch validated CLI arguments to command handlers."""
+    # Execution handlers will be wired in M3 (build), M4 (sim), and M5 (release).
+    print(
+        f"ERROR: 'kemu {args.command}' execution backend is not implemented yet "
+        f"(validated config for '{cfg.database.name}').",
+        file=sys.stderr,
+    )
+    return 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Parse CLI arguments, validate TOML config on demand, and dispatch."""
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    if args.command in (None, "help"):
+        print(format_help_text(), end="")
+        return 0
+
+    try:
+        if args.command == "sim":
+            validate_name("--session", args.session)
+        cfg = load_db_config(args.db)
+        act = getattr(args, "act", "")
+        validate_for_command(cfg, args.command, act=act)
+    except ConfigError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+
+    return _dispatch(args, cfg)

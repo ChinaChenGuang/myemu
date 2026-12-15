@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kemu"
+version = "0.1.0"
+description = "Cadence Palladium IXCOM unified-flow compilation, simulation, and release orchestrator"
+requires-python = ">=3.11"
+dependencies = [
+    "jinja2>=3.1",
+]
+
+[project.scripts]
+kemu = "kemu_src.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["kemu_src*"]
