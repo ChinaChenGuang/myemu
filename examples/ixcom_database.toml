@@ -1,65 +1,140 @@
-# KEMU IXCOM 统一流示例配置（精简 v1 基线）
-# 完整字段规范见 TOML_SPEC.md
+# ==============================================================================
+# KEMU IXCOM 统一流配置总览示例（8-Section Baseline）
+# ------------------------------------------------------------------------------
+# 约定说明：
+#   1. 配置文件名主干须与 [database].name 严格一致（本文件 ixcom_database.toml ↔ 'ixcom_database'）
+#   2. 仅允许引用 [env].emu_root 自动注入的 ${EMU_ROOT} 与 [env.vars] 中定义的 ${VAR}；禁止裸 $VAR
+#   3. 完整字段契约见 TOML_SPEC.md，模板变量映射见 TEMPLATE_SPEC.md
+# ==============================================================================
 
+# ------------------------------------------------------------------------------
+# [1/8] [database] — 数据库身份标识与唯一顶层模块（全局必填段）
+# ------------------------------------------------------------------------------
 [database]
+# [必填] 仅允许 [A-Za-z0-9_-]+；须与本 .toml 文件名主干完全相同，决定 <comdir>/database/<name>/
 name = 'ixcom_database'
+# [build 时必填 | 默认 ''] 唯一顶层模块名（design 例化在 TB 内）；渲染为 ixcom +dut/<top>、-top <top>、+targetTop+<top>
 top = 'tb_dut_top'
 
+# ------------------------------------------------------------------------------
+# [2/8] [env] — 环境隔离根路径、初始化脚本与 LSF 调度（全局必填段）
+# ------------------------------------------------------------------------------
 [env]
+# [必填] 纯绝对路径（禁止变量/相对路径）；所有相对路径字段的统一基准，并自动注入为 ${EMU_ROOT}
 emu_root = '/proj/soc/emu'
+# [可选 | 默认 []] 运行前在 tcsh 中按顺序 source 的工具链/环境脚本（相对路径基于 emu_root 解析）
 setup_scripts = ['env/setup_palladium.csh']
+# [可选 | 默认 false] 是否启用 LSF bsub 调度（false=本地执行，true=通过 bsub 提交）
 bsub = false
+# [可选 | 默认 []] 允许使用的 LSF 队列名列表（bsub=true 时取首选/可选队列）
 queues = ['verif_r8', 'design_r8']
+# [可选 | 默认 []] 透传给 bsub 的额外资源限制参数（如内存、CPU 核数等）
+# bsub_opts = ['-R "rusage[mem=32000]"']
 
+# [env.vars] — 隔离环境变量表（仅导出给生成的 tcsh 脚本；绝不读取外部 shell os.environ）
+# [规则] 严禁在此重复定义 EMU_ROOT；严禁同时定义 XE_HOST 与 XE_HOST_FILE；后续变量可引用前面已定义的变量
 [env.vars]
 XE_SA_FAST_DOWNLOAD = '1'
-# RTL_TAG = 'rtl0.5_0818'          # 可在路径中用 ${RTL_TAG} 引用
+# RTL_TAG = 'rtl0.5_0818'          # 示例：后续可在路径/选项中通过 ${RTL_TAG} 引用
 # DBE_HOST = 'dbengine_host'       # 可选：指定 DBEngine 主机
 
+# ------------------------------------------------------------------------------
+# [3/8] [emulator] & [emulator.machines] — 硬件机台选择与机台清单（加载期必填段）
+# ------------------------------------------------------------------------------
 [emulator]
+# [必填] 当前激活的硬件机台别名（IXCOM 流程网表与 DB 绑定，加载时须存在且已在 [emulator.machines] 中定义）
 active = 'horizon_z2'
 
+# [emulator.machines] — 每项写法：alias = { host = '...', et3confg = '...' }
+# [规则] et3confg 为空时生成 setenv XE_HOST <host>；非空时生成 unsetenv XE_HOST + setenv XE_HOST_FILE <path>
 [emulator.machines]
 horizon_z2 = { host = 'horizon_z2', et3confg = '/match3/scd.et3confg' }
 emu_z2 = { host = 'emu_z2', et3confg = 'match3/scd.et3confg.emu_z2' }
 
+# ------------------------------------------------------------------------------
+# [4/8] [analysis] & [[analysis.module]] — 前端库映射与并发分析（vlan / vhan）
+# ------------------------------------------------------------------------------
 [analysis]
+# [可选 | 默认 4] [[analysis.module]] 并发编译线程上限（必须 >= 1）
+# max_workers = 4
+# [可选 | 默认 ''] 标准库映射文件路径（非空时在 libmap.rc 开头写入 include <path>）
 # default_libmaprc = 'cfg/default_libmap.rc'
+# [可选 | 默认 []] 所有模块共享的宏定义（写纯宏名，模板自动拼接 +define+）
 define_list = ['PALLADIUM']
+# [可选 | 默认 []] 所有 Verilog/SV 模块共享的 vlan 附加选项（模板已内置 -sv 与 -libmaprc）
 vlog_opts = ['-timescale 1ns/1ps']
+# [可选 | 默认 []] 所有 VHDL 模块共享的 vhan 附加选项（模板已内置 -libmaprc）
+# vhdl_opts = ['-v93']
 
+# [[analysis.module]] — 可重复定义多个编译单元（kemu build --act analysis|all 时至少配置 1 项）
+# [规则] name 仅允许 [A-Za-z0-9_-]+ 且模块间唯一；worklib 默认同 name；verilog_filelist / vhdl_filelist 至少填一项（直接消费干净 filelist）
 [[analysis.module]]
 name = 'dut_top'
 worklib = 'dut_lib'
 verilog_filelist = ['rtl/flist/dut_verilog_flat.f']
 vhdl_filelist = ['rtl/flist/dut_vhdl_flat.f']
+# define_list = ['DUT_EMU_ONLY']     # [可选] 仅本模块追加的宏定义
+# vlog_opts = ['+libext+.v+.sv']     # [可选] 仅本模块追加的 vlan 选项
+# vhdl_opts = ['-relax']             # [可选] 仅本模块追加的 vhan 选项
 
 [[analysis.module]]
 name = 'tb_top'
 worklib = 'tb_lib'
 verilog_filelist = ['tb/flist/tb_verilog_flat.f']
 
+# ------------------------------------------------------------------------------
+# [5/8] [ixcom] — IXCOM 硬件编译、裁剪、QEL 指令与时钟生成（ixcom / ixclkgen）
+# ------------------------------------------------------------------------------
 [ixcom]
+# [可选 | 默认 ''] 硬件板卡/域分配（非空时导出 setenv XE_BOARDS '<boards>'）
 boards = '0-11'
+# [可选 | 默认 []] 透传给 -vaelabargs 的选项列表
 # vaelab_opts = ['-parallel 64', '-keepRtlSymbol', '-keepAllFlipFlop']
+# [可选 | 默认 []] 不可综合/模拟黑盒模块裁剪名单（渲染为 ixcom -bbcell <mod>）
 # wipe_modules = ['aks_vsensor_top', 'aks_psensor_top']
+# [可选 | 默认 []] 实例裁剪 RTL 层次路径；非空时生成纯文本 ./stubConfig 并传给 ixcom -instanceStubFile ./stubConfig
 # instance_stubs = ['tb_dut_top.u_dut.u_ana_phy']
+# [可选 | 默认 []] 写入 ./compilerOptions.qel 的 QEL/Tcl 配置行（ixcom 自动读取）
 # compiler_options = ['compilerOption -add {SAProtocol CLASSIC}']
+# [可选 | 默认 []] 二元数组 [['<net>', '<val>'], ...]；非空时生成 ./tieNet.qel 并在 compilerOptions.qel 中 source
 # tie_nets = [['tb_dut_top.u_dut.test_mode', '0']]
+# [可选 | 默认 []] 保留信号列表；非空时生成 ./keepNet.qel 并在 compilerOptions.qel 中 source
 # keep_nets = ['tb_dut_top.u_dut.u_core.dbg_sig']
-# clocks_qel = 'qel/clocks.qel'    # 由 tools/emu_gen_clocks 解析时钟表格生成
+# [可选 | 默认 ''] 由 tools/emu_gen_clocks 生成的 clocks.qel 路径；非空时调用 ixclkgen 生成时钟模块并并入编译
+# clocks_qel = 'qel/clocks.qel'
+# [可选 | 默认 []] 透传给 ixcom 的额外参数（两步编译流程需包含 '-xmcompile' 生成 xc_work/xrun.f）
 # opts = ['-64', '-xmcompile', '-rtlchk warn', '+tran_relax', '+tb_import_systf+stop', '+ignoreSimVerCheck', '-xmvlogargs "-delay_trigger"', '-enableCrossLibPkgReference']
 
+# ------------------------------------------------------------------------------
+# [6/8] [xrun] — HVL / 软模 Elaboration 编译（xrun_comp.csh，生成 hw_lib）
+# ------------------------------------------------------------------------------
+# 说明：对应命令 xrun -64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib
 [xrun]
+# [可选 | 默认 []] 透传给 xrun elaboration 的额外选项（如 DPI / C++ 编译参数）
 # opts = ['-dpi', '-timescale 1ps/1ps', '-Wcxx,-std=c++17', '-D_GLIBCXX_USE_CXX11_ABI=1']
+# [可选 | 默认 []] 需要一起编译的 C/C++（DPI/TB）源文件路径列表（相对路径基于 emu_root 解析）
 # cpp_files = ['tb/avip/test.cpp']
 
+# ------------------------------------------------------------------------------
+# [7/8] [sim] — 仿真运行与调试入口（sim.csh / run.tcl，执行 xrun -R -xeDebug）
+# ------------------------------------------------------------------------------
 [sim]
+# [可选 | 默认 ''] run.tcl 末尾通过 source 引入的用户自定义 Tcl 调试脚本
 tcl_file = 'sim/run_sa.tcl'
+# [可选 | 默认 ''] 触发器/波形采集定义文件（TDF）路径
 # tdf_file = 'sim/trigger.tdf'
+# [可选 | 默认 []] 透传给 xrun -R -xeDebug 的额外运行时选项
 # opts = []
 
+# ------------------------------------------------------------------------------
+# [8/8] [release] — 数据库发布打包（kemu release --type <tar|DB>）
+# ------------------------------------------------------------------------------
 [release]
+# [release 时必填 | 默认 ''] 发布归档目标根目录
 dest_dir = 'release'
+# [可选 | 默认 'database'] 发布目录/压缩包名称前缀（仅允许 [A-Za-z0-9_-]+）
+# db_prefix = 'database'
+# [release 时必填 | 默认 []] 相对于编译数据库目录的保留文件/目录/通配符列表
 include = ['xc_work', 'WORK', 'hw_lib', 'sim.csh']
+# [可选 | 默认 []] 打包时排除的相对路径/通配符列表
 exclude = ['*.tmp', '*.bak']
