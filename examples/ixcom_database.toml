@@ -2,7 +2,7 @@
 # 完整字段规范见 TOML_SPEC.md
 
 [database]
-name = 'base_ixcom'
+name = 'ixcom_database'
 top = 'tb_dut_top'
 
 [env]
