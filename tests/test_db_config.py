@@ -198,6 +198,22 @@ cpp_files = ['tb/${SUB}/avip.cpp']
                     "2-element list",
                 ),
                 (
+                    "empty_tie_net_var.toml",
+                    (
+                        f"[database]\nname='x'\n[env]\nemu_root='/proj/emu'\n"
+                        f"[env.vars]\nEMPTY=''\n{_MIN_EMULATOR}[ixcom]\ntie_nets=[['${{EMPTY}}', '0']]\n"
+                    ),
+                    "2-element list of non-empty strings",
+                ),
+                (
+                    "space_tie_net_var.toml",
+                    (
+                        f"[database]\nname='x'\n[env]\nemu_root='/proj/emu'\n"
+                        f"[env.vars]\nSPACE='   '\n{_MIN_EMULATOR}[ixcom]\ntie_nets=[['sig', '${{SPACE}}']]\n"
+                    ),
+                    "2-element list of non-empty strings",
+                ),
+                (
                     "bad_wipe.toml",
                     f"[database]\nname='x'\n[env]\nemu_root='/proj/emu'\n{_MIN_EMULATOR}[ixcom]\nwipe_modules=['bad.mod']\n",
                     "Invalid \\[ixcom\\]\\.wipe_modules\\[0\\]",

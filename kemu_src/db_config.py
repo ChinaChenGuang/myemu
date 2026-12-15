@@ -549,20 +549,19 @@ def _parse_ixcom(
         raise ConfigError("[ixcom].tie_nets must be a list of [net, value] pairs")
     tie_nets: list[list[str]] = []
     for idx, pair in enumerate(tie_nets_raw):
-        if (
-            not isinstance(pair, list)
-            or len(pair) != 2
-            or not all(isinstance(x, str) and x.strip() for x in pair)
-        ):
+        if not isinstance(pair, list) or len(pair) != 2 or not all(isinstance(x, str) for x in pair):
             raise ConfigError(
                 f"[ixcom].tie_nets[{idx}] must be a 2-element list of non-empty strings [net, value]"
             )
-        tie_nets.append(
-            [
-                _expand_vars(pair[0], env_table, f"[ixcom].tie_nets[{idx}][0]"),
-                _expand_vars(pair[1], env_table, f"[ixcom].tie_nets[{idx}][1]"),
-            ]
-        )
+        expanded_pair = [
+            _expand_vars(pair[0], env_table, f"[ixcom].tie_nets[{idx}][0]"),
+            _expand_vars(pair[1], env_table, f"[ixcom].tie_nets[{idx}][1]"),
+        ]
+        if not all(x.strip() for x in expanded_pair):
+            raise ConfigError(
+                f"[ixcom].tie_nets[{idx}] must be a 2-element list of non-empty strings [net, value]"
+            )
+        tie_nets.append(expanded_pair)
 
     keep_nets = [
         _expand_vars(net, env_table, "[ixcom].keep_nets")
