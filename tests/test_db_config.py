@@ -188,6 +188,21 @@ cpp_files = ['tb/${SUB}/avip.cpp']
                     "XE_HOST and XE_HOST_FILE",
                 ),
                 (
+                    "bad_var_num.toml",
+                    "[database]\nname='x'\n[env]\nemu_root='/proj/emu'\n[env.vars]\n'1BAD'='x'\n",
+                    "Invalid \\[env\\.vars\\] key",
+                ),
+                (
+                    "bad_var_dash.toml",
+                    "[database]\nname='x'\n[env]\nemu_root='/proj/emu'\n[env.vars]\n'FOO-BAR'='x'\n",
+                    "Invalid \\[env\\.vars\\] key",
+                ),
+                (
+                    "bad_var_space.toml",
+                    "[database]\nname='x'\n[env]\nemu_root='/proj/emu'\n[env.vars]\n'A B'='x'\n",
+                    "Invalid \\[env\\.vars\\] key",
+                ),
+                (
                     "bool_workers.toml",
                     f"[database]\nname='x'\n[env]\nemu_root='/proj/emu'\n{_MIN_EMULATOR}[analysis]\nmax_workers=true\n",
                     "must be an integer",

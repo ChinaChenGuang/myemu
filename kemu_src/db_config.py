@@ -346,6 +346,10 @@ def _parse_env(raw_root: dict[str, Any]) -> tuple[EnvSection, dict[str, str]]:
     env_vars: dict[str, str] = {}
     env_table: dict[str, str] = {"EMU_ROOT": str(emu_root)}
     for key, val in vars_raw.items():
+        if not VAR_NAME_RE.fullmatch(key):
+            raise ConfigError(
+                f"Invalid [env.vars] key: '{key}' (allowed pattern: [A-Za-z_][A-Za-z0-9_]*)"
+            )
         if not isinstance(val, str):
             raise ConfigError(f"[env.vars].{key} must be a string")
         expanded = _expand_vars(val, env_table, f"[env.vars].{key}")
