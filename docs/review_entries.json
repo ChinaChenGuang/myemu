@@ -20,7 +20,7 @@
           "required": "build 时必填",
           "default": "''",
           "example": "'tb_dut_top'",
-          "desc": "唯一顶层模块名（design 例化在 TB 内）；渲染为 ixcom +dut/<top>、-top <top> 与 +targetTop+<top>。"
+          "desc": "唯一顶层模块名（design 例化在 TB 内）；渲染为 ixcom +dut+<top>、-top <top> 与 +targetTop+<top>。"
         }
       ]
     },
