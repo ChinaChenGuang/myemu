@@ -463,6 +463,41 @@ h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  400G
             parser.parse_args(["--db", "x", "--comd", "c"])
         self.assertEqual(ctx.exception.code, 2)
 
+    def test_host_info_exact_status_matching(self) -> None:
+        def _make_host(status: str) -> tool.HostInfo:
+            return tool.HostInfo(
+                name="h1",
+                status=status,
+                max_slots=32,
+                used_slots=12,
+                max_mem_gb=256.0,
+                avail_mem_gb=200.0,
+                ncpus=32,
+            )
+
+        for ok_status in ("ok", " OK "):
+            h = _make_host(ok_status)
+            self.assertTrue(h.is_healthy, ok_status)
+            self.assertEqual(h.free_slots, 20, ok_status)
+
+        for full_status in ("closed_Full", " closed_full "):
+            h = _make_host(full_status)
+            self.assertTrue(h.is_healthy, full_status)
+            self.assertEqual(h.free_slots, 0, full_status)
+
+        for bad_status in (
+            "closed",
+            "closed_Adm",
+            "closed_full_maintenance",
+            "closed_fully_unavailable",
+            "unreach",
+            "unavail",
+            "",
+        ):
+            h = _make_host(bad_status)
+            self.assertFalse(h.is_healthy, bad_status)
+            self.assertEqual(h.free_slots, 0, bad_status)
+
     def test_executable_smoke_help_and_example_bsub_false(self) -> None:
         res_help = subprocess.run(
             [sys.executable, str(_TOOL_PATH), "--help"],

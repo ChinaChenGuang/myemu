@@ -90,13 +90,13 @@ class HostInfo:
     @property
     def is_healthy(self) -> bool:
         """Return True if host is `ok` or `closed_Full` (live but full)."""
-        low = self.status.lower()
-        return low == "ok" or low.startswith("closed_full")
+        low = self.status.strip().lower()
+        return low in {"ok", "closed_full"}
 
     @property
     def free_slots(self) -> int:
         """Return currently free LSF job slots on this host."""
-        if self.status.lower() != "ok":
+        if self.status.strip().lower() != "ok":
             return 0
         return max(0, self.max_slots - self.used_slots)
 
