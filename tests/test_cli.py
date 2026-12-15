@@ -1,0 +1,100 @@
+"""Unit tests for `kemu_src.cli`."""
+
+from __future__ import annotations
+
+import io
+import subprocess
+import sys
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest import mock
+
+from kemu_src.cli import build_parser, main
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+_EXAMPLE_DB = str(_REPO_ROOT / "examples" / "ixcom_database")
+
+
+class TestCli(unittest.TestCase):
+    """Test rigid CLI arguments, help output, and error codes."""
+
+    def test_help_and_no_args(self) -> None:
+        for argv in ([], ["help"]):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = main(argv)
+            self.assertEqual(rc, 0)
+            out = buf.getvalue()
+            self.assertIn("kemu build", out)
+            self.assertIn("kemu sim", out)
+            self.assertIn("kemu release", out)
+
+    def test_canonical_flags_only_no_legacy_aliases(self) -> None:
+        parser = build_parser()
+        # `-db` legacy alias must be rejected cleanly
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ctx:
+            parser.parse_args(["build", "-db", _EXAMPLE_DB, "--comdir", "c", "--act", "analysis"])
+        self.assertEqual(ctx.exception.code, 2)
+
+        # Legacy action names `comp` / `swcomp` must be rejected
+        for legacy_act in ("comp", "swcomp"):
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ctx:
+                parser.parse_args(
+                    ["build", "--db", _EXAMPLE_DB, "--comdir", "c", "--act", legacy_act]
+                )
+            self.assertEqual(ctx.exception.code, 2)
+
+        # Valid canonical build actions parse cleanly
+        for act in ("analysis", "ixcom", "xrun", "all"):
+            ns = parser.parse_args(
+                ["build", "--db", _EXAMPLE_DB, "--comdir", "c", "--act", act, "--gen-only"]
+            )
+            self.assertEqual(ns.act, act)
+            self.assertTrue(ns.gen_only)
+
+    def test_sim_invalid_session_returns_2(self) -> None:
+        err = io.StringIO()
+        with redirect_stderr(err):
+            rc = main(
+                [
+                    "sim",
+                    "--db",
+                    _EXAMPLE_DB,
+                    "--db-path",
+                    "com/db",
+                    "--simdir",
+                    "sim",
+                    "--session",
+                    "bad/session",
+                ]
+            )
+        self.assertEqual(rc, 2)
+        self.assertIn("ERROR:", err.getvalue())
+
+    def test_missing_config_returns_2(self) -> None:
+        err = io.StringIO()
+        with redirect_stderr(err):
+            rc = main(["release", "--db", "no_such_db", "--comdir", "c", "--type", "tar"])
+        self.assertEqual(rc, 2)
+        self.assertIn("not found", err.getvalue())
+
+    def test_validated_dispatch_stub_hook(self) -> None:
+        with mock.patch("kemu_src.cli._dispatch", return_value=0) as mocked:
+            rc = main(["build", "--db", _EXAMPLE_DB, "--comdir", "com", "--act", "all"])
+        self.assertEqual(rc, 0)
+        mocked.assert_called_once()
+
+    def test_executable_script_smoke(self) -> None:
+        res = subprocess.run(
+            [sys.executable, str(_REPO_ROOT / "kemu"), "help"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0)
+        self.assertIn("Usage: kemu", res.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
