@@ -40,6 +40,10 @@ To keep both contributors (`ChinaChenGuang`, `bigxun`) and their local AI agents
      - `STATUS: READY_FOR_REVIEW` — new PR opened or requested fixes pushed for re-review
      - `STATUS: CHANGES_REQUESTED` — review feedback requiring follow-up changes
      - `STATUS: APPROVED_READY_TO_MERGE` — approved; ready for the author to merge and delete the branch
+3. **Immediate Bug-Fix & Real-Time PR Monitoring**:
+   - When an unambiguous bug or collaborator `CHANGES_REQUESTED` defect is confirmed, fix it immediately (with targeted regression tests), re-run the full `unittest` suite, push to the PR branch, and notify `@collaborator` with `STATUS: READY_FOR_REVIEW`.
+   - For active open PRs awaiting review, prefer `gh event listen --resource <pr_url> --event com.github.pull_request.review.submitted.v1,com.github.pull_request.state.changed.v1` in the background (and read current PR state immediately after attaching, since earlier events are not replayed) instead of manual polling.
+   - **Daytime Repo-Wide New-PR / Branch Watcher (10:00–21:00)**: Because `gh event listen` only tracks existing PR URLs, both contributors' AI agents (`Antigravity` and `Qoder`) should maintain a standing read-only background scheduled task on cron `*/10 10-20 * * *` (every 10 minutes from 10:00 to 20:50 local time; completely silent from 21:00 to 09:59) querying `gh api repos/ChinaChenGuang/myemu/pulls?state=open` and `gh api repos/ChinaChenGuang/myemu/branches`. Report details only when a new collaborator PR/branch or actionable review/state change appears (stay minimal when unchanged, never perform write actions automatically), replacing fixed daily 10:30/14:00 sync crons.
 
 ## Beginner-Friendly Line-by-Line Code Review
 
