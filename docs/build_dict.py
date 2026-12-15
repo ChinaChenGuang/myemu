@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import ast
 import html
 import json
 import re
@@ -225,6 +226,45 @@ def _load_and_validate_reviews(entries: list[dict[str, Any]]) -> list[dict[str, 
     return enriched
 
 
+def _collect_live_test_spans() -> dict[tuple[str, str], str]:
+    """Parse `tests/test_*.py` via AST and return `{(suite_path, test_name): 'start-end'}`."""
+    spans: dict[tuple[str, str], str] = {}
+    tests_dir = REPO_ROOT / "tests"
+    for test_file in sorted(tests_dir.glob("test_*.py")):
+        rel_suite = str(test_file.relative_to(REPO_ROOT))
+        tree = ast.parse(test_file.read_text(encoding="utf-8"), filename=rel_suite)
+        for node in tree.body:
+            if isinstance(node, ast.ClassDef):
+                for item in node.body:
+                    if isinstance(item, ast.FunctionDef) and item.name.startswith("test_"):
+                        end_ln = item.end_lineno or item.lineno
+                        spans[(rel_suite, item.name)] = f"{item.lineno}-{end_ln}"
+    return spans
+
+
+def _sync_and_validate_test_cases(test_cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Verify `test_cases` matches live `tests/test_*.py` AST and inject exact line spans."""
+    live_spans = _collect_live_test_spans()
+    seen: set[tuple[str, str]] = set()
+    synced: list[dict[str, Any]] = []
+
+    for item in test_cases:
+        key = (item["suite"], item["name"])
+        if key in seen:
+            raise ValueError(f"Duplicate test case entry in review_entries.json: {key[0]}::{key[1]}")
+        if key not in live_spans:
+            raise ValueError(f"Test case not found in live AST: {key[0]}::{key[1]}")
+        seen.add(key)
+        synced.append({**item, "lines": live_spans[key]})
+
+    missing = sorted(set(live_spans.keys()) - seen)
+    if missing:
+        missing_str = ", ".join(f"{s}::{n}" for s, n in missing)
+        raise ValueError(f"Live test case(s) missing from review_entries.json: {missing_str}")
+
+    return synced
+
+
 def build_dictionary_data() -> dict[str, Any]:
     """Load JSON knowledge base, validate source line slices, and attach live docs."""
     raw_kb = json.loads(ENTRIES_FILE.read_text(encoding="utf-8"))
@@ -233,6 +273,7 @@ def build_dictionary_data() -> dict[str, Any]:
 
     example_lines = EXAMPLE_TOML_FILE.read_text(encoding="utf-8").splitlines()
     code_reviews = _load_and_validate_reviews(raw_kb["code_reviews"])
+    test_cases = _sync_and_validate_test_cases(raw_kb["test_cases"])
 
     docs: list[dict[str, str]] = []
     for doc_id, filename, title in DOC_FILES:
@@ -255,7 +296,7 @@ def build_dictionary_data() -> dict[str, Any]:
         "example_toml_lines": [{"line": idx + 1, "text": txt} for idx, txt in enumerate(example_lines)],
         "example_sections": raw_kb["example_sections"],
         "code_reviews": code_reviews,
-        "test_cases": raw_kb["test_cases"],
+        "test_cases": test_cases,
         "glossary": raw_kb["glossary"],
         "docs": docs,
     }
@@ -538,7 +579,7 @@ function renderSidebar() {{
       <div class="nav-group-hdr" onclick="toggleGroup(this)"><span>🧪 测试场景清单 (${{KB.test_cases.length}})</span><span>▾</span></div>
       <div>
         <div class="nav-item ${{currentView === "page-tests" ? "active" : ""}}" onclick="navigate('page-tests')">
-          <span>全部 15 个单测总表</span>
+          <span>全部 ${{KB.test_cases.length}} 个单测总表</span>
         </div>
       </div>
     </div>
@@ -675,8 +716,20 @@ function renderReviewPage(r) {{
 }}
 
 function renderTestsPage() {{
-  const cliRows = KB.test_cases.filter(t => t.suite.includes("test_cli"));
-  const dbRows = KB.test_cases.filter(t => t.suite.includes("test_db_config"));
+  const suiteTitles = {{
+    "tests/test_cli.py": "tests/test_cli.py — 命令行参数与退出码测试",
+    "tests/test_db_config.py": "tests/test_db_config.py — 8-Section TOML 解析与隔离校验测试",
+    "tests/test_build_dict.py": "tests/test_build_dict.py — 离线知识字典构建与边界测试",
+  }};
+  const suiteOrder = [];
+  const bySuite = {{}};
+  for (const t of KB.test_cases) {{
+    if (!bySuite[t.suite]) {{
+      bySuite[t.suite] = [];
+      suiteOrder.push(t.suite);
+    }}
+    bySuite[t.suite].push(t);
+  }}
   const makeTable = (title, list) => `
     <div class="card">
       <h2 style="margin:0 0 8px;">${{esc(title)}}（${{list.length}} 项）</h2>
@@ -697,13 +750,13 @@ function renderTestsPage() {{
       </div>
     </div>
   `;
+  const tablesHtml = suiteOrder.map(s => makeTable(suiteTitles[s] || s, bySuite[s])).join("");
   return `
     <div class="card">
       <h1 class="title">🧪 M1 单元测试场景清单</h1>
       <p class="subtitle">运行命令：<code>python3 -m unittest discover -s tests -v</code>（共 ${{KB.test_cases.length}} 个测试方法，零第三方测试依赖）。</p>
     </div>
-    ${{makeTable("tests/test_cli.py — 命令行参数与退出码测试", cliRows)}}
-    ${{makeTable("tests/test_db_config.py — 8-Section TOML 解析与隔离校验测试", dbRows)}}
+    ${{tablesHtml}}
     ${{renderPager("page-tests")}}
   `;
 }}

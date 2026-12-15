@@ -44,7 +44,11 @@ class TestBuildDict(unittest.TestCase):
         payload = build_dict.build_dictionary_data()
         self.assertEqual(len(payload["example_sections"]), 8)
         self.assertGreaterEqual(len(payload["code_reviews"]), 35)
+        self.assertEqual(len(payload["test_cases"]), 19)
         self.assertEqual(len(payload["docs"]), 4)
+        rendered = build_dict.render_html(payload)
+        self.assertNotIn("全部 15 个单测总表", rendered)
+        self.assertIn("全部 ${KB.test_cases.length} 个单测总表", rendered)
 
 
 if __name__ == "__main__":

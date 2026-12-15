@@ -1254,35 +1254,35 @@
     {
       "suite": "tests/test_cli.py",
       "name": "test_canonical_flags_only_no_legacy_aliases",
-      "lines": "33-54",
-      "scenario": "Strict over flexible：测试旧参数 -db、旧动作 comp/swcomp 以及合法 --act 与 --gen-only",
-      "expected": "旧参数/旧动作触发 SystemExit(2) 拒绝；analysis/ixcom/xrun/all 正常解析"
+      "lines": "33-68",
+      "scenario": "Strict over flexible：测试旧参数 -db、旧动作 comp/swcomp、长选项缩写（--comd/--ac/--gen/--db-p/--typ）以及合法 --act 与 --gen-only",
+      "expected": "旧参数/旧动作/前缀缩写均触发 SystemExit(2) 拒绝；analysis/ixcom/xrun/all 正常解析"
     },
     {
       "suite": "tests/test_cli.py",
       "name": "test_sim_invalid_session_returns_2",
-      "lines": "56-73",
+      "lines": "70-87",
       "scenario": "kemu sim --session bad/session（含非法斜杠）",
       "expected": "返回码 2，stderr 打印 ERROR: 提示"
     },
     {
       "suite": "tests/test_cli.py",
       "name": "test_missing_config_returns_2",
-      "lines": "75-80",
+      "lines": "89-94",
       "scenario": "kemu release --db no_such_db（TOML 文件不存在）",
       "expected": "返回码 2，stderr 包含 not found"
     },
     {
       "suite": "tests/test_cli.py",
       "name": "test_validated_dispatch_stub_hook",
-      "lines": "82-86",
+      "lines": "96-100",
       "scenario": "完整合法参数调用 kemu build --act all，用 mock.patch 替换 _dispatch",
       "expected": "校验顺利通过，_dispatch 被精准调用 1 次且返回 0"
     },
     {
       "suite": "tests/test_cli.py",
       "name": "test_executable_script_smoke",
-      "lines": "88-96",
+      "lines": "102-110",
       "scenario": "真实启动子进程运行仓库根目录 ./kemu help",
       "expected": "进程退出码 0，stdout 包含 Usage: kemu"
     },
@@ -1337,17 +1337,45 @@
     },
     {
       "suite": "tests/test_db_config.py",
+      "name": "test_malformed_and_unclosed_brace_var_rejected",
+      "lines": "149-170",
+      "scenario": "5 种畸形/未闭合变量语法：${1BAD} / ${FOO-BAR} / ${} / ${FOO_${EMU_ROOT}} / ${UNCLOSED",
+      "expected": "全部抛出 ConfigError（malformed/unclosed variable syntax）"
+    },
+    {
+      "suite": "tests/test_db_config.py",
       "name": "test_env_constraints_and_type_checks",
-      "lines": "149-202",
-      "scenario": "8 个约束与类型安检子场景：相对 emu_root / vars 重复定义 EMU_ROOT / 同时设 XE_HOST 与 XE_HOST_FILE / max_workers=true / tie_nets 仅1个元素 / wipe_modules 含点号 / 模块无 filelist / 模块名重名 dut",
-      "expected": "8 个子场景全部精准抛出各自对应的 ConfigError"
+      "lines": "172-256",
+      "scenario": "13 个约束与类型安检子场景：相对 emu_root / vars 重复定义 EMU_ROOT / 同时设 XE_HOST 与 XE_HOST_FILE / [env.vars] 非法键名(1BAD/FOO-BAR/A B) / max_workers=true / tie_nets 缺元素或经 ${EMPTY}/${SPACE} 展开为空 / wipe_modules 含点号 / 模块无 filelist / 模块名重名 dut",
+      "expected": "13 个子场景全部精准抛出各自对应的 ConfigError"
     },
     {
       "suite": "tests/test_db_config.py",
       "name": "test_on_demand_validation",
-      "lines": "204-261",
+      "lines": "258-315",
       "scenario": "validate_for_command 按需校验：无 top/module 仅配 release，以及仅有 top 无 module/release",
       "expected": "每条命令只拦截自身真正缺失的字段，无关字段绝不误拦"
+    },
+    {
+      "suite": "tests/test_db_config.py",
+      "name": "test_trailing_newline_in_name_rejected",
+      "lines": "317-331",
+      "scenario": "标识符含尾部换行符（validate_name('test', 'dut\\n') 及 TOML 中 name='dut\\n'）",
+      "expected": "均被 \\A...\\Z + fullmatch 拒绝并抛出 ConfigError"
+    },
+    {
+      "suite": "tests/test_build_dict.py",
+      "name": "test_unmatched_block_prefixes_do_not_loop",
+      "lines": "29-41",
+      "scenario": "Markdown 转换器遇到形似标题/分隔线但非块级的文本（#hashtag、#、---foo、***bar）",
+      "expected": "不陷入无限循环，正确按普通段落输出 HTML"
+    },
+    {
+      "suite": "tests/test_build_dict.py",
+      "name": "test_build_dictionary_data_validates_all_line_ranges",
+      "lines": "43-51",
+      "scenario": "离线知识字典全量构建与源码/测试 AST 行号、数量一致性校验",
+      "expected": "8 段示例、35 条代码解析、全部测试案例及 4 篇文档校验通过且无硬编码过期计数"
     }
   ],
   "glossary": [
