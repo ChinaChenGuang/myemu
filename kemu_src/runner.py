@@ -58,6 +58,8 @@ def _parse_bsub_opts(raw_opts: Sequence[str], queues: Sequence[str]) -> list[str
             tokens = shlex.split(raw)
         except ValueError as exc:
             raise RunError(f"Invalid quoting in [env].bsub_opts[{idx}] ('{raw}'): {exc}") from exc
+        if not tokens or any(not token.strip() for token in tokens):
+            raise RunError(f"[env].bsub_opts[{idx}] must not contain empty tokens")
         parsed.extend(tokens)
 
     if queues and "-q" in parsed:

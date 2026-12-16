@@ -106,6 +106,11 @@ class TestRunner(unittest.TestCase):
         with self.assertRaisesRegex(RunError, "must not be empty"):
             build_exec_command(script, _env(bsub=True, bsub_opts=["   "]))
 
+        for bad_opt in ("''", '""', '"   "', '-R ""'):
+            with self.subTest(bad_opt=bad_opt):
+                with self.assertRaisesRegex(RunError, "must not contain empty tokens"):
+                    build_exec_command(script, _env(bsub=True, bsub_opts=[bad_opt]))
+
     def test_gen_only_skips_execution_single_and_parallel(self) -> None:
         invoked: list[list[str]] = []
 
