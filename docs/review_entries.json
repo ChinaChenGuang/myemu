@@ -2396,7 +2396,7 @@
       "file": "tests/test_build_dict.py",
       "symbol": "离线知识字典构建与边界单测",
       "start_line": 1,
-      "end_line": 61,
+      "end_line": 96,
       "stage": "L5 · 单元测试代码解析 (tests/)",
       "depth": 0,
       "calls": [
@@ -2420,11 +2420,11 @@
           "why_written": "保持 docs/ 目录纯粹只放文档与构建脚本。"
         },
         {
-          "lines": "26-61",
-          "title": "Markdown 段落防死循环回归与字典调用图/AST 全量校验",
-          "what_written": "test_unmatched_block_prefixes_do_not_loop 测试 #hashtag、---foo 等容易卡住正则的边界；test_build_dictionary_data_validates_all_line_ranges 构建全量 payload 并校验段数、讲解数、单测数、术语数及上下游 called_by 关系。",
-          "what_does": "确保每次跑全套 unittest 时，都能自动抓出字典里过期的源码行号、漏登记的测试用例或断裂的调用链。",
-          "why_written": "用单测反过来保护文档与代码永远同步，彻底解决文档过期痛点。"
+          "lines": "26-96",
+          "title": "Markdown 段落防死循环回归、字典调用图/AST 全量校验及未登记测试文件 Fail-Closed 防护",
+          "what_written": "test_unmatched_block_prefixes_do_not_loop 测试 #hashtag、---foo 等容易卡住正则的边界；test_build_dictionary_data_validates_all_line_ranges 构建全量 payload 并校验段数、讲解数、单测数、术语数及上下游 called_by 关系；test_sync_and_validate_test_cases_rejects_unregistered_suite 构造临时目录中未在 review_entries.json 登记的 test_*.py 文件验证 fail-closed 报错。",
+          "what_does": "确保每次跑全套 unittest 时，都能自动抓出字典里过期的源码行号、漏登记的测试用例或测试套件，以及断裂的调用链。",
+          "why_written": "用单测反过来保护文档与代码永远同步，避免新增 test_*.py 文件被静默漏检。"
         }
       ]
     }
@@ -2559,9 +2559,16 @@
     {
       "suite": "tests/test_build_dict.py",
       "name": "test_build_dictionary_data_validates_all_line_ranges",
-      "lines": "43-51",
+      "lines": "44-58",
       "scenario": "离线知识字典全量构建与源码/测试 AST 行号、数量一致性校验",
-      "expected": "8 段示例、35 条代码解析、全部测试案例及 4 篇文档校验通过且无硬编码过期计数"
+      "expected": "8 段示例、>=65 条代码解析、36 个测试案例及 4 篇文档校验通过且无硬编码过期计数"
+    },
+    {
+      "suite": "tests/test_build_dict.py",
+      "name": "test_sync_and_validate_test_cases_rejects_unregistered_suite",
+      "lines": "60-92",
+      "scenario": "磁盘 tests/ 目录新增未在 review_entries.json 登记的 test_*.py 文件",
+      "expected": "_sync_and_validate_test_cases 拒绝静默跳过并抛出 ValueError（fail-closed）"
     },
     {
       "suite": "tests/test_render.py",

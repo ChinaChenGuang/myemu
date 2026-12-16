@@ -252,14 +252,12 @@ def _load_and_validate_reviews(entries: list[dict[str, Any]]) -> list[dict[str, 
     return enriched
 
 
-def _collect_live_test_spans(tracked_suites: set[str] | None = None) -> dict[tuple[str, str], str]:
-    """Parse tracked `tests/test_*.py` via AST and return `{(suite_path, test_name): 'start-end'}`."""
+def _collect_live_test_spans(tests_dir: Path | None = None) -> dict[tuple[str, str], str]:
+    """Parse all `tests/test_*.py` files via AST and return `{(suite_path, test_name): 'start-end'}`."""
     spans: dict[tuple[str, str], str] = {}
-    tests_dir = REPO_ROOT / "tests"
-    for test_file in sorted(tests_dir.glob("test_*.py")):
-        rel_suite = str(test_file.relative_to(REPO_ROOT))
-        if tracked_suites is not None and rel_suite not in tracked_suites:
-            continue
+    target_dir = REPO_ROOT / "tests" if tests_dir is None else tests_dir
+    for test_file in sorted(target_dir.glob("test_*.py")):
+        rel_suite = f"tests/{test_file.name}"
         tree = ast.parse(test_file.read_text(encoding="utf-8"), filename=rel_suite)
         for node in tree.body:
             if isinstance(node, ast.ClassDef):
@@ -270,10 +268,12 @@ def _collect_live_test_spans(tracked_suites: set[str] | None = None) -> dict[tup
     return spans
 
 
-def _sync_and_validate_test_cases(test_cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Verify `test_cases` matches tracked `tests/test_*.py` AST and inject exact line spans."""
-    tracked_suites = {item["suite"] for item in test_cases}
-    live_spans = _collect_live_test_spans(tracked_suites)
+def _sync_and_validate_test_cases(
+    test_cases: list[dict[str, Any]],
+    tests_dir: Path | None = None,
+) -> list[dict[str, Any]]:
+    """Verify `test_cases` matches all `tests/test_*.py` ASTs and inject exact line spans."""
+    live_spans = _collect_live_test_spans(tests_dir)
     seen: set[tuple[str, str]] = set()
     synced: list[dict[str, Any]] = []
 
