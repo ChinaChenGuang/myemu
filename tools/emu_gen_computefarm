@@ -486,13 +486,15 @@ def _resolve_queue_hosts(
 ) -> set[str]:
     """Resolve `HOSTS:` tokens from `bqueues -l` into concrete hostnames."""
     if not host_tokens:
-        return set(all_hosts)
+        raise ConfigError("Queue 'HOSTS:' tokens must not be empty")
 
     included: set[str] = set()
     excluded: set[str] = set()
     for tok in host_tokens:
         if tok == "all":
             included.update(all_hosts)
+        elif tok == "none":
+            continue
         elif tok.startswith("~"):
             target = tok[1:]
             if target.endswith("/") or target.rstrip("/") in groups:
@@ -522,6 +524,7 @@ def _parse_bqueues_l(output: str) -> dict[str, dict[str, Any]]:
         pend_jobs = 0
         run_jobs = 0
         host_tokens: list[str] = []
+        hosts_declared = False
 
         idx = 1
         while idx < len(lines):
@@ -544,6 +547,7 @@ def _parse_bqueues_l(output: str) -> dict[str, dict[str, Any]]:
                 continue
 
             if stripped.startswith("HOSTS:"):
+                hosts_declared = True
                 rest = stripped[len("HOSTS:") :].strip()
                 if rest:
                     host_tokens.extend(rest.split())
@@ -563,12 +567,18 @@ def _parse_bqueues_l(output: str) -> dict[str, dict[str, Any]]:
                 continue
             idx += 1
 
+        if not hosts_declared:
+            raise ConfigError(f"Queue '{qname}' in 'bqueues -l' is missing required 'HOSTS:' line")
+        if not host_tokens:
+            raise ConfigError(f"Queue '{qname}' in 'bqueues -l' has empty 'HOSTS:' declaration")
+
         parsed[qname] = {
             "status_text": status_text,
             "is_open_active": status_text.lower() == "open:active",
             "pend_jobs": pend_jobs,
             "run_jobs": run_jobs,
             "host_tokens": host_tokens,
+            "hosts_declared": hosts_declared,
         }
     return parsed
 
@@ -633,7 +643,10 @@ def probe_lsf_queues(
     all_hosts = set(hosts_by_name.keys())
 
     needs_groups = any(
-        any(tok.endswith("/") or (tok != "all" and tok.lstrip("~") not in all_hosts) for tok in info["host_tokens"])
+        any(
+            tok.endswith("/") or (tok not in {"all", "none"} and tok.lstrip("~") not in all_hosts)
+            for tok in info["host_tokens"]
+        )
         for info in q_parsed.values()
     )
     groups: dict[str, list[str]] = {}

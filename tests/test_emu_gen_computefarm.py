@@ -687,6 +687,29 @@ h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  400G
         with self.assertRaisesRegex(tool.ConfigError, "Cyclic LSF host group reference detected"):
             tool._expand_group_members("cyc_a", groups, all_hosts, set())
 
+    def test_missing_or_empty_hosts_line_fails_closed(self) -> None:
+        missing_hosts_bq = """
+QUEUE: q_no_hosts
+PARAMETERS/STATISTICS
+PRIO NICE STATUS          MAX JL/U JL/P JL/H NJOBS  PEND   RUN SSUSP USUSP  RSV
+ 40    0  Open:Active       -    -    -    -     0     0     0     0     0    0
+"""
+        empty_hosts_bq = """
+QUEUE: q_empty_hosts
+PARAMETERS/STATISTICS
+PRIO NICE STATUS          MAX JL/U JL/P JL/H NJOBS  PEND   RUN SSUSP USUSP  RSV
+ 40    0  Open:Active       -    -    -    -     0     0     0     0     0    0
+HOSTS:
+"""
+        with self.assertRaisesRegex(tool.ConfigError, "missing required 'HOSTS:' line"):
+            tool._parse_bqueues_l(missing_hosts_bq)
+        with self.assertRaisesRegex(tool.ConfigError, "empty 'HOSTS:' declaration"):
+            tool._parse_bqueues_l(empty_hosts_bq)
+        with self.assertRaisesRegex(tool.ConfigError, "must not be empty"):
+            tool._resolve_queue_hosts([], {}, {"h1"})
+        self.assertEqual(tool._resolve_queue_hosts(["all"], {}, {"h1", "h2"}), {"h1", "h2"})
+        self.assertEqual(tool._resolve_queue_hosts(["none"], {}, {"h1", "h2"}), set())
+
     def test_executable_smoke_help_and_example_bsub_false(self) -> None:
         res_help = subprocess.run(
             [sys.executable, str(_TOOL_PATH), "--help"],
