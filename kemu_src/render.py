@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -221,11 +223,29 @@ class TemplateRenderer:
         *,
         executable: bool = False,
     ) -> Path:
-        """Render template content to `output_path` cleanly (no partial files on error)."""
+        """Atomically render template content to `output_path` without leaving partial files."""
         rendered = self.render_string(template_name, context)
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        with output_path.open("w", encoding="utf-8", newline="\n") as fh:
-            fh.write(rendered)
-        if executable:
-            output_path.chmod(0o755)
+        tmp_path: Path | None = None
+        try:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                newline="\n",
+                dir=output_path.parent,
+                prefix=f".{output_path.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as fh:
+                tmp_path = Path(fh.name)
+                fh.write(rendered)
+            tmp_path.chmod(0o755 if executable else 0o644)
+            os.replace(tmp_path, output_path)
+        except OSError as exc:
+            if tmp_path is not None:
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            raise RenderError(f"Failed to write rendered output '{output_path}': {exc}") from exc
         return output_path

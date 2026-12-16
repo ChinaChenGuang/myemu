@@ -328,6 +328,27 @@ class TestRender(unittest.TestCase):
             self.assertFalse(bad_out.exists())
             self.assertFalse(bad_out.parent.exists())
 
+            # Atomic write failure (`os.replace` or `chmod`) preserves existing target and leaves no `.tmp`
+            existing_content = out_qel.read_text(encoding="utf-8")
+            with mock.patch("kemu_src.render.os.replace", side_effect=OSError("disk full")):
+                with self.assertRaisesRegex(RenderError, "Failed to write rendered output"):
+                    renderer.render_to_file(
+                        "ixcom/keepNet.qel.j2", {"keep_nets": ["tb.new_net"]}, out_qel
+                    )
+            self.assertEqual(out_qel.read_text(encoding="utf-8"), existing_content)
+            self.assertEqual(list(out_qel.parent.glob("*.tmp")), [])
+
+            with mock.patch.object(Path, "chmod", side_effect=PermissionError("chmod denied")):
+                with self.assertRaisesRegex(RenderError, "Failed to write rendered output"):
+                    renderer.render_to_file(
+                        "ixcom/keepNet.qel.j2",
+                        {"keep_nets": ["tb.new_net"]},
+                        out_qel,
+                        executable=True,
+                    )
+            self.assertEqual(out_qel.read_text(encoding="utf-8"), existing_content)
+            self.assertEqual(list(out_qel.parent.glob("*.tmp")), [])
+
     def test_build_env_header_context_isolated_from_os_environ(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             toml_path = Path(tmp) / "proj1.toml"
