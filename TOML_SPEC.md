@@ -106,11 +106,11 @@
 
 ### 2.6 `[xrun]` — HVL / 软件侧编译链接（`xrun -elaborate`）
 
-对应两步编译流中 `ixcom -xmcompile` 之后的 HVL/AVIP 软件侧链接阶段（生成固定输出库 `./hw_lib`，`compileIXCOM.pdf` P85–P88, P155）。模板固定骨架为 `xrun -64 -elaborate -dpi -top <database.top> -f xc_work/xrun.f -xmlibdirname hw_lib`。
+对应两步编译流中 `ixcom -xmcompile` 之后的 HVL/AVIP 软件侧链接阶段（生成固定输出库 `./hw_lib`，`compileIXCOM.pdf` P85–P88, P155）。模板固定骨架为 `xrun -64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib`（不含固定 `-dpi` / `-top`，这些项目级参数由 `[xrun].opts` 透传）。
 
 | 字段 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|
-| `opts` | list[str] | 否 | `[]` | 传给 `xrun` 的额外选项（如 `['-timescale 1ps/1ps', '-Wcxx,-std=c++17', '-D_GLIBCXX_USE_CXX11_ABI=1']`，以及 `-L`/`-I`/`-l`/`-top`/`-defineall`/`-ignr_warnmax` 等 Makefile 项目级参数） |
+| `opts` | list[str] | 否 | `[]` | 传给 `xrun` 的额外选项或源文件（如 `'-dpi'`、软件 TB/AVIP 顶层 `'-top <sw_top>'`、AVIP `.sv`、`'-timescale 1ps/1ps'`、`'-Wcxx,-std=c++17'`、`'-D_GLIBCXX_USE_CXX11_ABI=1'`，以及 `-L`/`-I`/`-l`/`-defineall`/`-ignr_warnmax` 等 Makefile 项目级参数）；注意这里的 `-top` 指软件 TB/AVIP 顶层，不是 `[database].top`（`compileIXCOM.pdf` P85–P86, P155） |
 | `cpp_files` | list[str] | 否 | `[]` | 可选，AVIP/DPI 所需的 C++ 源文件路径列表（相对 `[env].emu_root` 或绝对路径） |
 
 ---

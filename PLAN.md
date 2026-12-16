@@ -39,7 +39,7 @@ CLI 参数 + database.toml -> Python 解析与严格校验 -> Jinja2 渲染 xxx.
   - **分析**：`vlan`（Verilog/SV，`xecmdref.pdf` P1007–P1008）、`vhan`（VHDL，`xecmdref.pdf` P972–P973）、`libmap.rc`（`compileIXCOM.pdf` P32–P34）；
   - **时钟**：`ixclkgen`（消费 `tools/emu_gen_clocks` 生成的 `clocks.qel`，`compileIXCOM.pdf` P286, P311）；
   - **编译**：单次 `ixcom`（兼容 SA 与 ICE/Target 场景，`compileIXCOM.pdf` P17–P50, P189–P216, P311，`xecmdref.pdf` P1058；模块裁剪通过 `[ixcom].wipe_modules` 渲染为 `-bbcell <mod>`，实例裁剪通过 `[ixcom].instance_stubs` 渲染 `stubConfig` 传给 `-instanceStubFile ./stubConfig`，并按需生成 `compilerOptions.qel` / `tieNet.qel` / `keepNet.qel`）；
-  - **SA 软件编译**：独立阶段（`xrun_comp.csh.j2`），使用 `xrun -64 -elaborate -dpi -top <database.top> -f xc_work/xrun.f -xmlibdirname hw_lib`（消费 `[xrun]`，`compileIXCOM.pdf` P85–P88, P155），与硬件编译 `ixcom` 解耦；
+  - **SA 软件编译**：独立阶段（`xrun_comp.csh.j2`），基础骨架为 `xrun -64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib`，项目级参数（如 `-dpi`、软件 TB/AVIP 顶层 `-top <sw_top>`、AVIP `.sv` 源文件）经 `[xrun].opts` 透传（`compileIXCOM.pdf` P85–P88, P155），与硬件编译 `ixcom` 解耦；
   - **Verdi Lib 库**：由 `tools/emu_gen_verdi_lib` 独立工具生成（`vhdlcom` 编译 VHDL、`vericom` 编译 Verilog），编译阶段并行调用；
   - **仿真**：`xrun -R -xeDebug -xmlibdirpath <db_path> -xmlibdirname hw_lib`（`compileIXCOM.pdf` P281–P282、`DebuggingDesigns.pdf` P14, P53–P54, P201、`xecmdref.pdf` P606, P833–P849）。
 - **严格环境隔离**：Python 侧绝不读取外部 `os.environ`；路径锚点来自 `[env].emu_root`（相对路径自动挂到 `emu_root` 下，支持 `../`），TOML 变量引用严格只认 `${VAR}`（拒绝裸 `$VAR`）；生成的脚本采用 `#!/usr/bin/env tcsh` + `setenv` + `source` + 显式 `$status` 检查。
@@ -111,7 +111,7 @@ KEMU/
   - **`--act` 支持的动作**：
     - `analysis`：生成 `libmap.rc`、按需执行 `ixclkgen`（消费 `clocks.qel`）、并发执行 `vlan` / `vhan`。
     - `ixcom`：按需生成 `compilerOptions.qel` / `tieNet.qel` / `keepNet.qel` / `stubConfig`，单次执行 `ixcom` 编译（支持 `[ixcom].wipe_modules` -> `-bbcell`、`-vaelabargs`、硬件环境变量 `XE_HOST` / `XE_HOST_FILE` / `XE_BOARDS`）。
-    - `xrun`：通过 `xrun_comp.csh.j2` 渲染并执行 SA 软件部分编译链接（`xrun -64 -elaborate -dpi -top <database.top> -f xc_work/xrun.f -xmlibdirname hw_lib`，消费 `[xrun]`），与硬件编译 `ixcom` 解耦。
+    - `xrun`：通过 `xrun_comp.csh.j2` 渲染并执行 SA 软件部分编译链接（基础骨架 `xrun -64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib`，项目级参数经 `[xrun].opts` 透传），与硬件编译 `ixcom` 解耦。
     - `all`：顺序执行 `analysis` -> `ixcom` -> `xrun`。
 
 ### 5.3 `kemu sim`
