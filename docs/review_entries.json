@@ -1896,6 +1896,341 @@
       "calls": []
     },
     {
+      "id": "cf-main",
+      "file": "tools/emu_gen_computefarm",
+      "symbol": "main() & CLI 入口",
+      "start_line": 857,
+      "end_line": 904,
+      "stage": "L5 · 独立集群工具 (tools/emu_gen_computefarm)",
+      "depth": 0,
+      "calls": [
+        "cf-build_parser",
+        "cf-load_farm_inputs",
+        "cf-resolve_output_path",
+        "cf-file_io",
+        "cf-probe_lsf_queues",
+        "cf-select_phase_queues",
+        "cf-compute_max_threads",
+        "cf-build_payload"
+      ],
+      "tags": [
+        "M7",
+        "computeFarm.json",
+        "独立工具",
+        "fail-closed"
+      ],
+      "summary": "独立集群探测脚本入口：读取 database.toml，根据 [env].bsub 决定清理旧文件或实时探测 LSF 队列并原子生成 computeFarm.json。",
+      "chunks": [
+        {
+          "lines": "857-904",
+          "title": "bsub 开关分流、全流程编排与 ConfigError 统一收口",
+          "what_written": "main() 解析参数后在 try...except ConfigError 块内顺序执行 load_farm_inputs、resolve_output_path；若 bsub=false 则调用 _remove_stale_output 清理旧 computeFarm.json 并返回 0；若 bsub=true 则依次探测队列、选队列、算线程上限、组装 JSON 并调用 _write_json_atomic 落盘，任意 ConfigError 打印 ERROR 并返回退出码 2。",
+          "what_does": "把配置解析、LSF 探测与磁盘 I/O 异常统一收口为清晰的退出码 2，成功时将生成路径打到 stdout 供调用方拾取。",
+          "why_written": "tools/emu_gen_computefarm 按项目边界独立于 kemu 核心模板，作为按集群环境生成一次的配置工具运行。"
+        }
+      ]
+    },
+    {
+      "id": "cf-build_parser",
+      "file": "tools/emu_gen_computefarm",
+      "symbol": "build_parser()",
+      "start_line": 783,
+      "end_line": 816,
+      "stage": "L5 · 独立集群工具 (tools/emu_gen_computefarm)",
+      "depth": 1,
+      "calls": [],
+      "tags": [
+        "M7",
+        "argparse",
+        "allow_abbrev=False"
+      ],
+      "summary": "构建严格命令行解析器，禁用参数前缀缩写，接收 --db、--comdir、--max-threads 及 6 个阶段的 LSF 附加参数。",
+      "chunks": [
+        {
+          "lines": "783-816",
+          "title": "强制规范参数与 6 阶段覆盖参数定义",
+          "what_written": "使用 argparse.ArgumentParser(allow_abbrev=False) 定义必填 --db / --comdir，以及可选 --max-threads 与 FullDesign / Partitions / Buckets / Import / dbgPrepare / remotePDBServers 附加选项。",
+          "what_does": "规范脚本调用接口，防止拼写不全的缩写参数被静默匹配。",
+          "why_written": "遵循 Strict over flexible 原则，只认 canonical 参数名，不留兼容别名。"
+        }
+      ]
+    },
+    {
+      "id": "cf-load_farm_inputs",
+      "file": "tools/emu_gen_computefarm",
+      "symbol": "load_farm_inputs() & TOML 校验",
+      "start_line": 131,
+      "end_line": 298,
+      "stage": "L5 · 独立集群工具 (tools/emu_gen_computefarm)",
+      "depth": 1,
+      "calls": [
+        "cf-dataclasses"
+      ],
+      "tags": [
+        "M7",
+        "环境隔离",
+        "TOML 校验"
+      ],
+      "summary": "读取并严格校验 database.toml 的 [database]、[env] 与 [env.vars]，独立展开 ${VAR} 并验证文件名主干与 DB 名一致。",
+      "chunks": [
+        {
+          "lines": "131-216",
+          "title": "文件路径规范化、${VAR} 展开器与白名单键检查",
+          "what_written": "resolve_db_file 自动补全 .toml 并校验文件存在；_expand_vars 拒绝裸 $VAR 与未闭合 ${} 并仅从 env_table 查找；_check_keys 及 _as_table/_as_str/_as_bool/_as_str_list 执行强类型检验。",
+          "what_does": "确保未展开或非法环境变量、错误类型与未知 TOML 键在运行前期立刻报错。",
+          "why_written": "严格环境隔离：独立脚本不读取宿主机 os.environ，全部依赖 database.toml。"
+        },
+        {
+          "lines": "219-298",
+          "title": "load_farm_inputs() 解析并组装冻结 FarmInputs",
+          "what_written": "包装 read_text/tomllib.load 异常为 ConfigError；校验顶层 Section 白名单、database.name 命名及文件名主干一致性；解析 [env].vars、绝对路径 emu_root、bsub 及展开去空后的 queues 列表。",
+          "what_does": "输出只读 FarmInputs 给下游路径推导和 LSF 探测使用。",
+          "why_written": "将配置读取异常和展开后为空的队列项提前拦截，防止把无效队列名传给 bqueues。"
+        }
+      ]
+    },
+    {
+      "id": "cf-resolve_output_path",
+      "file": "tools/emu_gen_computefarm",
+      "symbol": "resolve_output_path()",
+      "start_line": 301,
+      "end_line": 315,
+      "stage": "L5 · 独立集群工具 (tools/emu_gen_computefarm)",
+      "depth": 1,
+      "calls": [
+        "cf-load_farm_inputs"
+      ],
+      "tags": [
+        "M7",
+        "路径解析"
+      ],
+      "summary": "把 --comdir（展开 ${VAR} 后）基于 emu_root 解析并定位到 <comdir>/<db_name>/computeFarm.json。",
+      "chunks": [
+        {
+          "lines": "301-315",
+          "title": "展开 comdir 并拼接最终 computeFarm.json 目标路径",
+          "what_written": "对 raw_comdir 调用 _expand_vars(..., env_table) 并 strip；非空校验后若为相对路径则挂到 emu_root 下，os.path.normpath 后拼接 db_name / 'computeFarm.json'。",
+          "what_does": "确保产物直接放到工具可自动识别的编译目录 <emu_root>/<comdir>/<db_name>/computeFarm.json。",
+          "why_written": "支持在 TOML/CLI 使用相对路径或 ${VAR} 引用，同时去掉旧版多余的 database/ 中间层。"
+        }
+      ]
+    },
+    {
+      "id": "cf-probe_lsf_queues",
+      "file": "tools/emu_gen_computefarm",
+      "symbol": "_collect_host_info() & probe_lsf_queues()",
+      "start_line": 588,
+      "end_line": 688,
+      "stage": "L5 · 独立集群工具 (tools/emu_gen_computefarm)",
+      "depth": 1,
+      "calls": [
+        "cf-lsf_parsers",
+        "cf-dataclasses"
+      ],
+      "tags": [
+        "M7",
+        "LSF 探测",
+        "fail-closed"
+      ],
+      "summary": "调用 bqueues/bmgroup/bhosts/lshosts/lsload 实时采集主机与队列资源，并在缺失主机数据或未知队列时 fail-closed 报错。",
+      "chunks": [
+        {
+          "lines": "588-635",
+          "title": "_collect_host_info() 联合采集主机状态、槽位与内存",
+          "what_written": "分别解析 bhosts -w、lshosts -w、lsload -w 输出；校验三张表均非空且 bhosts 返回的每台主机都同时存在于 lshosts 和 lsload（缺一即抛 ConfigError），合并生成 HostInfo 字典。",
+          "what_does": "拿到集群每台计算节点真实的可用槽位与当前剩余内存，拒绝因截断或部分命令失败造成的 0 值静默失真。",
+          "why_written": "若某台主机在 lshosts/lsload 中漏行被当成 0G 内存或 0 槽位，会悄悄误选错误队列。"
+        },
+        {
+          "lines": "638-688",
+          "title": "probe_lsf_queues() 解析候选队列并聚合健康主机列表",
+          "what_written": "校验 queues 非空，执行 bqueues -l 确认全部候选队列存在；采集全集群主机信息；仅当 HOSTS 引用主机组时按需执行 bmgroup -w；对每个队列展开主机列表并过滤 is_healthy，计算指标并把排序后的 healthy_hosts 元组存入 QueueMetrics。",
+          "what_does": "生成供阶段选型和共享主机去重计算线程上限使用的精确 QueueMetrics 列表。",
+          "why_written": "按需调用 bmgroup 可减少无主机组集群的外部调用；保留 healthy_hosts 明细能防后续多队列重合主机重复计数。"
+        }
+      ]
+    },
+    {
+      "id": "cf-lsf_parsers",
+      "file": "tools/emu_gen_computefarm",
+      "symbol": "LSF 命令执行与文本解析器簇",
+      "start_line": 318,
+      "end_line": 585,
+      "stage": "L5 · 独立集群工具 (tools/emu_gen_computefarm)",
+      "depth": 2,
+      "calls": [
+        "cf-dataclasses"
+      ],
+      "tags": [
+        "M7",
+        "LSF 解析",
+        "防环展开"
+      ],
+      "summary": "涵盖内存单位换算、UTF-8 容错子进程调用、固定列表格解析、bmgroup 列偏移解析与递归主机组展开、以及 bqueues -l 解析。",
+      "chunks": [
+        {
+          "lines": "318-402",
+          "title": "单位换算、_run_lsf_cmd 与 fail-closed 表格解析器",
+          "what_written": "_parse_mem_gb 将 T/G/M/K 统一转为 GiB；_parse_int_token 处理 '-' 或数字；_run_lsf_cmd 以 errors='replace' 捕获 stdout 并把 OSError 与非零退出转为 ConfigError；_parse_table_rows 定位表头并拒绝空输出、缺列及字段不足的畸形行。",
+          "what_does": "把易受本地编码或版本差异影响的 LSF 命令行文本，严格收敛成干净的字典行。",
+          "why_written": "一旦 LSF 输出格式改变或缺失必要列，fail-closed 立即拒绝而不是静默跳过。"
+        },
+        {
+          "lines": "405-513",
+          "title": "bmgroup -w 解析、主机组递归防环展开与 ~ 排除支持",
+          "what_written": "_parse_bmgroup 验证 GROUP_NAME / HOSTS 表头偏移及正则 token，支持多行续行并拒绝非法行；_expand_group_members 拒绝未知组名与循环引用（legitimate empty group 返回空集）；_resolve_queue_hosts 处理 all/none、主机组与 ~host 排除语法。",
+          "what_does": "把队列 HOSTS 声明准确展开为具体物理主机名集合。",
+          "why_written": "真实集群 bmgroup 存在嵌套组和换行，必须正确处理续行与循环引用保护。"
+        },
+        {
+          "lines": "516-585",
+          "title": "_parse_bqueues_l() 解析队列状态、排队数与 HOSTS",
+          "what_written": "按 QUEUE: 分块提取 STATUS（判别 Open:Active）、PEND/RUN 数字及完整 HOSTS: 行（区分 hosts_declared 标记），缺少或空 HOSTS: 时抛 ConfigError。",
+          "what_does": "提取队列是否可接单、排队压力及绑定的计算节点。",
+          "why_written": "防止因截断导致的无 HOSTS 行被误当成默认范围。"
+        }
+      ]
+    },
+    {
+      "id": "cf-select_phase_queues",
+      "file": "tools/emu_gen_computefarm",
+      "symbol": "select_phase_queues()",
+      "start_line": 691,
+      "end_line": 730,
+      "stage": "L5 · 独立集群工具 (tools/emu_gen_computefarm)",
+      "depth": 1,
+      "calls": [
+        "cf-dataclasses"
+      ],
+      "tags": [
+        "M7",
+        "队列择优"
+      ],
+      "summary": "为重内存阶段（FullDesign/Buckets/dbgPrepare）与高并发快速阶段（Import/Partitions/remotePDBServers）分别择优指派最佳 Open:Active 队列。",
+      "chunks": [
+        {
+          "lines": "691-730",
+          "title": "分阶段排序策略与全满队列告警回退",
+          "what_written": "过滤出 is_open_active 且 ok_hosts>0 的活跃队列（若无则报错）；有空闲槽位时，heavy 队列按可用/最大内存优先，fast 队列按空闲槽位/低 PEND 优先；全满时向 stderr 打印 WARNING 并改按物理内存与低 PEND 回退选择。",
+          "what_does": "返回 6 个 Palladium 编译阶段各自的队列指派映射。",
+          "why_written": "让高吃内存的编译与吃并发的小作业各走最匹配的队列，提高集群通过率。"
+        }
+      ]
+    },
+    {
+      "id": "cf-compute_max_threads",
+      "file": "tools/emu_gen_computefarm",
+      "symbol": "compute_max_threads()",
+      "start_line": 733,
+      "end_line": 754,
+      "stage": "L5 · 独立集群工具 (tools/emu_gen_computefarm)",
+      "depth": 1,
+      "calls": [
+        "cf-dataclasses"
+      ],
+      "tags": [
+        "M7",
+        "共享主机去重",
+        "maxCumulativeThreads"
+      ],
+      "summary": "校验 --max-threads 覆盖值，或对选中队列的健康主机取并集去重后，推算不超过 256 的最大累计线程上限。",
+      "chunks": [
+        {
+          "lines": "733-754",
+          "title": "手动覆盖校验与选中队列共享主机去重汇总",
+          "what_written": "若传 max_threads_override 则校验 >=1 直接返回；否则把 phase_queues 中的选中队列按名去重后，对其 healthy_hosts 按主机名取并集统计总 free_slots（全满则按 max_slots），再与 DEFAULT_MAX_THREADS_CAP(256) 取 min。",
+          "what_does": "准确计算出集群可用总线程上限，避免两阶段选了不同队列却因底层共用同一批主机而重复累加槽位。",
+          "why_written": "共享主机重复计数会虚高 maxCumulativeThreads，导致同时拉起过重作业挤爆机器。"
+        }
+      ]
+    },
+    {
+      "id": "cf-build_payload",
+      "file": "tools/emu_gen_computefarm",
+      "symbol": "build_computefarm_payload()",
+      "start_line": 757,
+      "end_line": 780,
+      "stage": "L5 · 独立集群工具 (tools/emu_gen_computefarm)",
+      "depth": 1,
+      "calls": [
+        "cf-dataclasses"
+      ],
+      "tags": [
+        "M7",
+        "JSON Schema",
+        "ModCompileW.pdf"
+      ],
+      "summary": "组装符合官方 emulator.pdf / ModCompileW.pdf 规范的 computeFarm.json 字典，并禁止 Buckets 在 auto 内存模式下传入 -R。",
+      "chunks": [
+        {
+          "lines": "757-780",
+          "title": "Buckets -R 冲突拦截与 6 阶段 farmOptions 拼装",
+          "what_written": "检查 Buckets 附加参数是否含 -R（有则报错提示 ModCompileW.pdf P13 限制）；逐个把 '-q <queue>' 与阶段额外参数拼进 farmOptions；返回含 farmName='LSF'、memoryRequests='auto'、maxCumulativeThreads 与 farmOptions 的 JSON 对象。",
+          "what_does": "确保生成的 JSON 严格遵循 Palladium computeFarm 协议，不会在后端编译报错。",
+          "why_written": "ModCompileW.pdf P13 明确禁止在 memoryRequests='auto' 时给 Buckets 指定 -R，提前由 Python 拦截最省排错时间。"
+        }
+      ]
+    },
+    {
+      "id": "cf-file_io",
+      "file": "tools/emu_gen_computefarm",
+      "symbol": "_remove_stale_output() & _write_json_atomic()",
+      "start_line": 819,
+      "end_line": 854,
+      "stage": "L5 · 独立集群工具 (tools/emu_gen_computefarm)",
+      "depth": 1,
+      "calls": [
+        "cf-dataclasses"
+      ],
+      "tags": [
+        "M7",
+        "原子写盘",
+        "OSError"
+      ],
+      "summary": "封装旧文件清理与同目录临时文件 + os.replace 原子写入，将一切文件 I/O 的 OSError 统一转为 ConfigError。",
+      "chunks": [
+        {
+          "lines": "819-854",
+          "title": "防残留清理与原子写入保护",
+          "what_written": "_remove_stale_output 删除旧 computeFarm.json（忽略 FileNotFoundError，其余 OSError 转 ConfigError）；_write_json_atomic 先建父目录，写同目录 NamedTemporaryFile、设 0644 权限再 os.replace，异常时清理 .tmp 并转抛 ConfigError。",
+          "what_does": "无论磁盘满、无权限还是父路径为普通文件，都能以退出码 2 体面报错，且磁盘上绝不留下写一半的 computeFarm.json。",
+          "why_written": "并发或权限故障时，直接 write_text 容易留下半截损坏 JSON 或打印未捕获堆栈。"
+        }
+      ]
+    },
+    {
+      "id": "cf-dataclasses",
+      "file": "tools/emu_gen_computefarm",
+      "symbol": "模块常量 / ConfigError / HostInfo / QueueMetrics",
+      "start_line": 1,
+      "end_line": 128,
+      "stage": "L5 · 独立集群工具 (tools/emu_gen_computefarm)",
+      "depth": 2,
+      "calls": [],
+      "tags": [
+        "M7",
+        "数据结构",
+        "Regex"
+      ],
+      "summary": "定义全局阶段常量、Section 白名单、变量/LSF 正则、ConfigError 及 HostInfo / QueueMetrics 冻结数据类。",
+      "chunks": [
+        {
+          "lines": "1-71",
+          "title": "手册依据声明、6 阶段常量与白名单正则",
+          "what_written": "顶部 docstring 记录 emulator.pdf/ModCompileW.pdf 等官方手册依据；定义 HEAVY_MEM_PHASES、FAST_SLOT_PHASES、PHASE_KEYS、ALLOWED_SECTIONS 与 bmgroup/名称/-R 正则。",
+          "what_does": "集中维护全文件共享的白名单、正则规则和线程上限 256。",
+          "why_written": "把魔法常量和校验正则放到模块顶部，一目了然且无重复硬编码。"
+        },
+        {
+          "lines": "73-128",
+          "title": "ConfigError 与不可变数据类定义",
+          "what_written": "定义 ConfigError(ValueError)、FarmInputs、HostInfo（含 exact 状态集合判断属性 is_healthy 与 free_slots）以及带 healthy_hosts 元组的 QueueMetrics。",
+          "what_does": "用只读结构承载输入配置、节点状态和队列聚合指标。",
+          "why_written": "frozen=True 杜绝中途篡改，精确匹配 ok / closed_full 防止误判类似 unavail 的状态。"
+        }
+      ]
+    },
+    {
       "id": "test_cli-header",
       "file": "tests/test_cli.py",
       "symbol": "CLI 测试脚手架与 TestCli 类",
@@ -1916,7 +2251,7 @@
           "why_written": "标准库 unittest 无需内网安装 pytest 即可随时运行；动态推算 _REPO_ROOT 保证协作者或任意服务器克隆后都能直接跑通测试。"
         }
       ],
-      "stage": "L5 · 单元测试代码解析 (tests/)",
+      "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 0,
       "calls": [
         "cli-main",
@@ -1944,7 +2279,7 @@
           "why_written": "用 assertIn 检查关键契约子串而不锁死整段文本字面，防止日后微调格式或空格就导致脆弱测试误报。"
         }
       ],
-      "stage": "L5 · 单元测试代码解析 (tests/)",
+      "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
         "cli-main"
@@ -1956,7 +2291,7 @@
       "symbol": "test_canonical_flags_only_no_legacy_aliases()",
       "start_line": 33,
       "end_line": 68,
-      "stage": "L5 · 单元测试代码解析 (tests/)",
+      "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
         "cli-build_parser"
@@ -1990,7 +2325,7 @@
       "symbol": "错误处理、_dispatch 钩子与可执行冒烟测试",
       "start_line": 70,
       "end_line": 114,
-      "stage": "L5 · 单元测试代码解析 (tests/)",
+      "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
         "cli-main",
@@ -2026,7 +2361,7 @@
       "symbol": "test_db_config 模块头与临时 TOML 写入辅助",
       "start_line": 1,
       "end_line": 25,
-      "stage": "L5 · 单元测试代码解析 (tests/)",
+      "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 0,
       "calls": [
         "dbc-load_db_config",
@@ -2054,7 +2389,7 @@
       "symbol": "示例 TOML 加载、文件名一致性与未知字段拦截",
       "start_line": 27,
       "end_line": 90,
-      "stage": "L5 · 单元测试代码解析 (tests/)",
+      "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
         "dbc-load_db_config",
@@ -2091,7 +2426,7 @@
       "symbol": "严格环境隔离、路径解析与畸形变量语法测试",
       "start_line": 92,
       "end_line": 170,
-      "stage": "L5 · 单元测试代码解析 (tests/)",
+      "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
         "dbc-parse_env",
@@ -2127,7 +2462,7 @@
       "symbol": "字段约束、按需校验与换行符尾注防御测试",
       "start_line": 172,
       "end_line": 335,
-      "stage": "L5 · 单元测试代码解析 (tests/)",
+      "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
         "dbc-parse_env",
@@ -2165,7 +2500,7 @@
       "symbol": "test_render 模块头与公共环境头上下文样例",
       "start_line": 1,
       "end_line": 36,
-      "stage": "L5 · 单元测试代码解析 (tests/)",
+      "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 0,
       "calls": [
         "render-validate_contracts",
@@ -2194,7 +2529,7 @@
       "symbol": "13 模板 AST 契约一致性与漂移检测测试",
       "start_line": 37,
       "end_line": 88,
-      "stage": "L5 · 单元测试代码解析 (tests/)",
+      "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
         "render-validate_contracts",
@@ -2222,7 +2557,7 @@
       "symbol": "test_render_all_13_templates_success()",
       "start_line": 90,
       "end_line": 276,
-      "stage": "L5 · 单元测试代码解析 (tests/)",
+      "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
         "render-render_string"
@@ -2256,7 +2591,7 @@
       "symbol": "严格契约、StrictUndefined、文件落盘与环境隔离测试",
       "start_line": 278,
       "end_line": 416,
-      "stage": "L5 · 单元测试代码解析 (tests/)",
+      "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
         "render-render_string",
@@ -2293,7 +2628,7 @@
       "symbol": "test_runner 模块头与 _env() 构造助手",
       "start_line": 1,
       "end_line": 31,
-      "stage": "L5 · 单元测试代码解析 (tests/)",
+      "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 0,
       "calls": [
         "runner-build_exec_command",
@@ -2322,7 +2657,7 @@
       "symbol": "命令拼装（tcsh / LSF 多队列 / shlex）与 --gen-only 测试",
       "start_line": 32,
       "end_line": 151,
-      "stage": "L5 · 单元测试代码解析 (tests/)",
+      "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
         "runner-build_exec_command",
@@ -2360,7 +2695,7 @@
       "symbol": "真实 tcsh 执行、并发屏障、多失败汇总与 LSF 日志防竞争测试",
       "start_line": 153,
       "end_line": 395,
-      "stage": "L5 · 单元测试代码解析 (tests/)",
+      "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
         "runner-run_script",
@@ -2396,14 +2731,15 @@
       "file": "tests/test_build_dict.py",
       "symbol": "离线知识字典构建与边界单测",
       "start_line": 1,
-      "end_line": 96,
-      "stage": "L5 · 单元测试代码解析 (tests/)",
+      "end_line": 97,
+      "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 0,
       "calls": [
         "kemu-entrypoint",
         "cli-main",
         "render-render_to_file",
-        "runner-run_parallel"
+        "runner-run_parallel",
+        "cf-probe_lsf_queues"
       ],
       "tags": [
         "文档字典测试",
@@ -2420,11 +2756,111 @@
           "why_written": "保持 docs/ 目录纯粹只放文档与构建脚本。"
         },
         {
-          "lines": "26-96",
+          "lines": "26-97",
           "title": "Markdown 段落防死循环回归、字典调用图/AST 全量校验及未登记测试文件 Fail-Closed 防护",
           "what_written": "test_unmatched_block_prefixes_do_not_loop 测试 #hashtag、---foo 等容易卡住正则的边界；test_build_dictionary_data_validates_all_line_ranges 构建全量 payload 并校验段数、讲解数、单测数、术语数及上下游 called_by 关系；test_sync_and_validate_test_cases_rejects_unregistered_suite 构造临时目录中未在 review_entries.json 登记的 test_*.py 文件验证 fail-closed 报错。",
           "what_does": "确保每次跑全套 unittest 时，都能自动抓出字典里过期的源码行号、漏登记的测试用例或测试套件，以及断裂的调用链。",
           "why_written": "用单测反过来保护文档与代码永远同步，避免新增 test_*.py 文件被静默漏检。"
+        }
+      ]
+    },
+    {
+      "id": "test_cf-header",
+      "file": "tests/test_emu_gen_computefarm.py",
+      "symbol": "computeFarm 测试加载脚手架与假 LSF 执行器",
+      "start_line": 1,
+      "end_line": 67,
+      "stage": "L6 · 单元测试代码解析 (tests/)",
+      "depth": 0,
+      "calls": [
+        "cf-main"
+      ],
+      "tags": [
+        "M7 测试",
+        "LSF Mock"
+      ],
+      "summary": "使用 importlib.machinery.SourceFileLoader 加载无 .py 后缀的 tools/emu_gen_computefarm，并提供可控 _make_fake_lsf_runner。",
+      "chunks": [
+        {
+          "lines": "1-67",
+          "title": "无后缀可执行脚本动态加载与 LSF 替身工厂",
+          "what_written": "用 SourceFileLoader('emu_gen_computefarm', ...) 加载 tools/emu_gen_computefarm；定义 _make_fake_lsf_runner 按命令名返回预设的 bqueues/bmgroup/bhosts/lshosts/lsload 文本。",
+          "what_does": "在没有真实 LSF 集群的笔记本或 CI 上也能完整模拟各种集群状态。",
+          "why_written": "tools/ 脚本不加 .py 后缀，常规 import 无法加载，显式用 SourceFileLoader 既方便调用又保持脚本目录干净。"
+        }
+      ]
+    },
+    {
+      "id": "test_cf-selection_and_validation",
+      "file": "tests/test_emu_gen_computefarm.py",
+      "symbol": "队列择优、bsub 开关、参数校验与环境隔离测试",
+      "start_line": 68,
+      "end_line": 499,
+      "stage": "L6 · 单元测试代码解析 (tests/)",
+      "depth": 1,
+      "calls": [
+        "cf-main",
+        "cf-load_farm_inputs",
+        "cf-select_phase_queues",
+        "cf-build_payload"
+      ],
+      "tags": [
+        "M7 测试",
+        "队列择优",
+        "环境隔离"
+      ],
+      "summary": "覆盖 bsub=false 清理旧文件、主机组选队列、全满队列回退警告、Buckets 禁 -R、--max-threads 覆盖、环境变量隔离及精确主机状态匹配。",
+      "chunks": [
+        {
+          "lines": "68-306",
+          "title": "bsub 分流、主机组选队列、全满回退与闭队列/缺命令报错",
+          "what_written": "依次测试 bsub=false 删除旧文件、嵌套 bmgroup/排除主机场景选出 heavy/fast 队列、全满队列发 WARNING 后按 PEND/内存回退，以及全非活跃队列/缺 bqueues/空队列返回码 2。",
+          "what_does": "覆盖选队列算法的主路径与集群异常兜底路径。",
+          "why_written": "保证在各种集群负载波动下生成合法且稳定的 computeFarm.json。"
+        },
+        {
+          "lines": "308-499",
+          "title": "Buckets -R 禁令、maxCumulativeThreads、环境隔离与精确状态匹配",
+          "what_written": "验证 --buckets -R 被拒、--max-threads 覆盖/非法拒绝、隔离外部 os.environ 且拒绝文件名主干不一致或 CLI 缩写，并检验 closed_Full vs unavail 等精确匹配。",
+          "what_does": "守住配置强约束、官方规则红线和环境隔离不变式。",
+          "why_written": "避免像 unavail 这类模糊字符串被误判成可用节点或意外吃进外部环境变量。"
+        }
+      ]
+    },
+    {
+      "id": "test_cf-fail_closed_and_io",
+      "file": "tests/test_emu_gen_computefarm.py",
+      "symbol": "解析器 Fail-Closed、共享主机去重、原子 I/O 与 CLI 冒烟测试",
+      "start_line": 501,
+      "end_line": 926,
+      "stage": "L6 · 单元测试代码解析 (tests/)",
+      "depth": 1,
+      "calls": [
+        "cf-lsf_parsers",
+        "cf-probe_lsf_queues",
+        "cf-compute_max_threads",
+        "cf-file_io"
+      ],
+      "tags": [
+        "M7 测试",
+        "fail-closed",
+        "原子写盘"
+      ],
+      "summary": "覆盖配置/LSF OSError、非 UTF-8 输出、表头/bmgroup/HOST 缺失与环检测、共享主机去重算线程上限、写/删盘 OSError 原子防残留及 subprocess 冒烟。",
+      "chunks": [
+        {
+          "lines": "501-711",
+          "title": "配置读错、LSF 异常/编码、表解析与主机组递归 Fail-Closed",
+          "what_written": "验证 TOML UTF-8 读错、展开后空队列、未知 Section/键、comdir 空白、非 UTF-8 stdout、畸形表头/bmgroup 列偏移及未知/循环组引用均准确抛 ConfigError 或返回退出码 2。",
+          "what_does": "确保任意畸形外部输入都会显式中断，绝不悄悄吞错生成错误 JSON。",
+          "why_written": "逐条固化 PR #19 审查期间加固的全部 fail-closed 边界条件。"
+        },
+        {
+          "lines": "713-926",
+          "title": "主机缺表、共享主机去重、写删失败不留半成品与真实脚本冒烟",
+          "what_written": "验证 lshosts/lsload 缺主机报错、两队列共享主机时 maxCumulativeThreads 只算一次（空闲 84 / 全满 160）、mkdir/os.replace/unlink 失败返回 2 且不留 .tmp 或损坏文件，最后用 subprocess 实跑 examples/ixcom_database.toml。",
+          "what_does": "验证从算法去重到落盘安全及真实脚本可执行的端到端可靠性。",
+          "why_written": "确保集群工具在共享队列与磁盘异常场景下依然精确、安全、可执行。"
         }
       ]
     }
@@ -2561,7 +2997,7 @@
       "name": "test_build_dictionary_data_validates_all_line_ranges",
       "lines": "44-58",
       "scenario": "离线知识字典全量构建与源码/测试 AST 行号、数量一致性校验",
-      "expected": "8 段示例、>=65 条代码解析、36 个测试案例及 4 篇文档校验通过且无硬编码过期计数"
+      "expected": "8 段示例、>=79 条代码解析、58 个测试案例及 4 篇文档校验通过且无硬编码过期计数"
     },
     {
       "suite": "tests/test_build_dict.py",
@@ -2681,6 +3117,160 @@
       "lines": "",
       "scenario": "对比 bsub=True 批处理（含 -oo）与 -Is 交互模式下传给执行器的 capture_log",
       "expected": "批处理先建父目录并将 capture_log 置 None 防竞争；-Is 仍由 Python 捕获写日志"
+    },
+    {
+      "suite": "tests/test_emu_gen_computefarm.py",
+      "name": "test_bsub_false_skips_and_removes_stale_file",
+      "lines": "",
+      "scenario": "[env].bsub = false 时执行 emu_gen_computefarm（含已有旧 computeFarm.json 场景）",
+      "expected": "跳过 LSF 探测并删除旧文件，不生成新 computeFarm.json"
+    },
+    {
+      "suite": "tests/test_emu_gen_computefarm.py",
+      "name": "test_lsf_resource_aware_selection_with_host_groups",
+      "lines": "",
+      "scenario": "配置含嵌套主机组与 ~排除主机的多个候选 LSF 队列",
+      "expected": "重内存阶段选高可用内存队列、高并发阶段选最多空闲槽位队列，计算 maxCumulativeThreads 并按官方 schema 写入"
+    },
+    {
+      "suite": "tests/test_emu_gen_computefarm.py",
+      "name": "test_all_active_queues_full_warns_and_falls_back_by_pend_and_mem",
+      "lines": "",
+      "scenario": "所有 Open:Active 队列当前空闲槽位均为 0",
+      "expected": "stderr 打印 WARNING 并回退按最低 PEND 与物理内存选择，返回码 0"
+    },
+    {
+      "suite": "tests/test_emu_gen_computefarm.py",
+      "name": "test_closed_queues_or_missing_lsf_fail_closed",
+      "lines": "",
+      "scenario": "全 Closed 队列、PATH 缺失 LSF 命令或 bsub=true 但 queues 为空",
+      "expected": "均以非零退出码 2 fail-closed 中止并输出清晰错误"
+    },
+    {
+      "suite": "tests/test_emu_gen_computefarm.py",
+      "name": "test_buckets_rejects_dash_r_under_auto_memory",
+      "lines": "",
+      "scenario": "--buckets 传入含 -R 的附加选项（memoryRequests='auto'）",
+      "expected": "拒绝并返回退出码 2，提示违反 ModCompileW.pdf P13 限制"
+    },
+    {
+      "suite": "tests/test_emu_gen_computefarm.py",
+      "name": "test_max_threads_override_and_invalid_value",
+      "lines": "",
+      "scenario": "使用正整数覆盖 --max-threads 与传入 <=0 非法值",
+      "expected": "合法值生效；<=0 直接拒绝并返回退出码 2"
+    },
+    {
+      "suite": "tests/test_emu_gen_computefarm.py",
+      "name": "test_strict_env_isolation_and_stem_mismatch",
+      "lines": "",
+      "scenario": "外部 shell 存在干扰变量、裸 $VAR、未闭合 ${} 或 TOML 文件名与 database.name 不一致",
+      "expected": "仅从 database.toml 展开变量；裸 $VAR/未闭合/文件名不匹配均报错退出"
+    },
+    {
+      "suite": "tests/test_emu_gen_computefarm.py",
+      "name": "test_abbreviated_cli_flag_rejected",
+      "lines": "",
+      "scenario": "传入非标准前缀缩写 CLI 参数（--max-t / --comd）",
+      "expected": "allow_abbrev=False 生效，触发 SystemExit(2) 拒绝"
+    },
+    {
+      "suite": "tests/test_emu_gen_computefarm.py",
+      "name": "test_host_info_exact_status_matching",
+      "lines": "",
+      "scenario": "主机 STATUS 为 ok / closed_Full / unavail / ok_like 等混合状态",
+      "expected": "仅 ok 与 closed_Full 计为健康主机，仅 ok 计算可用槽位"
+    },
+    {
+      "suite": "tests/test_emu_gen_computefarm.py",
+      "name": "test_config_read_errors_return_exit_2",
+      "lines": "",
+      "scenario": "配置文件为非法 UTF-8 字节、缺失或无读权限",
+      "expected": "统一转换为 ConfigError 并返回退出码 2"
+    },
+    {
+      "suite": "tests/test_emu_gen_computefarm.py",
+      "name": "test_post_expansion_empty_queue_and_unknown_keys_rejected",
+      "lines": "",
+      "scenario": "[env].queues 展开 ${VAR} 后为空白，或 [database]/[env]/顶层含未知字段",
+      "expected": "拒绝空队列项与未知键并指出具体索引或字段名"
+    },
+    {
+      "suite": "tests/test_emu_gen_computefarm.py",
+      "name": "test_comdir_post_expansion_whitespace_rejected",
+      "lines": "",
+      "scenario": "--comdir 展开 ${VAR} 后为空白字符串",
+      "expected": "resolve_output_path 拒绝并抛出 ConfigError（退出码 2）"
+    },
+    {
+      "suite": "tests/test_emu_gen_computefarm.py",
+      "name": "test_lsf_command_oserror_wrapped_as_config_error",
+      "lines": "",
+      "scenario": "调用 LSF 命令时触发 PermissionError 或其它 OSError",
+      "expected": "_run_lsf_cmd 包装为含命令信息的 ConfigError"
+    },
+    {
+      "suite": "tests/test_emu_gen_computefarm.py",
+      "name": "test_run_lsf_cmd_handles_non_utf8_output",
+      "lines": "",
+      "scenario": "LSF 命令 stdout 包含非法 UTF-8 字节",
+      "expected": "通过 errors='replace' 安全解码而不抛 UnicodeDecodeError"
+    },
+    {
+      "suite": "tests/test_emu_gen_computefarm.py",
+      "name": "test_parse_table_rows_rejects_empty_missing_header_and_short_rows",
+      "lines": "",
+      "scenario": "bhosts/lshosts/lsload 输出为空、缺少必要列名或数据行字段不足",
+      "expected": "_parse_table_rows fail-closed 抛出 ConfigError"
+    },
+    {
+      "suite": "tests/test_emu_gen_computefarm.py",
+      "name": "test_parse_bmgroup_columns_continuations_and_malformed_lines",
+      "lines": "",
+      "scenario": "bmgroup -w 含正常续行、仅表头缺数据、分隔线异常或错位行",
+      "expected": "正常续行合并成功；格式异常严格抛 ConfigError（且 probe_lsf_queues 不吞错）"
+    },
+    {
+      "suite": "tests/test_emu_gen_computefarm.py",
+      "name": "test_expand_group_members_unknown_empty_nested_and_cyclic",
+      "lines": "",
+      "scenario": "嵌套主机组、合法空组、未知组引用及循环引用（cyc_a <-> cyc_b）",
+      "expected": "嵌套正确展开、合法空组返回空集；未知组与循环引用抛 ConfigError"
+    },
+    {
+      "suite": "tests/test_emu_gen_computefarm.py",
+      "name": "test_missing_or_empty_hosts_line_fails_closed",
+      "lines": "",
+      "scenario": "bqueues -l 缺失 HOSTS: 行、空 HOSTS: 声明，或解析出空 host_tokens（对比 all / none）",
+      "expected": "缺失或空 HOSTS: 拒绝；HOSTS: none 合法返回空集合"
+    },
+    {
+      "suite": "tests/test_emu_gen_computefarm.py",
+      "name": "test_collect_host_info_rejects_missing_host_in_lshosts_or_lsload",
+      "lines": "",
+      "scenario": "bhosts -w 返回的主机在 lshosts -w 或 lsload -w 输出中缺失",
+      "expected": "_collect_host_info 抛出带主机名与命令名的 ConfigError，不做 0 值回退"
+    },
+    {
+      "suite": "tests/test_emu_gen_computefarm.py",
+      "name": "test_shared_hosts_between_queues_not_double_counted_in_max_threads",
+      "lines": "",
+      "scenario": "重内存与高并发阶段选中两个共享同一批主机的不同队列（含空闲与全满）",
+      "expected": "按唯一主机并集汇总 maxCumulativeThreads（84 与 160），杜绝重复累加"
+    },
+    {
+      "suite": "tests/test_emu_gen_computefarm.py",
+      "name": "test_file_write_and_unlink_oserror_return_exit_2_without_partial_files",
+      "lines": "",
+      "scenario": "mkdir 遇普通文件阻碍、os.replace 报盘满/权限错，或 stale unlink 失败",
+      "expected": "统一返回退出码 2 并打印 ERROR，且无 computeFarm.json 或 .tmp 残留"
+    },
+    {
+      "suite": "tests/test_emu_gen_computefarm.py",
+      "name": "test_executable_smoke_help_and_example_bsub_false",
+      "lines": "",
+      "scenario": "通过 subprocess 直接执行可执行文件 ./tools/emu_gen_computefarm --help 与示例配置",
+      "expected": "帮助页与 bsub=false 跳过均返回 0 且输出符合预期"
     }
   ],
   "glossary": [
