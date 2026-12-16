@@ -89,6 +89,10 @@ def build_exec_command(
             raise RunError(f"[env].queues[{idx}] ('{queue}') must be non-empty without whitespace")
 
     parsed_set = set(parsed_opts)
+    if job_name and "-J" in parsed_set:
+        raise RunError("Do not specify '-J' in [env].bsub_opts when job_name is set")
+    if log_path is not None and (parsed_set & {"-o", "-oo"}):
+        raise RunError("Do not specify '-o' or '-oo' in [env].bsub_opts when log_path is set")
     cmd = ["bsub"]
     if not (parsed_set & SYNC_BSUB_FLAGS):
         cmd.append("-K")

@@ -111,6 +111,16 @@ class TestRunner(unittest.TestCase):
                 with self.assertRaisesRegex(RunError, "must not contain empty tokens"):
                     build_exec_command(script, _env(bsub=True, bsub_opts=[bad_opt]))
 
+        with self.assertRaisesRegex(RunError, "Do not specify '-J'"):
+            build_exec_command(script, _env(bsub=True, bsub_opts=["-J other"]), job_name="sim_s1")
+
+        for flag_opt in ("-oo /tmp/u.log", "-o /tmp/u.log"):
+            with self.subTest(flag_opt=flag_opt):
+                with self.assertRaisesRegex(RunError, "Do not specify '-o' or '-oo'"):
+                    build_exec_command(
+                        script, _env(bsub=True, bsub_opts=[flag_opt]), log_path=log
+                    )
+
     def test_gen_only_skips_execution_single_and_parallel(self) -> None:
         invoked: list[list[str]] = []
 
