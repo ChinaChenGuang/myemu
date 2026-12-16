@@ -2,7 +2,7 @@
 
 ## 1. 项目定位与开发原则
 
-`kemu` 是基于 Python 的 Palladium **IXCOM 统一流（兼容 ICE / Target / SpeedBridge 场景）** 编译、仿真与发布脚本编排工具，严格遵循 Cadence WXE 24.05 官方手册语法；**不再单独维护独立 ICE（`vavlog`/`vavhdl`/`vaelab`/`xeCompile` 独立链路）流程**。核心链路为：
+`kemu` 是基于 Python 的 Palladium **IXCOM 统一流（兼容 ICE / Target / SpeedBridge 场景）** 编译、仿真与发布脚本编排工具，严格遵循 Cadence WXE 25.08 官方手册语法；**不再单独维护独立 ICE（`vavlog`/`vavhdl`/`vaelab`/`xeCompile` 独立链路）流程**。核心链路为：
 
 ```text
 CLI 参数 + database.toml -> Python 解析与严格校验 -> Jinja2 渲染 xxx.csh / xxx.tcl / libmap.rc -> 执行（支持多线程 / 可选 LSF）
@@ -13,7 +13,7 @@ CLI 参数 + database.toml -> Python 解析与严格校验 -> Jinja2 渲染 xxx.
 **开发原则**：
 1. **宁可死板也不留冗余写法**：CLI 与配置规范保持严格单一，不引入兼容别名、兜底分支或双形态写法；核心定位是简单可维护的模板渲染与可执行脚本调度工具，而不是“灵活”的通用框架。
 2. **简单易懂、可维护**：生成的 `.csh` / `.tcl` / `libmap.rc` 直观可读，工程师能直接看懂生成产物并快速排查问题。
-3. **官方手册强对齐**：所有命令行选项、QEL/XEL/Tcl 语句与 `computeFarm.json` 结构均以 `${WXE_DOC_DIR}/` 官方 WXE 24.05 手册为唯一准绳。
+3. **官方手册强对齐**：所有命令行选项、QEL/XEL/Tcl 语句与 `computeFarm.json` 结构均以 `${WXE_DOC_DIR}/pdf/` 官方 WXE 25.08 手册为唯一准绳。
 
 ---
 
@@ -35,13 +35,13 @@ CLI 参数 + database.toml -> Python 解析与严格校验 -> Jinja2 渲染 xxx.
 ## 3. 技术选型与运行约束
 
 - **Python 版本与依赖**：Python 3.11+（标准库 `tomllib`、`concurrent.futures.ThreadPoolExecutor`、`argparse`），外部依赖仅 `jinja2`。
-- **内置工具命令**（版本通过 `[env].setup_scripts` 的 `PATH` 控制，均核对 WXE 24.05 手册）：
-  - **分析**：`vlan`（Verilog/SV，`xecmdref.pdf` P1007–P1008）、`vhan`（VHDL，`xecmdref.pdf` P972–P973）、`libmap.rc`（`compileIXCOM.pdf` P32–P34）；
-  - **时钟**：`ixclkgen`（消费 `tools/emu_gen_clocks` 生成的 `clocks.qel`，`compileIXCOM.pdf` P286, P311）；
-  - **编译**：单次 `ixcom`（兼容 SA 与 ICE/Target 场景，`compileIXCOM.pdf` P17–P50, P189–P216, P311，`xecmdref.pdf` P1058；模块裁剪通过 `[ixcom].wipe_modules` 渲染为 `-bbcell <mod>`，实例裁剪通过 `[ixcom].instance_stubs` 渲染 `stubConfig` 传给 `-instanceStubFile ./stubConfig`，并按需生成 `compilerOptions.qel` / `tieNet.qel` / `keepNet.qel`）；
-  - **SA 软件编译**：独立阶段（`xrun_comp.csh.j2`），使用 `xrun -64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib`（消费 `[xrun]`，`compileIXCOM.pdf` P104–P105），与硬件编译 `ixcom` 解耦；
+- **内置工具命令**（版本通过 `[env].setup_scripts` 的 `PATH` 控制，均核对 WXE 25.08 手册）：
+  - **分析**：`vlan`（Verilog/SV，`xecmdref.pdf` P969–P970）、`vhan`（VHDL，`xecmdref.pdf` P950–P951）、`libmap.rc`（`compileIXCOM.pdf` P31–P33）；
+  - **时钟**：`ixclkgen`（消费 `tools/emu_gen_clocks` 生成的 `clocks.qel`，`compileIXCOM.pdf` P257, P282）；
+  - **编译**：单次 `ixcom`（兼容 SA 与 ICE/Target 场景，`compileIXCOM.pdf` P19–P48, P162–P187, P282，`xecmdref.pdf` P997；模块裁剪通过 `[ixcom].wipe_modules` 渲染为 `-bbcell <mod>`，实例裁剪通过 `[ixcom].instance_stubs` 渲染 `stubConfig` 传给 `-instanceStubFile ./stubConfig`，并按需生成 `compilerOptions.qel` / `tieNet.qel` / `keepNet.qel`）；
+  - **SA 软件编译**：独立阶段（`xrun_comp.csh.j2`），使用 `xrun -64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib`（消费 `[xrun]`，`compileIXCOM.pdf` P85–P88, P92），与硬件编译 `ixcom` 解耦；
   - **Verdi Lib 库**：由 `tools/emu_gen_verdi_lib` 独立工具生成（`vhdlcom` 编译 VHDL、`vericom` 编译 Verilog），编译阶段并行调用；
-  - **仿真**：`xrun -R -xeDebug -xmlibdirpath <db_path> -xmlibdirname hw_lib`（`compileIXCOM.pdf` P281–P282、`DebuggingDesigns.pdf` P14, P53–P54, P201、`xecmdref.pdf` P606, P833–P849）。
+  - **仿真**：`xrun -R -xeDebug -xmlibdirpath <db_path> -xmlibdirname hw_lib`（`compileIXCOM.pdf` P252–P253、`DebuggingDesigns.pdf` P14, P51–P52, P181、`xecmdref.pdf` P614, P809–P836）。
 - **严格环境隔离**：Python 侧绝不读取外部 `os.environ`；路径锚点来自 `[env].emu_root`（相对路径自动挂到 `emu_root` 下，支持 `../`），TOML 变量引用严格只认 `${VAR}`（拒绝裸 `$VAR`）；生成的脚本采用 `#!/usr/bin/env tcsh` + `setenv` + `source` + 显式 `$status` 检查。
 - **调度方式**：LSF 参数仅在 `[env]` 全局配置一套（`bsub` / `queues` / `bsub_opts`）；提供 `--gen-only` 选项仅渲染脚本而不执行。
 
@@ -53,7 +53,7 @@ CLI 参数 + database.toml -> Python 解析与严格校验 -> Jinja2 渲染 xxx.
 KEMU/
 ├── kemu                        # 可执行入口脚本（chmod +x，可直接 ./kemu 或加入 PATH）
 ├── pyproject.toml              # 精简项目配置（Python >= 3.11, 仅依赖 jinja2, console_scripts = kemu）
-├── GEMINI.md                   # 工作区强约束规则（WXE 24.05 官方手册核验 + tcsh/隔离/极简接口约定）
+├── GEMINI.md                   # 工作区强约束规则（WXE 25.08 官方手册核验 + tcsh/隔离/极简接口约定）
 ├── PLAN.md                     # 项目规划与协作约束
 ├── TOML_SPEC.md                # database.toml 规范（8-Section IXCOM 统一流）
 ├── TEMPLATE_SPEC.md            # Jinja2 模板边界原则与 13 个模板渲染字段契约
@@ -66,7 +66,7 @@ KEMU/
 │   ├── build.py                # build：analysis / ixcom / xrun / all
 │   ├── sim.py                  # sim：run.tcl 与 sim.csh 生成与执行
 │   └── release.py              # release：tar 打包与 DB 单层时间戳目录发布
-├── templates/                  # Jinja2 模板（共 13 个，严格对齐 WXE 24.05）
+├── templates/                  # Jinja2 模板（共 13 个，严格对齐 WXE 25.08）
 │   ├── shared/
 │   │   └── _env_header.csh.j2  # 公共 tcsh 环境头部模板（setenv / source / cd）
 │   └── ixcom/
@@ -91,7 +91,7 @@ KEMU/
 └── tests/                      # 单元测试（不依赖真实 Palladium 环境即可运行）
 ```
 
-> **QEL 加载关系**：`compilerOptions.qel` 由 IXCOM 自动读取（`compileIXCOM.pdf` P49–P50、`xecmdref.pdf` P1058），并在其中通过 `source` 加载 `tieNet.qel` 与 `keepNet.qel`（`xecmdref.pdf` P492–P493、P374）；`stubConfig` 为纯文本 RTL 层次路径文件（每行一个点分路径，如 `top.mid1.bot`），经 `ixcom -instanceStubFile ./stubConfig` 使用（`compileIXCOM.pdf` P42），不使用 `xeCompile` 的 `instanceStub -add {...}` QEL 语法（`xecmdref.pdf` P366）。
+> **QEL 加载关系**：`compilerOptions.qel` 由 IXCOM 自动读取（`compileIXCOM.pdf` P47–P48、`xecmdref.pdf` P997），并在其中通过 `source` 加载 `tieNet.qel` 与 `keepNet.qel`（`xecmdref.pdf` P501–P502、P395）；`stubConfig` 为纯文本 RTL 层次路径文件（每行一个点分路径，如 `top.mid1.bot`），经 `ixcom -instanceStubFile ./stubConfig` 使用（`compileIXCOM.pdf` P40–P41），不使用 `xeCompile` 的 `instanceStub -add {...}` QEL 语法（`xecmdref.pdf` P389）。
 >
 > **模板与 `tools/` 边界**：仅骨架固定且随 `database.toml` / `session` 变化的文件放在 `templates/`；整个项目周期或仅当 CRG/环境更新时生成一次的产物（如 `clocks.qel`、`computeFarm.json`、`verdi_lib`）统一由 `tools/` 独立脚本生成。
 >
@@ -146,6 +146,6 @@ KEMU/
 1. **IXCOM 分阶段 `-target`（`swmodel` / `hdlice` / `xecompile`）编译流**：当前版本聚焦已跑通的 `analysis`、`ixcom` 与 `xrun`，待梳理清楚后再按需迭代扩展。
 2. **Symmetric Compile（`symmetricConfiguration`）**：暂未在真实环境跑通，待流程稳定后再按实际需求评估加入。
 3. **IXCOM 兼容 ICE 场景下的 SpeedBridge / Target 模板补齐**：按实测需求逐步收敛所需 Target 脚本与 QEL 片段。
-4. **`ixcom -directiveFile` 的 `keep_net` pragma 方案**：`xecmdref.pdf` P374 与 `compileIXCOM.pdf` P235–P239 推荐的高阶做法，待团队后续实测验证后再评估演进。
+4. **`ixcom -directiveFile` 的 `keep_net` pragma 方案**：`xecmdref.pdf` P395 与 `compileIXCOM.pdf` P202 推荐的高阶做法，待团队后续实测验证后再评估演进。
 
 *(详细 TOML 与模板字段契约见 [TOML_SPEC.md](./TOML_SPEC.md) 与 [TEMPLATE_SPEC.md](./TEMPLATE_SPEC.md))*

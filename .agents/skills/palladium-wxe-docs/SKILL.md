@@ -1,16 +1,16 @@
 ---
 name: palladium-wxe-docs
 description: >-
-  Official Cadence Palladium Z2/Z3 (WXE 24.05) documentation lookup workflow and
+  Official Cadence Palladium Z2/Z3 (WXE 25.08) documentation lookup workflow and
   verified syntax reference for ICE, IXCOM (SA), emulator/computeFarm, xeDebug,
   and xecmdref. Use this skill whenever writing, reviewing, or designing Palladium
   configs, Jinja2 templates, QEL/XEL scripts, or CLI wrappers for vavlog, vavhdl,
   vaelab, vlan, vhan, ixcom, xeCompile, xeDebug, or computeFarm.json.
 ---
 
-# Cadence Palladium (WXE 24.05) Official Docs Lookup & Reference
+# Cadence Palladium (WXE 25.08) Official Docs Lookup & Reference
 
-## 1. Authoritative Local Manuals (`${WXE_DOC_DIR}/`)
+## 1. Authoritative Local Manuals (`${WXE_DOC_DIR}/pdf/`)
 
 | Manual | Scope | Use For |
 |---|---|---|
@@ -28,11 +28,11 @@ Before writing or changing any Palladium command, flag, QEL line, or config sche
 
 1. **Locate the section** via outline:
    ```bash
-   mutool show ${WXE_DOC_DIR}/<manual>.pdf outline | grep -i "<keyword>"
+   mutool show ${WXE_DOC_DIR}/pdf/<manual>.pdf outline | grep -i "<keyword>"
    ```
 2. **Extract and read exact pages** (never extrapolate flags from memory or Xcelium/VCS habits):
    ```bash
-   pdftotext ${WXE_DOC_DIR}/<manual>.pdf - | python3 -c "
+   pdftotext ${WXE_DOC_DIR}/pdf/<manual>.pdf - | python3 -c "
    import sys
    pages = sys.stdin.read().split('\x0c')
    for i, p in enumerate(pages, 1):
@@ -43,31 +43,31 @@ Before writing or changing any Palladium command, flag, QEL line, or config sche
    Then print the full text of the matched pages and verify exact flag spelling, argument order, and mutual exclusions.
 3. **Cite the PDF filename and page number** when documenting or proposing changes.
 
-## 3. Verified WXE 24.05 High-Risk Pitfalls
+## 3. Verified WXE 25.08 High-Risk Pitfalls
 
-### ICE Frontend (`compileICE.pdf` P49–P68)
+### ICE Frontend (`compileICE.pdf` P45–P67)
 - Library map file is **`va.lib`** (`DEFINE <logical_lib> <dir>`), not `cds.lib`.
 - Log flag for `vavlog` / `vavhdl` / `vaelab` is **`-logFile <log_file>`** (`vavhdl` and `vaelab` do not accept `-l`).
 - `vavhdl` filelist/options file is **`-file <arg>`**; VHDL standards are **`-V2008`** / **`-V1987`** (not `-v93`); concurrent session locking uses `-lock`.
 - `vaelab` takes `<topModule>` as a **positional argument** (no `-top`); cross-library references use **`-refLib <arg>`** (no `-liblist`); gate-level Verilog output is `-outputVlog <file>`; platform is `-Platform <z1|z2|z3>`; native LSF parallelization is `-parallelLSFMultiBsub <N>`.
 
-### ICE Backend & XEL/QEL (`compileICE.pdf` P15–P18, P93–P94, P117–P118; `xecmdref.pdf` P194–P407)
+### ICE Backend & XEL/QEL (`compileICE.pdf` P15–P18, P98–P101; `xecmdref.pdf` P243–P502)
 - `xeCompile` CLI uses **`-log <log_file>`** (not `-l`), platform `-z2` / `-z3` / `-z3_Lsystem`, and `-checksyntax`.
 - Netlist import uses `importOption { mode full|incr } { library <lib> }`, `refLib ...`, `netlistFile { verilog <file> }`, and `designImport [-useLSF]` (not `import -format edif`).
 - `precompile` sequence opens `design <lib> <cell>`, sets **`compilerOption -add {mode ice|vd}`** (mandatory; missing causes `ERROR (legacy-30039)`), `precompileOption -add ...`, `keepNet -add ...`, sources external `clocks.qel` if needed, and runs `precompile`.
-- `emulatorConfiguration -add {host <hostname> | file <et3confg_path>} {boards <sub_board>}`: `host` and `file` are mutually exclusive; `boards` also supports `'*'` for automatic domain calculation (`emulator.pdf` P15–P20, `xecmdref.pdf` P353–P354).
+- `emulatorConfiguration -add {host <hostname> | file <et3confg_path>} {boards <sub_board>}`: `host` and `file` are mutually exclusive; `boards` also supports `'*'` for automatic domain calculation (`emulator.pdf` P13–P15, `xecmdref.pdf` P377–P378).
 
-### IXCOM / SA Flow (`compileIXCOM.pdf` P17–P50, P189–P216; `emulator.pdf` P15–P16)
+### IXCOM / SA Flow (`compileIXCOM.pdf` P19–P48, P162–P187; `emulator.pdf` P13–P15)
 - Multi-step flow uses `libmaprc` + `vlan` (supports `-parallelBlock start/stop`) + `vhan`; single-step flow uses `-makelib <dir>[:<lib>] ... -endlib`.
 - Hardware compilation uses `ixcom -ua +dut+<dut_top> -top <tb_top>` with staged `-target <ixvcg|swmodel|hdlice|xecompile|xecompile:designImport|xecompile:precompile|xecompile:et3pass1|xecompile:et3pass2>`.
-- IXCOM invokes `xeCompile` on `<XE_Install_DIR>/share/vxe/etc/qel/ixcom.qel` and reads local `compilerOptions.qel`; avoid overriding `compile.qel` unless strictly required (`compileIXCOM.pdf` P49).
-- SA mode selects hardware via `XE_HOST` (or mutually exclusive `XE_HOST_FILE`), `XE_BOARDS`, and `DBE_HOST` (`emulator.pdf` P15–P16).
+- IXCOM invokes `xeCompile` on `<XE_Install_DIR>/share/vxe/etc/qel/ixcom.qel` and reads local `compilerOptions.qel`; avoid overriding `compile.qel` unless strictly required (`compileIXCOM.pdf` P47–P48).
+- SA mode selects hardware via `XE_HOST` (or mutually exclusive `XE_HOST_FILE`), `XE_BOARDS`, and `DBE_HOST` (`emulator.pdf` P13–P15).
 
-### `computeFarm.json` (`emulator.pdf` P117–P120)
+### `computeFarm.json` (`emulator.pdf` P110–P112)
 - Official keys: `"farmName"` (`"LSF"`, `"NC"`, or `"custom"`) and `"farmOptions"` (`"FullDesign"`, `"Partitions"`, `"Buckets"`, `"Import"`, `"dbgPrepare"`).
 - PPC flow requires `set PPC(computeFarm) "auto"` prior to `compile` / `compileFind`.
 
-### Runtime `xeDebug` (`DebuggingDesigns.pdf` P27–P31; `xecmdref.pdf` P202–P203)
+### Runtime `xeDebug` (`DebuggingDesigns.pdf` P26–P27; `xecmdref.pdf` P243–P244)
 - Batch/script mode is the default when `-gui` is omitted (no `-nc` flag; suppress echo with `-noecho`).
 - CLI supports `-z2|-z3`, `-host <host>`, `-session <name>`, `-log <log_file>`, `-init <tcl_file>`, `-input <script|@cmds>`.
 - Inside ICE script, open DB with `debug <db_path>` and bind host with `host <emu_host> -path [pwd]`.
