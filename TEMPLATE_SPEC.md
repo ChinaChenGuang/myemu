@@ -33,7 +33,7 @@
 | `emu_root` | `str` | 是 | `''` 时跳过 `setenv EMU_ROOT` | `[env].emu_root`（绝对路径） |
 | `env_vars` | `dict[str, str]` | 是 | `{}`（循环为空） | `[env.vars]`（排除 `EMU_ROOT`） |
 | `setup_scripts` | `list[str]` | 是 | `[]`（循环为空） | `[env].setup_scripts`（已展开并按 `emu_root` 解析路径） |
-| `workdir` | `str` | 是 | `''` 时跳过 `cd` | 执行目录（build 为 `<comdir>/database/<name>`；sim 为 `<simdir>/<session>`） |
+| `workdir` | `str` | 是 | `''` 时跳过 `cd` | 执行目录（build 为 `<comdir>/<name>`；sim 为 `<simdir>/<session>`） |
 
 > 注：所有 `{% include 'shared/_env_header.csh.j2' %}` 的 `.csh.j2` 模板，渲染时除下表列出的一级自有变量外，都必须一并传入上述 6 个公共头部变量。
 
@@ -60,7 +60,7 @@
 
 1. **`ixcom/libmaprc.j2`**
    - `default_libmaprc` (`str`): 来自 `[analysis].default_libmaprc`（为空则不输出 `include` 行）。
-   - `worklibs` (`list[dict[str, str]]`): 由 `[[analysis.module]]` 推导 `[{'name': worklib, 'path': './WORK/' + worklib}, ...]`。
+   - `worklibs` (`list[dict[str, str]]`): 由 `[[analysis.module]]` 去重推导 `[{'name': worklib, 'path': './WORK/' + worklib}, ...]`；当 `[ixcom].clocks_qel` 非空时自动追加 `{'name': 'ixcom_clks', 'path': './WORK/ixcom_clks'}`。
 2. **`ixcom/gen_clk.csh.j2`**
    - `clocks_qel` (`str`): 来自 `[ixcom].clocks_qel`（已按 `emu_root` 解析）。
    - `clk_module` (`str`): 固定约定 `'ixcom_clks'`（模板空串兜底 `'ixcom_clks'`）。
@@ -73,7 +73,7 @@
    - `define_list` (`list[str]`): `[analysis].define_list + module.define_list`（纯宏名）。
    - `opts` (`list[str]`): `[analysis].vlog_opts + module.vlog_opts`。
    - `filelists` (`list[str]`): `module.verilog_filelist`。
-   - `extra_sources` (`list[str]`): `[ixcom].clocks_qel` 非空时追加 `['./ixcom_clks.sv']`，否则 `[]`。
+   - `extra_sources` (`list[str]`): 业务模块传 `[]`；当 `[ixcom].clocks_qel` 非空时由独立时钟库脚本 `analysis_ixcom_clks_vlan.csh`（`worklib='ixcom_clks'`, `filelists=[]`）传入 `['./ixcom_clks.sv']`。
 4. **`ixcom/analysis_vhan.csh.j2`**
    - `module_name` (`str`), `worklib` (`str`), `libmaprc` (`str`): 同 `analysis_vlan.csh.j2`。
    - `opts` (`list[str]`): `[analysis].vhdl_opts + module.vhdl_opts`。

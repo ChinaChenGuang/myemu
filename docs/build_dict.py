@@ -724,6 +724,7 @@ function renderExamplePage() {{
     {{ id: "dbc-load_db_config", label: "L2 db_config.load_db_config()" }},
     {{ id: "render-render_to_file", label: "L3 TemplateRenderer.render_to_file()" }},
     {{ id: "runner-run_parallel", label: "L4 runner.run_parallel() / run_script()" }},
+    {{ id: "build-run_build", label: "L4.5 build.run_build() M3 构建编排" }},
     {{ id: "cf-main", label: "L5 tools/emu_gen_computefarm 集群探测" }},
     {{ id: "test_cli-header", label: "L6 tests/ 单元测试解析" }},
   ];
@@ -808,6 +809,7 @@ function renderTestsPage() {{
     "tests/test_db_config.py": "tests/test_db_config.py — 8-Section TOML 解析与隔离校验测试",
     "tests/test_render.py": "tests/test_render.py — M2 Jinja2 契约校验与严格渲染测试",
     "tests/test_runner.py": "tests/test_runner.py — M2 tcsh 执行、并发与 LSF 调度测试",
+    "tests/test_build.py": "tests/test_build.py — M3 构建编排、时钟独立库与 CLI 集成测试",
     "tests/test_build_dict.py": "tests/test_build_dict.py — 离线知识字典构建与边界测试",
   }};
   const suiteOrder = [];
