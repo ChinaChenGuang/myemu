@@ -6,6 +6,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from kemu_src.db_config import EnvSection
 from kemu_src.runner import RunError, RunTask, build_exec_command, run_parallel, run_script
@@ -272,6 +273,25 @@ class TestRunner(unittest.TestCase):
                 executor=spy_exec,
             )
             self.assertEqual(recorded_captures[1], interactive_log)
+
+            blocked_parent = root / "not_a_dir"
+            blocked_parent.write_text("x", encoding="utf-8")
+            with self.assertRaisesRegex(RunError, "Failed to prepare log directory"):
+                run_script(
+                    script,
+                    _env(bsub=True),
+                    log_path=blocked_parent / "batch.log",
+                    executor=spy_exec,
+                )
+
+            with mock.patch.object(Path, "mkdir", side_effect=PermissionError("permission denied")):
+                with self.assertRaisesRegex(RunError, "Failed to prepare log directory"):
+                    run_script(
+                        script,
+                        _env(bsub=True),
+                        log_path=root / "denied" / "batch.log",
+                        executor=spy_exec,
+                    )
 
 
 if __name__ == "__main__":

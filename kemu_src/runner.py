@@ -152,7 +152,12 @@ def run_script(
     # Let LSF batch `-oo` own the log file directly to avoid concurrent double-write races.
     lsf_owns_log = env_cfg.bsub and log_path is not None and "-oo" in cmd
     if lsf_owns_log and log_path is not None:
-        log_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise RunError(
+                f"Failed to prepare log directory '{log_path.parent}' for '{task_name}': {exc}"
+            ) from exc
         capture_log: Path | None = None
     else:
         capture_log = log_path
