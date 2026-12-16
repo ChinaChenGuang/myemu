@@ -52,7 +52,7 @@
 | `ixcom/keepNet.qel.j2` | `keepNet.qel` | `[ixcom].keep_nets` 非空 | `keep_nets` | `xecmdref.pdf` P395–396 |
 | `ixcom/stubConfig.j2` | `stubConfig` | `[ixcom].instance_stubs` 非空 | `instance_stubs` | `compileIXCOM.pdf` P40–41 |
 | `ixcom/ixcom_build.csh.j2` | `ixcom_build.csh` | `build --act ixcom\|all` | `emu_host`, `et3confg`, `boards`, `libmaprc`, `top`, `clk_module`, `clk_timescale`, `vaelab_opts`, `wipe_modules`, `instance_stubs`, `opts` | `compileIXCOM.pdf` P19/P40–41/P45–46/P163, `emulator.pdf` P13–15 |
-| `ixcom/xrun_comp.csh.j2` | `xrun_comp.csh` | `build --act xrun\|all` | `opts`, `cpp_files` | `compileIXCOM.pdf` P85–88, P92 |
+| `ixcom/xrun_comp.csh.j2` | `xrun_comp.csh` | `build --act xrun\|all` | `opts`, `cpp_files` | `compileIXCOM.pdf` P85–88, P92, P155 |
 | `ixcom/sim.csh.j2` | `sim.csh` | `kemu sim` | `emu_host`, `et3confg`, `db_path`, `opts`, `run_tcl` | `xceliumIXCOM.pdf` P22–23, `DebuggingDesigns.pdf` P14/P51–52/P181, `emulator.pdf` P13–15 |
 | `ixcom/run.tcl.j2` | `run.tcl` | `kemu sim` | `db_name`, `tdf_file`, `tcl_file` | `DebuggingDesigns.pdf` P14, `xecmdref.pdf` P821/P830/P836 |
 
@@ -94,7 +94,7 @@
    - `instance_stubs` (`list[str]`): `[ixcom].instance_stubs`（非空时模板输出 `-instanceStubFile ./stubConfig`）。
    - `opts` (`list[str]`): `[ixcom].opts`（如 `-64`、`-xmcompile`、`-rtlchk warn|error`、`+tran_relax`、`+tb_import_systf+stop`、`+ignoreSimVerCheck` 等）。
 7. **`ixcom/xrun_comp.csh.j2`**
-   - `opts` (`list[str]`): `[xrun].opts`（模板已固定 `-64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib`）。
+   - `opts` (`list[str]`): `[xrun].opts`（模板固定最小骨架 `-64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib`；项目级参数如 `-dpi`、软件 TB/AVIP 顶层 `-top <sw_top>`、AVIP `.sv` 源文件、`-timescale 1ps/1ps`、`-Wcxx,...`、`-L`/`-I`/`-l`、`-D...`、`-ignr_warnmax` 统一通过 `opts` 传入；注意 `-top` 指软件 TB/AVIP 顶层，不是 `[database].top`；官方两步流见 `compileIXCOM.pdf` P85–P86, P155）。
    - `cpp_files` (`list[str]`): `[xrun].cpp_files`（已按 `emu_root` 解析路径）。
 8. **`ixcom/sim.csh.j2`**
    - `emu_host` (`str`), `et3confg` (`str`): 来自 `[emulator.machines][active]`。

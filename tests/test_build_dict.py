@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -43,12 +44,53 @@ class TestBuildDict(unittest.TestCase):
     def test_build_dictionary_data_validates_all_line_ranges(self) -> None:
         payload = build_dict.build_dictionary_data()
         self.assertEqual(len(payload["example_sections"]), 8)
-        self.assertGreaterEqual(len(payload["code_reviews"]), 35)
-        self.assertEqual(len(payload["test_cases"]), 19)
+        self.assertGreaterEqual(len(payload["code_reviews"]), 79)
+        self.assertEqual(len(payload["test_cases"]), 58)
+        self.assertGreaterEqual(len(payload["glossary"]), 21)
         self.assertEqual(len(payload["docs"]), 4)
+        review_by_id = {entry["id"]: entry for entry in payload["code_reviews"]}
+        self.assertIn("kemu-entrypoint", review_by_id["cli-main"]["called_by"])
+        self.assertIn("runner-run_parallel", review_by_id["runner-run_script"]["called_by"])
+        self.assertIn("render-render_to_file", review_by_id["render-render_string"]["called_by"])
+        self.assertIn("cf-main", review_by_id["cf-probe_lsf_queues"]["called_by"])
         rendered = build_dict.render_html(payload)
-        self.assertNotIn("全部 15 个单测总表", rendered)
+        self.assertNotIn("全部 " + "15 个单测总表", rendered)
         self.assertIn("全部 ${KB.test_cases.length} 个单测总表", rendered)
+        self.assertIn("代码调用链路全景", rendered)
+
+    def test_sync_and_validate_test_cases_rejects_unregistered_suite(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = Path(tmp)
+            (tmp_dir / "test_registered.py").write_text(
+                "import unittest\n\n\n"
+                "class TestRegistered(unittest.TestCase):\n"
+                "    def test_ok(self) -> None:\n"
+                "        pass\n",
+                encoding="utf-8",
+            )
+            (tmp_dir / "test_unregistered.py").write_text(
+                "import unittest\n\n\n"
+                "class TestUnregistered(unittest.TestCase):\n"
+                "    def test_missing(self) -> None:\n"
+                "        pass\n",
+                encoding="utf-8",
+            )
+            sample_cases = [
+                {
+                    "suite": "tests/test_registered.py",
+                    "name": "test_ok",
+                    "lines": "",
+                    "scenario": "s",
+                    "expected": "e",
+                }
+            ]
+            with self.assertRaisesRegex(ValueError, r"tests/test_unregistered\.py::test_missing"):
+                build_dict._sync_and_validate_test_cases(sample_cases, tests_dir=tmp_dir)
+
+            (tmp_dir / "test_unregistered.py").unlink()
+            synced = build_dict._sync_and_validate_test_cases(sample_cases, tests_dir=tmp_dir)
+            self.assertEqual(len(synced), 1)
+            self.assertEqual(synced[0]["lines"], "5-6")
 
 
 if __name__ == "__main__":
