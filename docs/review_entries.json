@@ -267,7 +267,7 @@
     {
       "section": "[xrun]",
       "title": "[6/8] HVL / 软模 Elaboration 编译",
-      "summary": "对应 xrun_comp.csh（执行 xrun -64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib）。",
+      "summary": "对应 xrun_comp.csh（执行 xrun -64 -elaborate -dpi -top <database.top> -f xc_work/xrun.f -xmlibdirname hw_lib）。",
       "parser_id": "dbc-parse_xrun",
       "fields": [
         {
@@ -275,7 +275,7 @@
           "type": "list[str]",
           "required": "可选",
           "default": "[]",
-          "example": "['-dpi', '-timescale 1ps/1ps', '-Wcxx,-std=c++17']",
+          "example": "['-timescale 1ps/1ps', '-Wcxx,-std=c++17', '-D_GLIBCXX_USE_CXX11_ABI=1']",
           "desc": "透传给 xrun elaboration 的额外编译参数。"
         },
         {

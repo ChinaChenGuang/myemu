@@ -106,11 +106,11 @@
 
 ### 2.6 `[xrun]` — HVL / 软件侧编译链接（`xrun -elaborate`）
 
-对应两步编译流中 `ixcom -xmcompile` 之后的 HVL/AVIP 软件侧链接阶段（生成固定输出库 `./hw_lib`，`compileIXCOM.pdf` P104–P105, P112）。
+对应两步编译流中 `ixcom -xmcompile` 之后的 HVL/AVIP 软件侧链接阶段（生成固定输出库 `./hw_lib`，`compileIXCOM.pdf` P85–P88, P155）。模板固定骨架为 `xrun -64 -elaborate -dpi -top <database.top> -f xc_work/xrun.f -xmlibdirname hw_lib`。
 
 | 字段 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|
-| `opts` | list[str] | 否 | `[]` | 传给 `xrun` 的额外选项（如 `['-dpi', '-timescale 1ps/1ps', '-Wcxx,-std=c++17']`；模板固定 `-64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib`） |
+| `opts` | list[str] | 否 | `[]` | 传给 `xrun` 的额外选项（如 `['-timescale 1ps/1ps', '-Wcxx,-std=c++17', '-D_GLIBCXX_USE_CXX11_ABI=1']`，以及 `-L`/`-I`/`-l`/`-top`/`-defineall`/`-ignr_warnmax` 等 Makefile 项目级参数） |
 | `cpp_files` | list[str] | 否 | `[]` | 可选，AVIP/DPI 所需的 C++ 源文件路径列表（相对 `[env].emu_root` 或绝对路径） |
 
 ---

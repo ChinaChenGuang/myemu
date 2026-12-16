@@ -108,10 +108,10 @@ boards = '0-11'
 # ------------------------------------------------------------------------------
 # [6/8] [xrun] — HVL / 软模 Elaboration 编译（xrun_comp.csh，生成 hw_lib）
 # ------------------------------------------------------------------------------
-# 说明：对应命令 xrun -64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib
+# 说明：对应命令 xrun -64 -elaborate -dpi -top <database.top> -f xc_work/xrun.f -xmlibdirname hw_lib
 [xrun]
 # [可选 | 默认 []] 透传给 xrun elaboration 的额外选项（如 DPI / C++ 编译参数）
-# opts = ['-dpi', '-timescale 1ps/1ps', '-Wcxx,-std=c++17', '-D_GLIBCXX_USE_CXX11_ABI=1']
+# opts = ['-timescale 1ps/1ps', '-Wcxx,-std=c++17', '-D_GLIBCXX_USE_CXX11_ABI=1', '-ignr_warnmax ILOBJUE']
 # [可选 | 默认 []] 需要一起编译的 C/C++（DPI/TB）源文件路径列表（相对路径基于 emu_root 解析）
 # cpp_files = ['tb/avip/test.cpp']
 
