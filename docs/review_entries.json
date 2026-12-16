@@ -2880,7 +2880,7 @@
           "lines": "90-186",
           "title": "验证 _env_header、libmap.rc、gen_clk、vlan/vhan 与 4 个 QEL/stub 模板",
           "what_written": "依次渲染 _env_header（含 XE_HOST_FILE 触发 unsetenv XE_HOST 分支）、libmaprc、gen_clk（传空串验证 ixcom_clks 与 1ps/1ps 回退）、analysis_vlan（含 extra_sources 续行符）、analysis_vhan、compilerOptions、tieNet、keepNet、stubConfig。",
-          "what_does": "确认前端分析与 QEL 配置全链路渲染产物文本与 WXE 24.05 语法丝毫不差。",
+          "what_does": "确认前端分析与 QEL 配置全链路渲染产物文本与 WXE 25.08 语法丝毫不差。",
           "why_written": "特别传入空字符串 '' 触发 {{ var | default('...', true) }} 分支，验证不会写出 '-module .sv' 这类残缺命令。"
         },
         {
@@ -3409,7 +3409,7 @@
       "name": "test_render_all_13_templates_success",
       "lines": "",
       "scenario": "逐一渲染全部 13 个模板（含 default(..., true) 空串回退、et3confg 覆写 XE_HOST、run.tcl 可选段）",
-      "expected": "全部渲染成功且生成的 tcsh/QEL/Tcl/stubConfig 关键字完全符合 WXE 24.05 规范"
+      "expected": "全部渲染成功且生成的 tcsh/QEL/Tcl/stubConfig 关键字完全符合 WXE 25.08 规范"
     },
     {
       "suite": "tests/test_render.py",

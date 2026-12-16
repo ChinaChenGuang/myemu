@@ -1,8 +1,7 @@
 {% include 'shared/_env_header.csh.j2' %}
 {## =========================================================================== ##}
 {## Stage: IXCOM HVL / Software Compilation & Elaboration (xrun -elaborate)     ##}
-{## Reference: compileIXCOM.pdf P104-P105, P112 (WXE 24.05);                    ##}
-{##            P85-P88, P155 (WXE 25.08, verified against local manuals)       ##}
+{## Reference: compileIXCOM.pdf P85-P88, P92, P155 (WXE 25.08)                 ##}
 {## =========================================================================== ##}
 if ( ! -f "xc_work/xrun.f" ) then
     echo "ERROR: xc_work/xrun.f not found; ensure ixcom ran with -xmcompile"
