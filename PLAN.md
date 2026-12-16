@@ -13,7 +13,7 @@ CLI 参数 + database.toml -> Python 解析与严格校验 -> Jinja2 渲染 xxx.
 **开发原则**：
 1. **宁可死板也不留冗余写法**：CLI 与配置规范保持严格单一，不引入兼容别名、兜底分支或双形态写法；核心定位是简单可维护的模板渲染与可执行脚本调度工具，而不是“灵活”的通用框架。
 2. **简单易懂、可维护**：生成的 `.csh` / `.tcl` / `libmap.rc` 直观可读，工程师能直接看懂生成产物并快速排查问题。
-3. **官方手册强对齐**：所有命令行选项、QEL/XEL/Tcl 语句与 `computeFarm.json` 结构均以 `${WXE_DOC_DIR}/pdf/` 官方 WXE 25.08 手册为唯一准绳。
+3. **官方手册强对齐**：所有命令行选项、QEL/XEL/Tcl 语句与 `computeFarm.json` 结构均以 `${WXE_DOC_DIR}/` 官方 WXE 25.08 手册为唯一准绳（`WXE_DOC_DIR` 指向直接存放 PDF 的目录）。
 
 ---
 
@@ -37,11 +37,11 @@ CLI 参数 + database.toml -> Python 解析与严格校验 -> Jinja2 渲染 xxx.
 - **Python 版本与依赖**：Python 3.11+（标准库 `tomllib`、`concurrent.futures.ThreadPoolExecutor`、`argparse`），外部依赖仅 `jinja2`。
 - **内置工具命令**（版本通过 `[env].setup_scripts` 的 `PATH` 控制，均核对 WXE 25.08 手册）：
   - **分析**：`vlan`（Verilog/SV，`xecmdref.pdf` P969–P970）、`vhan`（VHDL，`xecmdref.pdf` P950–P951）、`libmap.rc`（`compileIXCOM.pdf` P31–P33）；
-  - **时钟**：`ixclkgen`（消费 `tools/emu_gen_clocks` 生成的 `clocks.qel`，`compileIXCOM.pdf` P257, P282）；
+  - **时钟**：`ixclkgen`（消费 `tools/emu_gen_clocks` 生成的 `clocks.qel`，`xecmdref.pdf` P993–P997，`compileIXCOM.pdf` P282）；
   - **编译**：单次 `ixcom`（兼容 SA 与 ICE/Target 场景，`compileIXCOM.pdf` P19–P48, P162–P187, P282，`xecmdref.pdf` P997；模块裁剪通过 `[ixcom].wipe_modules` 渲染为 `-bbcell <mod>`，实例裁剪通过 `[ixcom].instance_stubs` 渲染 `stubConfig` 传给 `-instanceStubFile ./stubConfig`，并按需生成 `compilerOptions.qel` / `tieNet.qel` / `keepNet.qel`）；
   - **SA 软件编译**：独立阶段（`xrun_comp.csh.j2`），使用 `xrun -64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib`（消费 `[xrun]`，`compileIXCOM.pdf` P85–P88, P92），与硬件编译 `ixcom` 解耦；
   - **Verdi Lib 库**：由 `tools/emu_gen_verdi_lib` 独立工具生成（`vhdlcom` 编译 VHDL、`vericom` 编译 Verilog），编译阶段并行调用；
-  - **仿真**：`xrun -R -xeDebug -xmlibdirpath <db_path> -xmlibdirname hw_lib`（`compileIXCOM.pdf` P252–P253、`DebuggingDesigns.pdf` P14, P51–P52, P181、`xecmdref.pdf` P614, P809–P836）。
+  - **仿真**：`xrun -R -xeDebug -xmlibdirpath <db_path> -xmlibdirname hw_lib`（`xceliumIXCOM.pdf` P22–P23、`DebuggingDesigns.pdf` P14, P51–P52, P181、`xecmdref.pdf` P821/P830/P836；`-xmlibdirpath`/`-xmlibdirname` 为 Xcelium `xrun` 选项）。
 - **严格环境隔离**：Python 侧绝不读取外部 `os.environ`；路径锚点来自 `[env].emu_root`（相对路径自动挂到 `emu_root` 下，支持 `../`），TOML 变量引用严格只认 `${VAR}`（拒绝裸 `$VAR`）；生成的脚本采用 `#!/usr/bin/env tcsh` + `setenv` + `source` + 显式 `$status` 检查。
 - **调度方式**：LSF 参数仅在 `[env]` 全局配置一套（`bsub` / `queues` / `bsub_opts`）；提供 `--gen-only` 选项仅渲染脚本而不执行。
 

@@ -1,6 +1,6 @@
 # KEMU `database.toml` 配置文件规范（IXCOM 统一流 · WXE 25.08 基线）
 
-本文档定义 `kemu` 的 `database.toml` 配置结构、Section 职责边界、环境变量规则与校验约束（精简 v1 基线版；后续按实际需求再逐步丰富）。所有工具参数、环境变量与脚本语法均对照 `/home/chen/proj/Cadence/wxe_doc/pdf/` 官方 WXE 25.08 手册（`compileIXCOM.pdf`、`emulator.pdf`、`DebuggingDesigns.pdf`、`xecmdref.pdf`）。
+本文档定义 `kemu` 的 `database.toml` 配置结构、Section 职责边界、环境变量规则与校验约束（精简 v1 基线版；后续按实际需求再逐步丰富）。所有工具参数、环境变量与脚本语法均对照 `${WXE_DOC_DIR}/` 官方 WXE 25.08 手册（`compileIXCOM.pdf`、`emulator.pdf`、`DebuggingDesigns.pdf`、`xecmdref.pdf`、`xceliumIXCOM.pdf`）。
 
 ---
 
@@ -99,7 +99,7 @@
 | `compiler_options` | list[str]       | 否   | `[]`   | 可选，写入 `./compilerOptions.qel` 的 QEL/Tcl 配置行（`ixcom` 自动读取，`compileIXCOM.pdf` P47–P48、`xecmdref.pdf` P997）                                                                                                                                                                                                                                    |
 | `tie_nets`         | list[list[str]] | 否   | `[]`   | 可选，二元数组 `[['<net>', '<0|1|width\'b...>'], ...]`；非空时由 `tieNet.qel.j2` 生成 `./tieNet.qel`（`tieNet -add {<net> <val>}`，`xecmdref.pdf` P501–P502）并在 `compilerOptions.qel` 中 `source`                                                                                                                                                           |
 | `keep_nets`        | list[str]       | 否   | `[]`   | 可选，保留信号列表；非空时由 `keepNet.qel.j2` 生成 `./keepNet.qel`（`keepNet -add {<net>}`，`xecmdref.pdf` P395–P396）并在 `compilerOptions.qel` 中 `source`（注：`ixcom -directiveFile` 方案见 `compileIXCOM.pdf` P202，留待后续验证）                                                                                                                  |
-| `clocks_qel`       | string          | 否   | `''`   | 可选，由 `tools/emu_gen_clocks` 生成的 `clocks.qel` 路径；非空时调用 `ixclkgen` 按固定约定生成时钟模块并并入编译（模块名 `ixcom_clks`、timescale `1ps/1ps`、hierarchy `<database.top>.`，`compileIXCOM.pdf` P257, P282）                                                                                                                                      |
+| `clocks_qel`       | string          | 否   | `''`   | 可选，由 `tools/emu_gen_clocks` 生成的 `clocks.qel` 路径；非空时调用 `ixclkgen` 按固定约定生成时钟模块并并入编译（模块名 `ixcom_clks`、timescale `1ps/1ps`、hierarchy `<database.top>.`，`xecmdref.pdf` P993–P997、`compileIXCOM.pdf` P282）                                                                                                                                      |
 | `opts`             | list[str]       | 否   | `[]`   | 传给 `ixcom` 的额外命令行参数；模板仅固定最小骨架（`+sv -ua -libmaprc ... +dut+... -top ... +1xua +targetTop+...`），项目级开关（如 `'-64'`、`'-xmcompile'`、`'-rtlchk warn'`、`'+tran_relax'`、`'+tb_import_systf+stop'`、`'+ignoreSimVerCheck'`、`'-xmvlogargs "-delay_trigger"'`）统一在此配置（两步编译时需包含 `'-xmcompile'`，`compileIXCOM.pdf` P85） |
 
 ---
@@ -117,7 +117,7 @@
 
 ### 2.7 `[sim]` — 运行期仿真（`xrun -R -xeDebug`）
 
-对应 `kemu sim --db <db_name> --db-path <path> --simdir <path> --session <name> [--gen-only]`，固定以 `xrun -R -xeDebug -xmlibdirpath <db_path> -xmlibdirname hw_lib` 启动（`-xmlibdirname` 仅接收目录名不可含 `/`，需与 `-xmlibdirpath` 成对使用，`compileIXCOM.pdf` P252–P253、`DebuggingDesigns.pdf` P14, P51–P52, P181、`xecmdref.pdf` P614, P809–P836）。
+对应 `kemu sim --db <db_name> --db-path <path> --simdir <path> --session <name> [--gen-only]`，固定以 `xrun -R -xeDebug -xmlibdirpath <db_path> -xmlibdirname hw_lib` 启动（`xceliumIXCOM.pdf` P22–P23、`DebuggingDesigns.pdf` P14, P51–P52, P181、`xecmdref.pdf` P821/P830/P836；`-xmlibdirname` 仅接收目录名不可含 `/` 且与 `-xmlibdirpath` 成对使用，二者属 Xcelium `xrun` 选项，WXE 25.08 手册未单独收录 `-xmlibdirname`）。
 
 | 字段 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|

@@ -10,7 +10,7 @@ description: >-
 
 # Cadence Palladium (WXE 25.08) Official Docs Lookup & Reference
 
-## 1. Authoritative Local Manuals (`${WXE_DOC_DIR}/pdf/`)
+## 1. Authoritative Local Manuals (`${WXE_DOC_DIR}/`)
 
 | Manual | Scope | Use For |
 |---|---|---|
@@ -19,6 +19,7 @@ description: >-
 | `compileIXCOM.pdf` | **IXCOM / SA Flow** | Single-step vs multi-step (`vlan`, `vhan`, `libmaprc`, `-makelib`), `ixcom -ua +dut+... -target ...`, `ixcom.qel`, `compilerOptions.qel` |
 | `emulator.pdf` | **Emulator & Compute Farm** | `emulatorConfiguration` (`host` vs `file`), `*.et3confg`, `XE_HOST` / `XE_HOST_FILE` / `XE_BOARDS` / `DBE_HOST`, symmetric compile, `.bp`/`.br`, `computeFarm.json`, LSF |
 | `DebuggingDesigns.pdf` | **Runtime & Debugging** | `xeDebug` modes (GUI/script/offline), multi-session directory layout, ICE & SA debug sequences |
+| `xceliumIXCOM.pdf` | **Xcelium SA Integration** | Using `xrun -hw`, `xrun -R [-xeDebug] [-gui]` in SA mode, option mapping |
 | `ClockingICE_SA.pdf` | **Clocking** | SCM / CAKE 1X / 2X / 0.5X modes, clock constraints |
 | `DisCompICE.pdf` | **Distributed Compile** | PPC, LSF/NC distributed synthesis and compile |
 
@@ -28,11 +29,11 @@ Before writing or changing any Palladium command, flag, QEL line, or config sche
 
 1. **Locate the section** via outline:
    ```bash
-   mutool show ${WXE_DOC_DIR}/pdf/<manual>.pdf outline | grep -i "<keyword>"
+   mutool show ${WXE_DOC_DIR}/<manual>.pdf outline | grep -i "<keyword>"
    ```
 2. **Extract and read exact pages** (never extrapolate flags from memory or Xcelium/VCS habits):
    ```bash
-   pdftotext ${WXE_DOC_DIR}/pdf/<manual>.pdf - | python3 -c "
+   pdftotext ${WXE_DOC_DIR}/<manual>.pdf - | python3 -c "
    import sys
    pages = sys.stdin.read().split('\x0c')
    for i, p in enumerate(pages, 1):

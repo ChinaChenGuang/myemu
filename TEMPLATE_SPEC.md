@@ -44,7 +44,7 @@
 | 模板 | 产物文件名 | 触发条件 | 自身模板变量（除 `_env_header` 外） | WXE 25.08 依据 |
 |---|---|---|---|---|
 | `ixcom/libmaprc.j2` | `libmap.rc` | `build --act analysis\|all` | `default_libmaprc`, `worklibs` | `compileIXCOM.pdf` P31–33 |
-| `ixcom/gen_clk.csh.j2` | `gen_clk.csh` | `[ixcom].clocks_qel` 非空 | `clocks_qel`, `clk_module`, `clk_timescale`, `clk_hierarchy` | `compileIXCOM.pdf` P257, P282 |
+| `ixcom/gen_clk.csh.j2` | `gen_clk.csh` | `[ixcom].clocks_qel` 非空 | `clocks_qel`, `clk_module`, `clk_timescale`, `clk_hierarchy` | `xecmdref.pdf` P993–997, `compileIXCOM.pdf` P282 |
 | `ixcom/analysis_vlan.csh.j2` | `analysis_<mod>_vlan.csh` | module 配有 `verilog_filelist` | `module_name`, `worklib`, `libmaprc`, `define_list`, `opts`, `filelists`, `extra_sources` | `xecmdref.pdf` P969–970 |
 | `ixcom/analysis_vhan.csh.j2` | `analysis_<mod>_vhan.csh` | module 配有 `vhdl_filelist` | `module_name`, `worklib`, `libmaprc`, `opts`, `filelists` | `xecmdref.pdf` P950–951 |
 | `ixcom/compilerOptions.qel.j2` | `compilerOptions.qel` | `compiler_options` / `tie_nets` / `keep_nets` 任一非空 | `compiler_options`, `tie_nets`, `keep_nets` | `compileIXCOM.pdf` P47–48, `xecmdref.pdf` P997 |
@@ -53,8 +53,8 @@
 | `ixcom/stubConfig.j2` | `stubConfig` | `[ixcom].instance_stubs` 非空 | `instance_stubs` | `compileIXCOM.pdf` P40–41 |
 | `ixcom/ixcom_build.csh.j2` | `ixcom_build.csh` | `build --act ixcom\|all` | `emu_host`, `et3confg`, `boards`, `libmaprc`, `top`, `clk_module`, `clk_timescale`, `vaelab_opts`, `wipe_modules`, `instance_stubs`, `opts` | `compileIXCOM.pdf` P19/P40–41/P45–46/P163, `emulator.pdf` P13–15 |
 | `ixcom/xrun_comp.csh.j2` | `xrun_comp.csh` | `build --act xrun\|all` | `opts`, `cpp_files` | `compileIXCOM.pdf` P85–88, P92 |
-| `ixcom/sim.csh.j2` | `sim.csh` | `kemu sim` | `emu_host`, `et3confg`, `db_path`, `opts`, `run_tcl` | `DebuggingDesigns.pdf` P14/P51–52/P181, `emulator.pdf` P13–15 |
-| `ixcom/run.tcl.j2` | `run.tcl` | `kemu sim` | `db_name`, `tdf_file`, `tcl_file` | `DebuggingDesigns.pdf` P14, `xecmdref.pdf` P809–836 |
+| `ixcom/sim.csh.j2` | `sim.csh` | `kemu sim` | `emu_host`, `et3confg`, `db_path`, `opts`, `run_tcl` | `xceliumIXCOM.pdf` P22–23, `DebuggingDesigns.pdf` P14/P51–52/P181, `emulator.pdf` P13–15 |
+| `ixcom/run.tcl.j2` | `run.tcl` | `kemu sim` | `db_name`, `tdf_file`, `tcl_file` | `DebuggingDesigns.pdf` P14, `xecmdref.pdf` P821/P830/P836 |
 
 #### 逐模板字段类型与来源说明
 
