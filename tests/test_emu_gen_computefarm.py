@@ -613,6 +613,80 @@ h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  400G
                     self.assertEqual(rc, 2)
                     self.assertIn("Failed to execute LSF command 'bqueues'", err.getvalue())
 
+    def test_run_lsf_cmd_handles_non_utf8_output(self) -> None:
+        out = tool._run_lsf_cmd(
+            [sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'ok\\xff\\n')"]
+        )
+        self.assertEqual(out, "ok\ufffd\n")
+
+    def test_parse_table_rows_rejects_empty_missing_header_and_short_rows(self) -> None:
+        with self.assertRaisesRegex(tool.ConfigError, "Empty output"):
+            tool._parse_table_rows("   \n", ("HOST_NAME", "mem"), source="lsload -w")
+
+        with self.assertRaisesRegex(tool.ConfigError, "missing expected header columns"):
+            tool._parse_table_rows("COL_A COL_B\n1 2\n", ("HOST_NAME", "mem"), source="lsload -w")
+
+        with self.assertRaisesRegex(tool.ConfigError, "Malformed row"):
+            tool._parse_table_rows(
+                "HOST_NAME mem\nh1\n", ("HOST_NAME", "mem"), source="lsload -w"
+            )
+
+        fake_header_only = _make_fake_lsf_runner(
+            bqueues_out="",
+            bhosts_out="HOST_NAME STATUS MAX NJOBS\n",
+            lshosts_out="HOST_NAME ncpus maxmem\nh1 32 256G\n",
+            lsload_out="HOST_NAME mem\nh1 200G\n",
+        )
+        with self.assertRaisesRegex(tool.ConfigError, "No host data rows returned by 'bhosts -w'"):
+            tool._collect_host_info(fake_header_only)
+
+    def test_parse_bmgroup_columns_continuations_and_malformed_lines(self) -> None:
+        valid_bmgroup = """
+  GROUP_NAME    HOSTS
+  grp_a         h1 h2
+
+                h3 sub_grp/
+  grp_empty
+  grp_b/        h4 ~h2
+"""
+        parsed = tool._parse_bmgroup(valid_bmgroup)
+        self.assertEqual(
+            parsed,
+            {
+                "grp_a": ["h1", "h2", "h3", "sub_grp/"],
+                "grp_empty": [],
+                "grp_b": ["h4", "~h2"],
+            },
+        )
+        self.assertEqual(tool._parse_bmgroup("   \n"), {})
+
+        bad_outputs = [
+            ("missing_header", "grp_a h1 h2\n", "missing 'GROUP_NAME HOSTS' header"),
+            ("separator_line", "GROUP_NAME    HOSTS\n----------\n", "Invalid group name"),
+            ("misaligned_line", "GROUP_NAME    HOSTS\n  grp_indented h1\n", "misaligned line"),
+            ("early_cont", "GROUP_NAME    HOSTS\n              h1\n", "before any group"),
+        ]
+        for label, raw_out, pattern in bad_outputs:
+            with self.subTest(label=label):
+                with self.assertRaisesRegex(tool.ConfigError, pattern):
+                    tool._parse_bmgroup(raw_out)
+
+    def test_expand_group_members_unknown_empty_nested_and_cyclic(self) -> None:
+        all_hosts = {"h1", "h2", "h3", "h4"}
+        groups = {
+            "leaf": ["h1", "h2"],
+            "nested": ["leaf/", "h3", "~h2"],
+            "empty_grp": [],
+            "cyc_a": ["cyc_b/"],
+            "cyc_b": ["cyc_a/"],
+        }
+        self.assertEqual(tool._expand_group_members("nested/", groups, all_hosts, set()), {"h1", "h3"})
+        self.assertEqual(tool._expand_group_members("empty_grp", groups, all_hosts, set()), set())
+        with self.assertRaisesRegex(tool.ConfigError, "Unknown LSF host group referenced: 'no_such_grp'"):
+            tool._expand_group_members("no_such_grp/", groups, all_hosts, set())
+        with self.assertRaisesRegex(tool.ConfigError, "Cyclic LSF host group reference detected"):
+            tool._expand_group_members("cyc_a", groups, all_hosts, set())
+
     def test_executable_smoke_help_and_example_bsub_false(self) -> None:
         res_help = subprocess.run(
             [sys.executable, str(_TOOL_PATH), "--help"],

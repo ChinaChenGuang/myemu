@@ -55,6 +55,8 @@ VAR_NAME_RE = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*\Z")
 BARE_VAR_RE = re.compile(r"\$(?!\{)[A-Za-z_][A-Za-z0-9_]*")
 MEM_TOKEN_RE = re.compile(r"\A([0-9]+(?:\.[0-9]+)?)([KMGT]?)\Z", re.IGNORECASE)
 BUCKETS_R_FLAG_RE = re.compile(r"(?:^|\s)-R(?:\s|$)")
+BMGROUP_NAME_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9_.-]*/?\Z")
+BMGROUP_TOKEN_RE = re.compile(r"\A(?:all|~?[A-Za-z0-9][A-Za-z0-9_.-]*/?)\Z")
 
 _MEM_UNIT_TO_GB = {
     "": 1.0 / 1024.0,  # Fallback MB if unitless in LSF outputs
@@ -341,7 +343,8 @@ def _run_lsf_cmd(cmd: list[str]) -> str:
         res = subprocess.run(
             cmd,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=15,
             check=False,
         )
@@ -360,11 +363,15 @@ def _run_lsf_cmd(cmd: list[str]) -> str:
     return res.stdout
 
 
-def _parse_table_rows(output: str, required_cols: tuple[str, ...]) -> list[dict[str, str]]:
+def _parse_table_rows(
+    output: str, required_cols: tuple[str, ...], *, source: str = "LSF command"
+) -> list[dict[str, str]]:
     """Parse whitespace-delimited LSF `-w` table output using its header line."""
     lines = [line.strip() for line in output.splitlines() if line.strip()]
     if not lines:
-        return []
+        raise ConfigError(
+            f"Empty output from '{source}' (expected columns: {', '.join(required_cols)})"
+        )
 
     header: list[str] | None = None
     start_idx = 0
@@ -375,34 +382,64 @@ def _parse_table_rows(output: str, required_cols: tuple[str, ...]) -> list[dict[
             start_idx = idx + 1
             break
     if header is None:
-        return []
+        raise ConfigError(
+            f"Unexpected output format from '{source}': missing expected header columns "
+            f"{', '.join(required_cols)}"
+        )
 
     col_index = {name: header.index(name) for name in required_cols}
+    max_col_idx = max(col_index.values())
     rows: list[dict[str, str]] = []
     for line in lines[start_idx:]:
         parts = line.split()
-        if len(parts) <= max(col_index.values()):
-            continue
+        if len(parts) <= max_col_idx:
+            raise ConfigError(
+                f"Malformed row in '{source}' output (expected >= {max_col_idx + 1} columns): {line!r}"
+            )
         rows.append({name: parts[idx] for name, idx in col_index.items()})
     return rows
 
 
 def _parse_bmgroup(output: str) -> dict[str, list[str]]:
-    """Parse `bmgroup -w` into `{group_name: [member_token, ...]}`."""
+    """Parse `bmgroup -w` strictly by `GROUP_NAME`/`HOSTS` column offsets."""
+    raw_lines = [line for line in output.splitlines() if line.strip()]
+    if not raw_lines:
+        return {}
+
+    header_line = raw_lines[0]
+    header_tokens = header_line.strip().split()
+    if header_tokens[0] != "GROUP_NAME" or "HOSTS" not in header_tokens:
+        raise ConfigError(
+            "Unexpected output format from 'bmgroup -w': missing 'GROUP_NAME HOSTS' header"
+        )
+    group_col = header_line.index("GROUP_NAME")
+    hosts_col = header_line.index("HOSTS")
+
     groups: dict[str, list[str]] = {}
     current_group: str | None = None
-    for raw_line in output.splitlines():
-        if not raw_line.strip():
-            continue
+    for raw_line in raw_lines[1:]:
+        indent = len(raw_line) - len(raw_line.lstrip())
         tokens = raw_line.strip().split()
-        if tokens[0] == "GROUP_NAME":
-            continue
-        if raw_line[:1].isspace() and current_group is not None:
+        if indent == group_col:
+            if not BMGROUP_NAME_RE.fullmatch(tokens[0]):
+                raise ConfigError(f"Invalid group name in 'bmgroup -w': {tokens[0]!r}")
+            for tok in tokens[1:]:
+                if not BMGROUP_TOKEN_RE.fullmatch(tok):
+                    raise ConfigError(f"Invalid member token in 'bmgroup -w': {tok!r}")
+            name = tokens[0].rstrip("/")
+            current_group = name
+            groups.setdefault(name, []).extend(tokens[1:])
+        elif indent >= hosts_col:
+            if current_group is None:
+                raise ConfigError(
+                    f"Continuation line appeared before any group in 'bmgroup -w': {raw_line!r}"
+                )
+            for tok in tokens:
+                if not BMGROUP_TOKEN_RE.fullmatch(tok):
+                    raise ConfigError(f"Invalid member token in 'bmgroup -w': {tok!r}")
             groups[current_group].extend(tokens)
-            continue
-        name = tokens[0].rstrip("/")
-        current_group = name
-        groups.setdefault(name, []).extend(tokens[1:])
+        else:
+            raise ConfigError(f"Unrecognized or misaligned line in 'bmgroup -w': {raw_line!r}")
     return groups
 
 
@@ -415,10 +452,12 @@ def _expand_group_members(
     """Recursively expand an LSF host group (supporting exclusions `~`)."""
     clean = group_name.rstrip("/")
     if clean in visited:
-        return set()
+        raise ConfigError(f"Cyclic LSF host group reference detected: '{clean}'")
+    if clean not in groups:
+        raise ConfigError(f"Unknown LSF host group referenced: '{clean}'")
     visited = visited | {clean}
 
-    members = groups.get(clean, [])
+    members = groups[clean]
     if not members:
         return set()
 
@@ -536,9 +575,20 @@ def _parse_bqueues_l(output: str) -> dict[str, dict[str, Any]]:
 
 def _collect_host_info(runner: LsfRunner) -> dict[str, HostInfo]:
     """Query `bhosts -w`, `lshosts -w`, and `lsload -w` and merge per host."""
-    bhosts_rows = _parse_table_rows(runner(["bhosts", "-w"]), ("HOST_NAME", "STATUS", "MAX", "NJOBS"))
-    lshosts_rows = _parse_table_rows(runner(["lshosts", "-w"]), ("HOST_NAME", "ncpus", "maxmem"))
-    lsload_rows = _parse_table_rows(runner(["lsload", "-w"]), ("HOST_NAME", "mem"))
+    bhosts_rows = _parse_table_rows(
+        runner(["bhosts", "-w"]), ("HOST_NAME", "STATUS", "MAX", "NJOBS"), source="bhosts -w"
+    )
+    lshosts_rows = _parse_table_rows(
+        runner(["lshosts", "-w"]), ("HOST_NAME", "ncpus", "maxmem"), source="lshosts -w"
+    )
+    lsload_rows = _parse_table_rows(runner(["lsload", "-w"]), ("HOST_NAME", "mem"), source="lsload -w")
+    for cmd_label, table_rows in (
+        ("bhosts -w", bhosts_rows),
+        ("lshosts -w", lshosts_rows),
+        ("lsload -w", lsload_rows),
+    ):
+        if not table_rows:
+            raise ConfigError(f"No host data rows returned by '{cmd_label}'")
 
     lshost_map = {r["HOST_NAME"]: r for r in lshosts_rows}
     lsload_map = {r["HOST_NAME"]: r for r in lsload_rows}
@@ -588,10 +638,7 @@ def probe_lsf_queues(
     )
     groups: dict[str, list[str]] = {}
     if needs_groups:
-        try:
-            groups = _parse_bmgroup(active_runner(["bmgroup", "-w"]))
-        except ConfigError:
-            groups = {}
+        groups = _parse_bmgroup(active_runner(["bmgroup", "-w"]))
 
     metrics: list[QueueMetrics] = []
     for qname in queues:
