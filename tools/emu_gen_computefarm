@@ -1,0 +1,904 @@
+#!/usr/bin/env python3
+"""LSF resource-aware generator for Palladium `computeFarm.json`.
+
+Verified against WXE 24.05 official manuals:
+- `emulator.pdf` P117-P119 (`farmName`, `memoryRequests`, `farmOptions`, `maxCumulativeThreads`)
+- `ModCompileW.pdf` P11, P13 (`memoryRequests: "auto"`, `remotePDBServers`, `-R` forbidden in `Buckets`)
+- `DisCompICE.pdf` P34, P36 (`set PPC(computeFarm) "auto"`)
+- `FullVision.pdf` P25 (`computeFarm.json` lookup in work directory)
+
+When `[env].bsub = true`, probes live LSF queues (`bqueues`, `bmgroup`, `bhosts`, `lshosts`,
+`lsload`) for `[env].queues`, assigns high-RAM queues to heavy phases and high-free-slot
+queues to fast phases, and emits `<comdir>/<db_name>/computeFarm.json`.
+When `[env].bsub = false`, skips generation and deletes any stale `computeFarm.json` at
+the target path.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable
+
+FARM_NAME = "LSF"
+MEMORY_REQUESTS = "auto"
+DEFAULT_MAX_THREADS_CAP = 256
+
+HEAVY_MEM_PHASES: tuple[str, ...] = ("FullDesign", "Buckets", "dbgPrepare")
+FAST_SLOT_PHASES: tuple[str, ...] = ("Import", "Partitions", "remotePDBServers")
+PHASE_KEYS: tuple[str, ...] = (
+    "FullDesign",
+    "Partitions",
+    "Buckets",
+    "Import",
+    "dbgPrepare",
+    "remotePDBServers",
+)
+
+NAME_RE = re.compile(r"\A[A-Za-z0-9_-]+\Z")
+ALLOWED_SECTIONS = frozenset(
+    {"database", "env", "emulator", "analysis", "ixcom", "xrun", "sim", "release"}
+)
+SECTION_KEYS: dict[str, frozenset[str]] = {
+    "database": frozenset({"name", "top"}),
+    "env": frozenset({"emu_root", "setup_scripts", "bsub", "queues", "bsub_opts", "vars"}),
+}
+VAR_BRACE_RE = re.compile(r"\$\{([^}]*)\}")
+VAR_NAME_RE = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*\Z")
+BARE_VAR_RE = re.compile(r"\$(?!\{)[A-Za-z_][A-Za-z0-9_]*")
+MEM_TOKEN_RE = re.compile(r"\A([0-9]+(?:\.[0-9]+)?)([KMGT]?)\Z", re.IGNORECASE)
+BUCKETS_R_FLAG_RE = re.compile(r"(?:^|\s)-R(?:\s|$)")
+BMGROUP_NAME_RE = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9_.-]*/?\Z")
+BMGROUP_TOKEN_RE = re.compile(r"\A(?:all|~?[A-Za-z0-9][A-Za-z0-9_.-]*/?)\Z")
+
+_MEM_UNIT_TO_GB = {
+    "": 1.0 / 1024.0,  # Fallback MB if unitless in LSF outputs
+    "K": 1.0 / (1024.0 * 1024.0),
+    "M": 1.0 / 1024.0,
+    "G": 1.0,
+    "T": 1024.0,
+}
+
+LsfRunner = Callable[[list[str]], str]
+
+
+class ConfigError(ValueError):
+    """Raised when TOML inputs, CLI arguments, or LSF cluster probing fail."""
+
+
+@dataclass(frozen=True)
+class FarmInputs:
+    """Validated subset of `database.toml` needed by `emu_gen_computefarm`."""
+
+    db_name: str
+    emu_root: Path
+    bsub: bool
+    queues: list[str]
+    env_table: dict[str, str]
+
+
+@dataclass(frozen=True)
+class HostInfo:
+    """Merged LSF host state from `bhosts`, `lshosts`, and `lsload`."""
+
+    name: str
+    status: str
+    max_slots: int
+    used_slots: int
+    max_mem_gb: float
+    avail_mem_gb: float
+    ncpus: int
+
+    @property
+    def is_healthy(self) -> bool:
+        """Return True if host is `ok` or `closed_Full` (live but full)."""
+        low = self.status.strip().lower()
+        return low in {"ok", "closed_full"}
+
+    @property
+    def free_slots(self) -> int:
+        """Return currently free LSF job slots on this host."""
+        if self.status.strip().lower() != "ok":
+            return 0
+        return max(0, self.max_slots - self.used_slots)
+
+
+@dataclass(frozen=True)
+class QueueMetrics:
+    """Aggregated real-time resource metrics for one LSF queue."""
+
+    name: str
+    is_open_active: bool
+    status_text: str
+    pend_jobs: int
+    run_jobs: int
+    ok_hosts: int
+    total_slots: int
+    free_slots: int
+    max_host_mem_gb: float
+    max_avail_mem_gb: float
+    healthy_hosts: tuple[HostInfo, ...] = ()
+
+
+def resolve_db_file(db_arg: str) -> Path:
+    """Normalize `--db` path (append `.toml` if omitted) and verify it exists."""
+    cleaned = db_arg.strip()
+    if not cleaned:
+        raise ConfigError("--db must not be empty")
+    candidate = Path(cleaned if cleaned.endswith(".toml") else f"{cleaned}.toml")
+    if not candidate.is_file():
+        raise ConfigError(f"Database config file not found: {candidate}")
+    return candidate
+
+
+def _expand_vars(text: str, env_table: dict[str, str], field_name: str) -> str:
+    """Expand `${VAR}` strictly from `env_table` and forbid bare/malformed `$` syntax."""
+    bare = BARE_VAR_RE.search(text)
+    if bare:
+        raise ConfigError(
+            f"{field_name} uses bare variable syntax '{bare.group(0)}'; use '${{VAR}}' instead"
+        )
+    if "${" in VAR_BRACE_RE.sub("", text):
+        raise ConfigError(f"{field_name} contains unclosed variable syntax '${{'")
+
+    def _replace(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if not VAR_NAME_RE.fullmatch(name):
+            raise ConfigError(
+                f"{field_name} uses malformed variable syntax '{match.group(0)}'; "
+                "variable name must match [A-Za-z_][A-Za-z0-9_]*"
+            )
+        if name not in env_table:
+            raise ConfigError(
+                f"{field_name} references undefined variable '${{{name}}}' "
+                "(only EMU_ROOT and [env.vars] are available)"
+            )
+        return env_table[name]
+
+    return VAR_BRACE_RE.sub(_replace, text)
+
+
+def _check_keys(section: str, data: dict[str, Any], allowed: frozenset[str]) -> None:
+    """Reject any undefined keys in a TOML section."""
+    unknown = sorted(set(data.keys()) - allowed)
+    if unknown:
+        allowed_str = ", ".join(sorted(allowed))
+        raise ConfigError(
+            f"Unknown key(s) in [{section}]: {', '.join(unknown)} (allowed: {allowed_str})"
+        )
+
+
+def _as_table(parent: dict[str, Any], key: str, label: str) -> dict[str, Any]:
+    """Extract an optional TOML table, verifying it is a mapping."""
+    val = parent.get(key)
+    if val is None:
+        return {}
+    if not isinstance(val, dict):
+        raise ConfigError(f"[{label}] must be a TOML table")
+    return val
+
+
+def _as_str(data: dict[str, Any], key: str, section: str) -> str:
+    """Extract a string field from a TOML table with strict type check."""
+    if key not in data:
+        return ""
+    val = data[key]
+    if not isinstance(val, str):
+        raise ConfigError(f"[{section}].{key} must be a string")
+    return val
+
+
+def _as_bool(data: dict[str, Any], key: str, section: str, default: bool = False) -> bool:
+    """Extract a boolean field from a TOML table with strict type check."""
+    if key not in data:
+        return default
+    val = data[key]
+    if not isinstance(val, bool):
+        raise ConfigError(f"[{section}].{key} must be a boolean")
+    return val
+
+
+def _as_str_list(data: dict[str, Any], key: str, section: str) -> list[str]:
+    """Extract a `list[str]` field with strict element type checking."""
+    if key not in data:
+        return []
+    val = data[key]
+    if not isinstance(val, list) or not all(isinstance(item, str) for item in val):
+        raise ConfigError(f"[{section}].{key} must be a list of strings")
+    return list(val)
+
+
+def load_farm_inputs(db_arg: str) -> FarmInputs:
+    """Parse and validate `[database].name` and `[env]` without reading `os.environ`."""
+    db_path = resolve_db_file(db_arg)
+    try:
+        raw_text = db_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ConfigError(f"Failed to read config '{db_path}': {exc}") from exc
+    try:
+        raw_root = tomllib.loads(raw_text)
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(f"Failed to parse TOML '{db_path}': {exc}") from exc
+
+    unknown_sections = sorted(set(raw_root.keys()) - ALLOWED_SECTIONS)
+    if unknown_sections:
+        allowed_str = ", ".join(sorted(ALLOWED_SECTIONS))
+        raise ConfigError(
+            f"Unknown top-level section(s): {', '.join(unknown_sections)} (allowed: {allowed_str})"
+        )
+
+    if "env" not in raw_root:
+        raise ConfigError("Missing required [env] section")
+    env_data = _as_table(raw_root, "env", "env")
+    if not env_data:
+        raise ConfigError("[env] section must not be empty")
+    _check_keys("env", env_data, SECTION_KEYS["env"])
+
+    emu_root_raw = _as_str(env_data, "emu_root", "env")
+    if not emu_root_raw:
+        raise ConfigError("[env].emu_root is required")
+    if "$" in emu_root_raw:
+        raise ConfigError("[env].emu_root must be a literal absolute path without variable syntax")
+    if not os.path.isabs(emu_root_raw):
+        raise ConfigError(f"[env].emu_root must be an absolute path: '{emu_root_raw}'")
+    emu_root = Path(os.path.normpath(emu_root_raw))
+
+    vars_raw = _as_table(env_data, "vars", "env.vars")
+    if "EMU_ROOT" in vars_raw:
+        raise ConfigError("[env.vars] must not define EMU_ROOT; use [env].emu_root instead")
+
+    env_table: dict[str, str] = {"EMU_ROOT": str(emu_root)}
+    for key, val in vars_raw.items():
+        if not VAR_NAME_RE.fullmatch(key):
+            raise ConfigError(
+                f"Invalid [env.vars] key: '{key}' (allowed pattern: [A-Za-z_][A-Za-z0-9_]*)"
+            )
+        if not isinstance(val, str):
+            raise ConfigError(f"[env.vars].{key} must be a string")
+        env_table[key] = _expand_vars(val, env_table, f"[env.vars].{key}")
+
+    if "database" not in raw_root:
+        raise ConfigError("Missing required [database] section")
+    db_data = _as_table(raw_root, "database", "database")
+    if not db_data:
+        raise ConfigError("[database] section must not be empty")
+    _check_keys("database", db_data, SECTION_KEYS["database"])
+    db_name = _as_str(db_data, "name", "database")
+    if not NAME_RE.fullmatch(db_name):
+        raise ConfigError(
+            f"Invalid [database].name: '{db_name}' (allowed pattern: [A-Za-z0-9_-]+)"
+        )
+    if db_name != db_path.stem:
+        raise ConfigError(
+            f"Filename stem '{db_path.stem}' does not match [database].name '{db_name}' "
+            f"in '{db_path}'"
+        )
+
+    bsub = _as_bool(env_data, "bsub", "env", default=False)
+    queues: list[str] = []
+    for idx, raw_q in enumerate(_as_str_list(env_data, "queues", "env")):
+        expanded_q = _expand_vars(raw_q, env_table, f"[env].queues[{idx}]").strip()
+        if not expanded_q:
+            raise ConfigError(f"[env].queues[{idx}] must not be empty")
+        queues.append(expanded_q)
+    return FarmInputs(
+        db_name=db_name,
+        emu_root=emu_root,
+        bsub=bsub,
+        queues=queues,
+        env_table=env_table,
+    )
+
+
+def resolve_output_path(
+    emu_root: Path, comdir: str, db_name: str, env_table: dict[str, str] | None = None
+) -> Path:
+    """Resolve `<comdir>/<db_name>/computeFarm.json` against `emu_root`."""
+    raw = comdir.strip()
+    if not raw:
+        raise ConfigError("--comdir must not be empty")
+    expanded = _expand_vars(raw, env_table or {"EMU_ROOT": str(emu_root)}, "--comdir").strip()
+    if not expanded:
+        raise ConfigError("--comdir must not expand to empty string")
+    if os.path.isabs(expanded):
+        resolved_comdir = os.path.normpath(expanded)
+    else:
+        resolved_comdir = os.path.normpath(os.path.join(str(emu_root), expanded))
+    return Path(resolved_comdir) / db_name / "computeFarm.json"
+
+
+def _parse_mem_gb(token: str) -> float:
+    """Parse LSF memory token (e.g. `512G`, `256000M`, `1T`, `-`) into GB."""
+    cleaned = token.strip()
+    if not cleaned or cleaned in {"-", "N/A"}:
+        return 0.0
+    match = MEM_TOKEN_RE.fullmatch(cleaned)
+    if not match:
+        return 0.0
+    val = float(match.group(1))
+    unit = match.group(2).upper()
+    return val * _MEM_UNIT_TO_GB[unit]
+
+
+def _parse_int_token(token: str, default: int = 0) -> int:
+    """Parse LSF integer count token, treating `-` as `default`."""
+    cleaned = token.strip()
+    if not cleaned or cleaned == "-":
+        return default
+    try:
+        return int(cleaned)
+    except ValueError:
+        return default
+
+
+def _run_lsf_cmd(cmd: list[str]) -> str:
+    """Run an LSF query CLI command with timeout and strict failure check."""
+    try:
+        res = subprocess.run(
+            cmd,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+            check=False,
+        )
+    except FileNotFoundError as exc:
+        raise ConfigError(
+            f"LSF command '{cmd[0]}' not found in PATH while [env].bsub = true"
+        ) from exc
+    except OSError as exc:
+        raise ConfigError(f"Failed to execute LSF command '{cmd[0]}': {exc}") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise ConfigError(f"LSF command timed out: {' '.join(cmd)}") from exc
+
+    if res.returncode != 0:
+        detail = res.stderr.strip() or res.stdout.strip() or f"exit code {res.returncode}"
+        raise ConfigError(f"LSF command failed ({' '.join(cmd)}): {detail}")
+    return res.stdout
+
+
+def _parse_table_rows(
+    output: str, required_cols: tuple[str, ...], *, source: str = "LSF command"
+) -> list[dict[str, str]]:
+    """Parse whitespace-delimited LSF `-w` table output using its header line."""
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    if not lines:
+        raise ConfigError(
+            f"Empty output from '{source}' (expected columns: {', '.join(required_cols)})"
+        )
+
+    header: list[str] | None = None
+    start_idx = 0
+    for idx, line in enumerate(lines):
+        cols = line.split()
+        if all(col in cols for col in required_cols):
+            header = cols
+            start_idx = idx + 1
+            break
+    if header is None:
+        raise ConfigError(
+            f"Unexpected output format from '{source}': missing expected header columns "
+            f"{', '.join(required_cols)}"
+        )
+
+    col_index = {name: header.index(name) for name in required_cols}
+    max_col_idx = max(col_index.values())
+    rows: list[dict[str, str]] = []
+    for line in lines[start_idx:]:
+        parts = line.split()
+        if len(parts) <= max_col_idx:
+            raise ConfigError(
+                f"Malformed row in '{source}' output (expected >= {max_col_idx + 1} columns): {line!r}"
+            )
+        rows.append({name: parts[idx] for name, idx in col_index.items()})
+    return rows
+
+
+def _parse_bmgroup(output: str) -> dict[str, list[str]]:
+    """Parse `bmgroup -w` strictly by `GROUP_NAME`/`HOSTS` column offsets."""
+    raw_lines = [line for line in output.splitlines() if line.strip()]
+    if not raw_lines:
+        return {}
+
+    header_line = raw_lines[0]
+    header_tokens = header_line.strip().split()
+    if header_tokens[0] != "GROUP_NAME" or "HOSTS" not in header_tokens:
+        raise ConfigError(
+            "Unexpected output format from 'bmgroup -w': missing 'GROUP_NAME HOSTS' header"
+        )
+    group_col = header_line.index("GROUP_NAME")
+    hosts_col = header_line.index("HOSTS")
+
+    groups: dict[str, list[str]] = {}
+    current_group: str | None = None
+    for raw_line in raw_lines[1:]:
+        indent = len(raw_line) - len(raw_line.lstrip())
+        tokens = raw_line.strip().split()
+        if indent == group_col:
+            if not BMGROUP_NAME_RE.fullmatch(tokens[0]):
+                raise ConfigError(f"Invalid group name in 'bmgroup -w': {tokens[0]!r}")
+            for tok in tokens[1:]:
+                if not BMGROUP_TOKEN_RE.fullmatch(tok):
+                    raise ConfigError(f"Invalid member token in 'bmgroup -w': {tok!r}")
+            name = tokens[0].rstrip("/")
+            current_group = name
+            groups.setdefault(name, []).extend(tokens[1:])
+        elif indent >= hosts_col:
+            if current_group is None:
+                raise ConfigError(
+                    f"Continuation line appeared before any group in 'bmgroup -w': {raw_line!r}"
+                )
+            for tok in tokens:
+                if not BMGROUP_TOKEN_RE.fullmatch(tok):
+                    raise ConfigError(f"Invalid member token in 'bmgroup -w': {tok!r}")
+            groups[current_group].extend(tokens)
+        else:
+            raise ConfigError(f"Unrecognized or misaligned line in 'bmgroup -w': {raw_line!r}")
+    return groups
+
+
+def _expand_group_members(
+    group_name: str,
+    groups: dict[str, list[str]],
+    all_hosts: set[str],
+    visited: set[str],
+) -> set[str]:
+    """Recursively expand an LSF host group (supporting exclusions `~`)."""
+    clean = group_name.rstrip("/")
+    if clean in visited:
+        raise ConfigError(f"Cyclic LSF host group reference detected: '{clean}'")
+    if clean not in groups:
+        raise ConfigError(f"Unknown LSF host group referenced: '{clean}'")
+    visited = visited | {clean}
+
+    members = groups[clean]
+    if not members:
+        return set()
+
+    included: set[str] = set()
+    excluded: set[str] = set()
+    for tok in members:
+        if tok == "all":
+            included.update(all_hosts)
+        elif tok.startswith("~"):
+            target = tok[1:]
+            if target.endswith("/") or target.rstrip("/") in groups:
+                excluded.update(_expand_group_members(target, groups, all_hosts, visited))
+            else:
+                excluded.add(target)
+        elif tok.endswith("/") or tok in groups:
+            included.update(_expand_group_members(tok, groups, all_hosts, visited))
+        else:
+            included.add(tok)
+    return included - excluded
+
+
+def _resolve_queue_hosts(
+    host_tokens: list[str],
+    groups: dict[str, list[str]],
+    all_hosts: set[str],
+) -> set[str]:
+    """Resolve `HOSTS:` tokens from `bqueues -l` into concrete hostnames."""
+    if not host_tokens:
+        raise ConfigError("Queue 'HOSTS:' tokens must not be empty")
+
+    included: set[str] = set()
+    excluded: set[str] = set()
+    for tok in host_tokens:
+        if tok == "all":
+            included.update(all_hosts)
+        elif tok == "none":
+            continue
+        elif tok.startswith("~"):
+            target = tok[1:]
+            if target.endswith("/") or target.rstrip("/") in groups:
+                excluded.update(_expand_group_members(target, groups, all_hosts, set()))
+            else:
+                excluded.add(target)
+        elif tok.endswith("/"):
+            included.update(_expand_group_members(tok, groups, all_hosts, set()))
+        else:
+            if tok in groups and tok not in all_hosts:
+                included.update(_expand_group_members(tok, groups, all_hosts, set()))
+            else:
+                included.add(tok)
+    return included - excluded
+
+
+def _parse_bqueues_l(output: str) -> dict[str, dict[str, Any]]:
+    """Parse `bqueues -l` output into per-queue status, PEND/RUN counts, and host tokens."""
+    parsed: dict[str, dict[str, Any]] = {}
+    blocks = re.split(r"(?m)^QUEUE:\s*", output)
+    for block in blocks[1:]:
+        lines = block.splitlines()
+        if not lines:
+            continue
+        qname = lines[0].strip().split()[0]
+        status_text = "Unknown"
+        pend_jobs = 0
+        run_jobs = 0
+        host_tokens: list[str] = []
+        hosts_declared = False
+
+        idx = 1
+        while idx < len(lines):
+            stripped = lines[idx].strip()
+            cols = stripped.split()
+            if {"STATUS", "PEND", "RUN"}.issubset(cols) and idx + 1 < len(lines):
+                val_idx = idx + 1
+                while val_idx < len(lines) and not lines[val_idx].strip():
+                    val_idx += 1
+                if val_idx < len(lines):
+                    vals = lines[val_idx].strip().split()
+                    s_pos = cols.index("STATUS")
+                    p_pos = cols.index("PEND")
+                    r_pos = cols.index("RUN")
+                    if len(vals) > max(s_pos, p_pos, r_pos):
+                        status_text = vals[s_pos]
+                        pend_jobs = _parse_int_token(vals[p_pos], 0)
+                        run_jobs = _parse_int_token(vals[r_pos], 0)
+                idx = val_idx + 1
+                continue
+
+            if stripped.startswith("HOSTS:"):
+                hosts_declared = True
+                rest = stripped[len("HOSTS:") :].strip()
+                if rest:
+                    host_tokens.extend(rest.split())
+                cont = idx + 1
+                while cont < len(lines):
+                    c_raw = lines[cont]
+                    c_strip = c_raw.strip()
+                    if (
+                        not c_strip
+                        or c_strip.startswith("-")
+                        or re.match(r"^[A-Z0-9_ ]+:", c_strip)
+                    ):
+                        break
+                    host_tokens.extend(c_strip.split())
+                    cont += 1
+                idx = cont
+                continue
+            idx += 1
+
+        if not hosts_declared:
+            raise ConfigError(f"Queue '{qname}' in 'bqueues -l' is missing required 'HOSTS:' line")
+        if not host_tokens:
+            raise ConfigError(f"Queue '{qname}' in 'bqueues -l' has empty 'HOSTS:' declaration")
+
+        parsed[qname] = {
+            "status_text": status_text,
+            "is_open_active": status_text.lower() == "open:active",
+            "pend_jobs": pend_jobs,
+            "run_jobs": run_jobs,
+            "host_tokens": host_tokens,
+            "hosts_declared": hosts_declared,
+        }
+    return parsed
+
+
+def _collect_host_info(runner: LsfRunner) -> dict[str, HostInfo]:
+    """Query `bhosts -w`, `lshosts -w`, and `lsload -w` and merge per host."""
+    bhosts_rows = _parse_table_rows(
+        runner(["bhosts", "-w"]), ("HOST_NAME", "STATUS", "MAX", "NJOBS"), source="bhosts -w"
+    )
+    lshosts_rows = _parse_table_rows(
+        runner(["lshosts", "-w"]), ("HOST_NAME", "ncpus", "maxmem"), source="lshosts -w"
+    )
+    lsload_rows = _parse_table_rows(runner(["lsload", "-w"]), ("HOST_NAME", "mem"), source="lsload -w")
+    for cmd_label, table_rows in (
+        ("bhosts -w", bhosts_rows),
+        ("lshosts -w", lshosts_rows),
+        ("lsload -w", lsload_rows),
+    ):
+        if not table_rows:
+            raise ConfigError(f"No host data rows returned by '{cmd_label}'")
+
+    lshost_map = {r["HOST_NAME"]: r for r in lshosts_rows}
+    lsload_map = {r["HOST_NAME"]: r for r in lsload_rows}
+
+    hosts: dict[str, HostInfo] = {}
+    for row in bhosts_rows:
+        name = row["HOST_NAME"]
+        if name not in lshost_map:
+            raise ConfigError(
+                f"Host '{name}' returned by 'bhosts -w' is missing from 'lshosts -w'"
+            )
+        if name not in lsload_map:
+            raise ConfigError(
+                f"Host '{name}' returned by 'bhosts -w' is missing from 'lsload -w'"
+            )
+        lsh = lshost_map[name]
+        lsl = lsload_map[name]
+        ncpus = _parse_int_token(lsh["ncpus"], 0)
+        max_slots = _parse_int_token(row["MAX"], ncpus)
+        used_slots = _parse_int_token(row["NJOBS"], 0)
+        max_mem_gb = _parse_mem_gb(lsh["maxmem"])
+        avail_mem_gb = _parse_mem_gb(lsl["mem"])
+        hosts[name] = HostInfo(
+            name=name,
+            status=row["STATUS"],
+            max_slots=max_slots,
+            used_slots=used_slots,
+            max_mem_gb=max_mem_gb,
+            avail_mem_gb=avail_mem_gb,
+            ncpus=ncpus,
+        )
+    return hosts
+
+
+def probe_lsf_queues(
+    queues: list[str], runner: LsfRunner | None = None
+) -> list[QueueMetrics]:
+    """Probe candidate LSF queues and compute real-time slot and memory metrics."""
+    if not queues:
+        raise ConfigError("[env].queues must list at least one LSF queue when [env].bsub = true")
+
+    active_runner = runner or _run_lsf_cmd
+    bq_out = active_runner(["bqueues", "-l", *queues])
+    q_parsed = _parse_bqueues_l(bq_out)
+    missing = [q for q in queues if q not in q_parsed]
+    if missing:
+        raise ConfigError(f"LSF queue(s) not found by 'bqueues -l': {', '.join(missing)}")
+
+    hosts_by_name = _collect_host_info(active_runner)
+    all_hosts = set(hosts_by_name.keys())
+
+    needs_groups = any(
+        any(
+            tok.endswith("/") or (tok not in {"all", "none"} and tok.lstrip("~") not in all_hosts)
+            for tok in info["host_tokens"]
+        )
+        for info in q_parsed.values()
+    )
+    groups: dict[str, list[str]] = {}
+    if needs_groups:
+        groups = _parse_bmgroup(active_runner(["bmgroup", "-w"]))
+
+    metrics: list[QueueMetrics] = []
+    for qname in queues:
+        info = q_parsed[qname]
+        resolved_names = _resolve_queue_hosts(info["host_tokens"], groups, all_hosts)
+        healthy_hosts = [
+            hosts_by_name[h] for h in resolved_names if h in hosts_by_name and hosts_by_name[h].is_healthy
+        ]
+        metrics.append(
+            QueueMetrics(
+                name=qname,
+                is_open_active=info["is_open_active"],
+                status_text=info["status_text"],
+                pend_jobs=info["pend_jobs"],
+                run_jobs=info["run_jobs"],
+                ok_hosts=len(healthy_hosts),
+                total_slots=sum(h.max_slots for h in healthy_hosts),
+                free_slots=sum(h.free_slots for h in healthy_hosts),
+                max_host_mem_gb=max((h.max_mem_gb for h in healthy_hosts), default=0.0),
+                max_avail_mem_gb=max((h.avail_mem_gb for h in healthy_hosts), default=0.0),
+                healthy_hosts=tuple(sorted(healthy_hosts, key=lambda h: h.name)),
+            )
+        )
+    return metrics
+
+
+def select_phase_queues(
+    metrics: list[QueueMetrics], err_stream: Any = sys.stderr
+) -> dict[str, QueueMetrics]:
+    """Select the optimal active queue for heavy-RAM vs fast-slot Palladium phases."""
+    active = [q for q in metrics if q.is_open_active and q.ok_hosts > 0]
+    if not active:
+        detail = "; ".join(f"{q.name}({q.status_text}, hosts={q.ok_hosts})" for q in metrics)
+        raise ConfigError(f"No Open:Active LSF queue with available hosts found: {detail}")
+
+    with_free = [q for q in active if q.free_slots > 0]
+    if with_free:
+        heavy_q = max(
+            with_free,
+            key=lambda q: (q.max_avail_mem_gb, q.max_host_mem_gb, q.free_slots, -q.pend_jobs),
+        )
+        fast_q = max(
+            with_free,
+            key=lambda q: (q.free_slots, -q.pend_jobs, q.max_avail_mem_gb),
+        )
+    else:
+        print(
+            "WARNING: all active LSF queues currently have 0 free slots; "
+            "selecting by lowest PEND and highest host RAM.",
+            file=err_stream,
+        )
+        heavy_q = max(
+            active,
+            key=lambda q: (q.max_host_mem_gb, -q.pend_jobs, q.total_slots),
+        )
+        fast_q = max(
+            active,
+            key=lambda q: (-q.pend_jobs, q.total_slots, q.max_host_mem_gb),
+        )
+
+    mapping: dict[str, QueueMetrics] = {}
+    for phase in HEAVY_MEM_PHASES:
+        mapping[phase] = heavy_q
+    for phase in FAST_SLOT_PHASES:
+        mapping[phase] = fast_q
+    return mapping
+
+
+def compute_max_threads(
+    phase_queues: dict[str, QueueMetrics], max_threads_override: int | None
+) -> int:
+    """Validate `--max-threads` or derive conservative cap from selected LSF queues."""
+    if max_threads_override is not None:
+        if max_threads_override < 1:
+            raise ConfigError("--max-threads must be >= 1")
+        return max_threads_override
+
+    unique_queues = list({q.name: q for q in phase_queues.values()}.values())
+    if unique_queues and all(q.healthy_hosts for q in unique_queues):
+        unique_hosts = {h.name: h for q in unique_queues for h in q.healthy_hosts}
+        sum_free = sum(h.free_slots for h in unique_hosts.values())
+        sum_total = sum(h.max_slots for h in unique_hosts.values())
+    else:
+        sum_free = sum(q.free_slots for q in unique_queues)
+        sum_total = sum(q.total_slots for q in unique_queues)
+    if sum_free > 0:
+        return min(sum_free, DEFAULT_MAX_THREADS_CAP)
+    if sum_total > 0:
+        return min(sum_total, DEFAULT_MAX_THREADS_CAP)
+    return 64
+
+
+def build_computefarm_payload(
+    phase_queues: dict[str, QueueMetrics],
+    phase_extras: dict[str, str],
+    max_threads: int,
+) -> dict[str, Any]:
+    """Assemble official WXE 24.05 `computeFarm.json` (`emulator.pdf` P117-P119)."""
+    buckets_extra = phase_extras.get("Buckets", "").strip()
+    if buckets_extra and BUCKETS_R_FLAG_RE.search(buckets_extra):
+        raise ConfigError(
+            "'-R' cannot be specified in Buckets when memoryRequests='auto' (ModCompileW.pdf P13)"
+        )
+
+    farm_options: dict[str, str] = {}
+    for phase in PHASE_KEYS:
+        q_flag = f"-q {phase_queues[phase].name}"
+        extra = phase_extras.get(phase, "").strip()
+        farm_options[phase] = f"{q_flag} {extra}" if extra else q_flag
+
+    return {
+        "farmName": FARM_NAME,
+        "memoryRequests": MEMORY_REQUESTS,
+        "maxCumulativeThreads": max_threads,
+        "farmOptions": farm_options,
+    }
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Construct rigid CLI parser for `tools/emu_gen_computefarm`."""
+    parser = argparse.ArgumentParser(
+        prog="emu_gen_computefarm",
+        description="Probe LSF queues and generate Palladium computeFarm.json under <comdir>/<db_name>/",
+        allow_abbrev=False,
+    )
+    parser.add_argument("--db", required=True, help="Path to database.toml (.toml optional)")
+    parser.add_argument(
+        "--comdir",
+        required=True,
+        help="Compile root directory (relative paths resolve against [env].emu_root)",
+    )
+    parser.add_argument(
+        "--max-threads",
+        type=int,
+        default=None,
+        help="Override auto-computed maxCumulativeThreads limit (must be >= 1)",
+    )
+    parser.add_argument("--full-design", default="", help="Extra LSF options for FullDesign jobs")
+    parser.add_argument("--partitions", default="", help="Extra LSF options for Partitions jobs")
+    parser.add_argument(
+        "--buckets",
+        default="",
+        help="Extra LSF options for Buckets jobs (must not contain -R under auto memory)",
+    )
+    parser.add_argument("--import-opts", default="", help="Extra LSF options for Import jobs")
+    parser.add_argument("--dbg-prepare", default="", help="Extra LSF options for dbgPrepare jobs")
+    parser.add_argument(
+        "--remote-pdb",
+        default="",
+        help="Extra LSF options for remotePDBServers jobs (ModCompileW.pdf P13)",
+    )
+    return parser
+
+
+def _remove_stale_output(out_path: Path) -> bool:
+    """Remove stale `computeFarm.json` when `[env].bsub = false`, failing closed on OSError."""
+    try:
+        out_path.unlink()
+        return True
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        raise ConfigError(f"Failed to remove stale '{out_path}': {exc}") from exc
+
+
+def _write_json_atomic(out_path: Path, payload: dict[str, Any]) -> None:
+    """Atomically write JSON payload via same-directory temp file and `os.replace`."""
+    content = json.dumps(payload, indent=2) + "\n"
+    tmp_path: Path | None = None
+    try:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=out_path.parent,
+            prefix=f".{out_path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            tmp_path = Path(handle.name)
+            handle.write(content)
+        os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, out_path)
+    except OSError as exc:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        raise ConfigError(f"Failed to write '{out_path}': {exc}") from exc
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint: check `[env].bsub`, probe LSF queues, and emit `computeFarm.json`."""
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    try:
+        inputs = load_farm_inputs(args.db)
+        out_path = resolve_output_path(inputs.emu_root, args.comdir, inputs.db_name, inputs.env_table)
+
+        if not inputs.bsub:
+            if _remove_stale_output(out_path):
+                print(f"SKIP: [env].bsub is false (removed stale {out_path})")
+            else:
+                print("SKIP: [env].bsub is false (computeFarm.json not needed)")
+            return 0
+
+        phase_extras = {
+            "FullDesign": args.full_design,
+            "Partitions": args.partitions,
+            "Buckets": args.buckets,
+            "Import": args.import_opts,
+            "dbgPrepare": args.dbg_prepare,
+            "remotePDBServers": args.remote_pdb,
+        }
+        metrics = probe_lsf_queues(inputs.queues)
+        phase_queues = select_phase_queues(metrics, err_stream=sys.stderr)
+        max_threads = compute_max_threads(phase_queues, args.max_threads)
+        payload = build_computefarm_payload(phase_queues, phase_extras, max_threads)
+        _write_json_atomic(out_path, payload)
+    except ConfigError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+
+    heavy_q = phase_queues["Buckets"]
+    fast_q = phase_queues["Import"]
+    print(
+        f"LSF selection: heavy={heavy_q.name} (free={heavy_q.free_slots}, "
+        f"availRAM={heavy_q.max_avail_mem_gb:.0f}G, pend={heavy_q.pend_jobs}), "
+        f"fast={fast_q.name} (free={fast_q.free_slots}, pend={fast_q.pend_jobs}), "
+        f"maxCumulativeThreads={max_threads}",
+        file=sys.stderr,
+    )
+    print(str(out_path))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
