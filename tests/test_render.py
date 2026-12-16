@@ -356,6 +356,19 @@ class TestRender(unittest.TestCase):
             with self.assertRaisesRegex(RenderError, "stage_name"):
                 build_env_header_context(cfg, "   ")
 
+            renderer = TemplateRenderer()
+            for empty_workdir in (Path(""), "", "   ", None):
+                with self.subTest(empty_workdir=repr(empty_workdir)):
+                    empty_ctx = build_env_header_context(cfg, "ixcom_build", workdir=empty_workdir)
+                    self.assertEqual(empty_ctx["workdir"], "")
+                    rendered = renderer.render_string("shared/_env_header.csh.j2", empty_ctx)
+                    self.assertNotIn("cd ", rendered)
+
+            path_ctx = build_env_header_context(cfg, "ixcom_build", workdir=Path("/tmp/work"))
+            self.assertEqual(path_ctx["workdir"], "/tmp/work")
+            with self.assertRaisesRegex(RenderError, "workdir"):
+                build_env_header_context(cfg, "ixcom_build", workdir=123)  # type: ignore[arg-type]
+
 
 if __name__ == "__main__":
     unittest.main()

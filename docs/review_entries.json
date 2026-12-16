@@ -1397,8 +1397,8 @@
       "id": "render-render_to_file",
       "file": "kemu_src/render.py",
       "symbol": "TemplateRenderer.render_to_file()",
-      "start_line": 201,
-      "end_line": 216,
+      "start_line": 209,
+      "end_line": 224,
       "tags": [
         "M2",
         "文件写入",
@@ -1408,14 +1408,14 @@
       "summary": "把渲染好的脚本文本写入目标文件；失败时不生成空目录/半成品，成功且 marked executable 时赋予可执行权限。",
       "chunks": [
         {
-          "lines": "201-210",
+          "lines": "209-218",
           "title": "先在内存中完成渲染再建目录",
           "what_written": "函数接收 template_name（模板名）、context（上下文字典）、output_path（目标文件路径 Path）和 keyword-only 参数 executable（默认 False）。第 210 行先调用 self.render_string(...) 生成完整字符串。",
           "what_does": "在真正触碰磁盘前，先完成模板契约检查与 StrictUndefined 渲染，拿到完整的文本内容。",
           "why_written": "如果先 mkdir 和 open('w') 再渲染，一旦缺少变量抛 RenderError，磁盘上就会残留空目录或 0 字节坏脚本；先渲染再落盘可以避免半成品文件污染编译目录。"
         },
         {
-          "lines": "211-216",
+          "lines": "219-224",
           "title": "强制 LF 换行写入与可执行权限设置",
           "what_written": "第 211 行递归创建父目录（exist_ok=True 不报错）；第 212 行以 UTF-8 和 newline='\\n' 打开文件写入；第 214-215 行判断 executable 为 True 时调用 output_path.chmod(0o755)。",
           "what_does": "自动补齐多级目录、写出纯 Unix LF 换行的脚本文件，并在需要时把它设为所有者可读写执行、同组与其他人可读执行（rwxr-xr-x）。",
@@ -1432,8 +1432,8 @@
       "id": "render-render_string",
       "file": "kemu_src/render.py",
       "symbol": "TemplateRenderer.render_string()",
-      "start_line": 175,
-      "end_line": 199,
+      "start_line": 183,
+      "end_line": 207,
       "tags": [
         "M2",
         "契约校验",
@@ -1442,14 +1442,14 @@
       "summary": "渲染单个模板为字符串：在严格契约模式下对比字典键集合，捕捉 Jinja2 未定义/语法异常并统一包装为 RenderError。",
       "chunks": [
         {
-          "lines": "175-184",
+          "lines": "183-192",
           "title": "规范化模板名并校验上下文字典键集合",
           "what_written": "调用 _normalize_template_name 把反斜杠转为正斜杠；当 self.strict_contracts 为 True 时，从 TEMPLATE_REQUIRED_CONTEXT 查出模板所需的完整键集合 expected_keys，若查不到则抛 RenderError。",
           "what_does": "把传入 context 的键集合与模板契约做双向差集：missing = 缺传的键，unexpected = 多传的冗余键。",
           "why_written": "Jinja2 原生的 StrictUndefined 只能抓到“模板实际用到了但没传”的变量，抓不到“开发者拼错键名多传了没用的变量”，双向集合校验能把静默废字段扼杀在渲染前。"
         },
         {
-          "lines": "185-199",
+          "lines": "193-207",
           "title": "渲染并统一包装 Jinja2 底层异常",
           "what_written": "第 185-193 行在缺键或多键时拼装可读报错信息抛 RenderError；第 195-199 行调用 self.env.get_template(normalized).render(dict(context))，并在 except 中捕获 TemplateNotFound、UndefinedError、TemplateError 统一转抛 RenderError。",
           "what_does": "执行真正的 Jinja2 渲染并返回完整文本；哪怕 closed 了契约检查，StrictUndefined 仍能拦住列表元素内嵌套属性缺失（例如 worklibs 里少写 path）。",
@@ -1468,8 +1468,8 @@
       "id": "render-renderer_init",
       "file": "kemu_src/render.py",
       "symbol": "TemplateRenderer.__init__()",
-      "start_line": 156,
-      "end_line": 173,
+      "start_line": 164,
+      "end_line": 181,
       "tags": [
         "M2",
         "Jinja2 Environment",
@@ -1478,7 +1478,7 @@
       "summary": "初始化 Jinja2 Environment：校验模板目录存在性，配置 StrictUndefined、trim_blocks、lstrip_blocks 与 keep_trailing_newline。",
       "chunks": [
         {
-          "lines": "159-173",
+          "lines": "167-181",
           "title": "目录检查与 Jinja2 渲染引擎严格参数配置",
           "what_written": "第 162-163 行检查 templates_dir.is_dir()；第 166-173 行构造 Jinja2 Environment：指定 FileSystemLoader、undefined=StrictUndefined、trim_blocks=True、lstrip_blocks=True、keep_trailing_newline=True、autoescape=False。",
           "what_does": "构建一个专门面向生成 Shell/Tcl/QEL 纯文本脚本的 Jinja2 引擎实例。",
@@ -1497,7 +1497,7 @@
       "file": "kemu_src/render.py",
       "symbol": "build_env_header_context()",
       "start_line": 90,
-      "end_line": 103,
+      "end_line": 111,
       "tags": [
         "M2",
         "公共头部",
@@ -1506,11 +1506,11 @@
       "summary": "严格从 DbConfig 对象组装 _env_header.csh.j2 所需的 6 个公共头部变量，绝不读取外部 os.environ。",
       "chunks": [
         {
-          "lines": "90-103",
-          "title": "校验 stage_name 并映射 6 个公共环境变量",
-          "what_written": "第 94-95 行检查 stage_name 必须是非空字符串（strip 后不为空），否则抛 RenderError；第 96-103 行返回包含 stage_name、db_name、emu_root、env_vars、setup_scripts、workdir 的字典。",
-          "what_does": "把配置解析阶段产生的只读 DbConfig，转换为 6 个 .csh.j2 脚本头部共享的标准字段字典；并用 dict()/list() 做浅拷贝防止上层意外修改。",
-          "why_written": "这是贯彻 KEMU『严格环境隔离』的关键桥梁：_env_header.csh.j2 需要的全部变量只允许来自 database.toml，严禁调用 os.environ 混入当前终端环境变量。"
+          "lines": "90-111",
+          "title": "校验 stage_name、显式规范化 workdir 并映射 6 个公共头部变量",
+          "what_written": "第 94-95 行检查 stage_name 非空；第 96-103 行分分支处理 workdir（None 映射为 ''，Path('') 因 parts 为空同样映射为 ''，str 做 .strip()，其余类型抛 RenderError）；第 104-111 行返回 6 字段字典。",
+          "what_does": "把只读 DbConfig 转换为 6 个 .csh.j2 公共头部变量，并确保传入 None / Path('') / 纯空白串时统一输出 '' 让模板跳过 cd 行。",
+          "why_written": "在 Python 中 bool(Path('')) 为 True 且 str(Path('')) == '.'，若直接用 if workdir 会意外生成 cd \".\"；显式判断 workdir.parts 可根治该边界问题，同时贯彻『严格环境隔离』绝不读取 os.environ。"
         }
       ],
       "stage": "L3 · 模板契约与 Jinja2 渲染 (render.py)",
@@ -1523,8 +1523,8 @@
       "id": "render-validate_contracts",
       "file": "kemu_src/render.py",
       "symbol": "validate_template_contracts()",
-      "start_line": 106,
-      "end_line": 153,
+      "start_line": 114,
+      "end_line": 161,
       "tags": [
         "M2",
         "AST 静态校验",
@@ -1533,14 +1533,14 @@
       "summary": "扫描 templates/ 下全部 .j2 文件，用 Jinja2 AST 解析校验文件清单、未声明变量集合与 include 引用是否与 TEMPLATE_SPEC.md 完全一致。",
       "chunks": [
         {
-          "lines": "106-126",
+          "lines": "114-134",
           "title": "模板文件全集核对（防漏加/多出未登记模板）",
           "what_written": "第 113-115 行用 templates_dir.rglob('*.j2') 扫描并收集所有 .j2 的 POSIX 相对路径集合；第 116-125 行和 TEMPLATE_OWN_VARS.keys() 比较缺失和多余文件。",
           "what_does": "确保磁盘上的 templates/ 目录刚好不多不少只有规格书规定的那 13 个模板。",
           "why_written": "防止新增了 .j2 模板文件却忘记在 TEMPLATE_SPEC.md 和契约表里登记。"
         },
         {
-          "lines": "127-153",
+          "lines": "135-161",
           "title": "逐模板解析 AST 变量与 include 依赖",
           "what_written": "第 127-143 行用 env.parse(...) 把模板文本解析成抽象语法树（AST），调用 jinja2.meta.find_undeclared_variables(ast) 得到模板里所有用到的外部变量并核对 TEMPLATE_OWN_VARS；第 145-153 行调用 meta.find_referenced_templates(ast) 检查 {% include %} 目标。",
           "what_does": "在不真正执行渲染的前提下，静态验证每个模板自身使用的变量和是否引用 shared/_env_header.csh.j2。",
@@ -2255,7 +2255,7 @@
       "file": "tests/test_render.py",
       "symbol": "严格契约、StrictUndefined、文件落盘与环境隔离测试",
       "start_line": 257,
-      "end_line": 361,
+      "end_line": 374,
       "stage": "L5 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -2279,7 +2279,7 @@
           "why_written": "防止未来某处临时跳过契约模式时退化成静默空值渲染。"
         },
         {
-          "lines": "276-361",
+          "lines": "276-374",
           "title": "render_to_file() 权限/换行检查及环境变量隔离测试",
           "what_written": "验证 executable=True 赋 0o111 可执行位（0o755）、文件不含 \\r\\n、executable=False 不可执行、报错路径连父目录都不创建；最后在 os.environ 注入虚假 EMU_ROOT 校验 build_env_header_context 不受影响且拒绝空白 stage_name。",
           "what_does": "锁定落盘原子性、脚本跨系统换行安全和彻底的环境变量隔离。",

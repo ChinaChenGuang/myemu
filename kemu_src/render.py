@@ -88,18 +88,26 @@ def _normalize_template_name(template_name: str) -> str:
 
 
 def build_env_header_context(
-    cfg: DbConfig, stage_name: str, workdir: Path | str = ""
+    cfg: DbConfig, stage_name: str, workdir: Path | str | None = ""
 ) -> dict[str, Any]:
     """Build `_env_header.csh.j2` context strictly from `DbConfig` without reading `os.environ`."""
     if not isinstance(stage_name, str) or not stage_name.strip():
         raise RenderError("stage_name must be a non-empty string")
+    if workdir is None:
+        workdir_str = ""
+    elif isinstance(workdir, Path):
+        workdir_str = str(workdir) if workdir.parts else ""
+    elif isinstance(workdir, str):
+        workdir_str = workdir.strip()
+    else:
+        raise RenderError("workdir must be a Path, str, or None")
     return {
         "stage_name": stage_name.strip(),
         "db_name": cfg.database.name,
         "emu_root": str(cfg.env.emu_root),
         "env_vars": dict(cfg.env.vars),
         "setup_scripts": list(cfg.env.setup_scripts),
-        "workdir": str(workdir) if workdir else "",
+        "workdir": workdir_str,
     }
 
 
