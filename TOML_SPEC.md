@@ -34,7 +34,7 @@
 
 | 字段 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|
-| `name` | string | **是** | - | Database 名称（仅 `[A-Za-z0-9_-]+`），决定编译目录 `<comdir>/database/<name>/` 与 `release` 命名；且必须与配置文件名主干完全一致（如 `ixcom_database.toml` ↔ `name = 'ixcom_database'`） |
+| `name` | string | **是** | - | Database 名称（仅 `[A-Za-z0-9_-]+`），决定编译目录 `<comdir>/<name>/` 与 `release` 命名；且必须与配置文件名主干完全一致（如 `ixcom_database.toml` ↔ `name = 'ixcom_database'`） |
 | `top` | string | **`build` 时是** | `''` | 唯一顶层模块名（design 例化在 testbench 内；渲染为 `ixcom` 的 `+dut+<top>`、`-top <top>` 与 `+targetTop+<top>`，`compileIXCOM.pdf` P19, P311） |
 
 ---
@@ -129,7 +129,7 @@
 
 ### 2.8 `[release]` — 发布打包配置
 
-对应 `kemu release --db <db_name> --comdir <path> --type <tar|DB>`（收集 `<comdir>/database/<database.name>/` 下的文件，缺失任意 `include` 项即报错中止）：
+对应 `kemu release --db <db_name> --comdir <path> --type <tar|DB>`（收集 `<comdir>/<database.name>/` 下的文件，缺失任意 `include` 项即报错中止）：
 - `dest_dir`（必填）、`db_prefix`（默认 `'database'`）、`include`（必填）、`exclude`（通配符排除列表）。
 - 输出：`--type tar` → `<dest_dir>/<db_prefix>_<name>_<yymmddhhmm>.tar.gz`；`--type DB` → `<dest_dir>/<db_prefix>_<name>_<yymmddhhmm>/`。
 

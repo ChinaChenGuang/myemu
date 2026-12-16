@@ -11,7 +11,7 @@
 # [1/8] [database] — 数据库身份标识与唯一顶层模块（全局必填段）
 # ------------------------------------------------------------------------------
 [database]
-# [必填] 仅允许 [A-Za-z0-9_-]+；须与本 .toml 文件名主干完全相同，决定 <comdir>/database/<name>/
+# [必填] 仅允许 [A-Za-z0-9_-]+；须与本 .toml 文件名主干完全相同，决定 <comdir>/<name>/
 name = 'ixcom_database'
 # [build 时必填 | 默认 ''] 唯一顶层模块名（design 例化在 TB 内）；渲染为 ixcom +dut+<top>、-top <top>、+targetTop+<top>
 top = 'tb_dut_top'

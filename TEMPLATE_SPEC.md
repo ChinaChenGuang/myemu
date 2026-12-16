@@ -33,7 +33,7 @@
 | `emu_root` | `str` | 是 | `''` 时跳过 `setenv EMU_ROOT` | `[env].emu_root`（绝对路径） |
 | `env_vars` | `dict[str, str]` | 是 | `{}`（循环为空） | `[env.vars]`（排除 `EMU_ROOT`） |
 | `setup_scripts` | `list[str]` | 是 | `[]`（循环为空） | `[env].setup_scripts`（已展开并按 `emu_root` 解析路径） |
-| `workdir` | `str` | 是 | `''` 时跳过 `cd` | 执行目录（build 为 `<comdir>/database/<name>`；sim 为 `<simdir>/<session>`） |
+| `workdir` | `str` | 是 | `''` 时跳过 `cd` | 执行目录（build 为 `<comdir>/<name>`；sim 为 `<simdir>/<session>`） |
 
 > 注：所有 `{% include 'shared/_env_header.csh.j2' %}` 的 `.csh.j2` 模板，渲染时除下表列出的一级自有变量外，都必须一并传入上述 6 个公共头部变量。
 

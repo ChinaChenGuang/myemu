@@ -1,0 +1,370 @@
+"""Unit tests for `kemu_src.build` and `kemu build` CLI integration."""
+
+from __future__ import annotations
+
+import io
+import os
+import tempfile
+import threading
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+
+from kemu_src.build import (
+    BuildError,
+    resolve_build_workdir,
+    run_analysis_stage,
+    run_build,
+    run_ixcom_stage,
+)
+from kemu_src.cli import main as cli_main
+from kemu_src.db_config import (
+    AnalysisModule,
+    AnalysisSection,
+    ConfigError,
+    DatabaseSection,
+    DbConfig,
+    EmulatorSection,
+    EnvSection,
+    IxcomSection,
+    MachineConfig,
+    ReleaseSection,
+    SimSection,
+    XrunSection,
+)
+from kemu_src.render import DEFAULT_TEMPLATES_DIR, TemplateRenderer
+from kemu_src.runner import RunError
+
+
+def _make_cfg(
+    emu_root: Path,
+    *,
+    name: str = "soc_db",
+    top: str = "tb_dut_top",
+    modules: list[AnalysisModule] | None = None,
+    clocks_qel: str = "",
+    wipe_modules: list[str] | None = None,
+    instance_stubs: list[str] | None = None,
+    compiler_options: list[str] | None = None,
+    tie_nets: list[list[str]] | None = None,
+    keep_nets: list[str] | None = None,
+    max_workers: int = 4,
+    vars_dict: dict[str, str] | None = None,
+) -> DbConfig:
+    return DbConfig(
+        source_file=emu_root / f"{name}.toml",
+        database=DatabaseSection(name=name, top=top),
+        env=EnvSection(
+            emu_root=emu_root,
+            setup_scripts=[],
+            bsub=False,
+            queues=[],
+            bsub_opts=[],
+            vars=vars_dict or {},
+        ),
+        emulator=EmulatorSection(
+            active="z2",
+            machines={"z2": MachineConfig(host="emu_host_1", et3confg="")},
+        ),
+        analysis=AnalysisSection(
+            max_workers=max_workers,
+            default_libmaprc="std_libmap.rc",
+            vlog_opts=["-vtimescale 1ps/1ps"],
+            vhdl_opts=["-64"],
+            define_list=["PALLADIUM"],
+            modules=modules if modules is not None else [],
+        ),
+        ixcom=IxcomSection(
+            boards="0-11",
+            vaelab_opts=["-parallel 64"],
+            wipe_modules=wipe_modules or [],
+            instance_stubs=instance_stubs or [],
+            compiler_options=compiler_options or [],
+            tie_nets=tie_nets or [],
+            keep_nets=keep_nets or [],
+            clocks_qel=clocks_qel,
+            opts=["-64", "-xmcompile"],
+        ),
+        xrun=XrunSection(opts=["-timescale 1ps/1ps"], cpp_files=["tb/test.cpp"]),
+        sim=SimSection(),
+        release=ReleaseSection(),
+    )
+
+
+class TestBuild(unittest.TestCase):
+    """Test M3 build orchestration across analysis, ixcom, xrun, all, and CLI."""
+
+    def test_resolve_build_workdir_and_invalid_comdir(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = _make_cfg(root, name="chip_a", vars_dict={"OUT_SUB": "build/runs", "BLANK": "   "})
+            self.assertEqual(
+                resolve_build_workdir(cfg, "${OUT_SUB}"),
+                root / "build" / "runs" / "chip_a",
+            )
+            abs_target = root / "abs_com"
+            self.assertEqual(resolve_build_workdir(cfg, str(abs_target)), abs_target / "chip_a")
+
+            for bad in ("", "   ", "${BLANK}"):
+                with self.subTest(bad=bad):
+                    with self.assertRaisesRegex(ConfigError, "--comdir must not be empty"):
+                        resolve_build_workdir(cfg, bad)
+
+    def test_analysis_stage_libmap_dedup_gen_clk_and_last_verilog_only(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = _make_cfg(
+                root,
+                clocks_qel=str(root / "clocks.qel"),
+                modules=[
+                    AnalysisModule(
+                        name="ip_vhdl",
+                        worklib="shared_lib",
+                        vhdl_filelist=[str(root / "vhdl.f")],
+                    ),
+                    AnalysisModule(
+                        name="ip_vlog1",
+                        worklib="shared_lib",
+                        verilog_filelist=[str(root / "v1.f")],
+                    ),
+                    AnalysisModule(
+                        name="ip_vlog2",
+                        worklib="top_lib",
+                        verilog_filelist=[str(root / "v2.f")],
+                    ),
+                ],
+            )
+            workdir = root / "com" / cfg.database.name
+            renderer = TemplateRenderer(DEFAULT_TEMPLATES_DIR)
+            executed: list[str] = []
+
+            def spy_exec(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
+                executed.append(Path(cmd[-1]).name)
+                return 0
+
+            generated, results = run_analysis_stage(cfg, workdir, renderer, executor=spy_exec)
+            self.assertEqual(executed[0], "gen_clk.csh")
+            self.assertEqual(len(results), 4)
+            self.assertTrue((workdir / "libmap.rc").is_file())
+            libmap_text = (workdir / "libmap.rc").read_text(encoding="utf-8")
+            self.assertEqual(libmap_text.count("shared_lib => ./WORK/shared_lib"), 1)
+            self.assertIn("top_lib => ./WORK/top_lib", libmap_text)
+
+            v1_text = (workdir / "analysis_ip_vlog1_vlan.csh").read_text(encoding="utf-8")
+            v2_text = (workdir / "analysis_ip_vlog2_vlan.csh").read_text(encoding="utf-8")
+            self.assertNotIn("./ixcom_clks.sv", v1_text)
+            self.assertIn("./ixcom_clks.sv", v2_text)
+            self.assertTrue(all(p.exists() for p in generated))
+
+    def test_analysis_stage_clocks_qel_without_verilog_fails_fast(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = _make_cfg(
+                root,
+                clocks_qel=str(root / "clocks.qel"),
+                modules=[
+                    AnalysisModule(
+                        name="only_vhdl",
+                        worklib="only_vhdl",
+                        vhdl_filelist=[str(root / "only.f")],
+                    )
+                ],
+            )
+            workdir = root / "com" / cfg.database.name
+            renderer = TemplateRenderer(DEFAULT_TEMPLATES_DIR)
+            with self.assertRaisesRegex(BuildError, "clocks_qel.*verilog_filelist"):
+                run_analysis_stage(cfg, workdir, renderer, gen_only=True)
+
+    def test_analysis_stage_parallel_across_worklibs_serial_within_worklib_and_failure_isolation(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = _make_cfg(
+                root,
+                max_workers=2,
+                modules=[
+                    AnalysisModule(
+                        name="mod_a1",
+                        worklib="lib_a",
+                        vhdl_filelist=[str(root / "a1.f")],
+                    ),
+                    AnalysisModule(
+                        name="mod_a2",
+                        worklib="lib_a",
+                        verilog_filelist=[str(root / "a2.f")],
+                    ),
+                    AnalysisModule(
+                        name="mod_b1",
+                        worklib="lib_b",
+                        verilog_filelist=[str(root / "b1.f")],
+                    ),
+                ],
+            )
+            workdir = root / "com" / cfg.database.name
+            renderer = TemplateRenderer(DEFAULT_TEMPLATES_DIR)
+
+            # Part 1: verify lib_a and lib_b execute concurrently via Barrier(2) while mod_a2 waits for mod_a1.
+            barrier = threading.Barrier(2, timeout=5.0)
+            events: list[str] = []
+            lock = threading.Lock()
+
+            def barrier_exec(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
+                script_name = Path(cmd[-1]).name
+                if script_name in {"analysis_mod_a1_vhan.csh", "analysis_mod_b1_vlan.csh"}:
+                    barrier.wait()
+                with lock:
+                    events.append(script_name)
+                return 0
+
+            _, ok_results = run_analysis_stage(cfg, workdir, renderer, executor=barrier_exec)
+            self.assertEqual(len(ok_results), 3)
+            self.assertLess(
+                events.index("analysis_mod_a1_vhan.csh"),
+                events.index("analysis_mod_a2_vlan.csh"),
+            )
+
+            # Part 2: if mod_a1 fails, mod_a2 (same worklib) is skipped while mod_b1 (different worklib) finishes.
+            seen_on_fail: list[str] = []
+
+            def fail_a1_exec(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
+                script_name = Path(cmd[-1]).name
+                with lock:
+                    seen_on_fail.append(script_name)
+                if script_name == "analysis_mod_a1_vhan.csh":
+                    return 4
+                return 0
+
+            with self.assertRaises(RunError) as ctx:
+                run_analysis_stage(cfg, workdir, renderer, executor=fail_a1_exec)
+            self.assertEqual([f.name for f in ctx.exception.failures], ["analysis_mod_a1_vhan"])
+            self.assertIn("analysis_mod_b1_vlan.csh", seen_on_fail)
+            self.assertNotIn("analysis_mod_a2_vlan.csh", seen_on_fail)
+
+    def test_ixcom_stage_renders_optional_artifacts_and_cleans_stale_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workdir = root / "com" / "soc_db"
+            renderer = TemplateRenderer(DEFAULT_TEMPLATES_DIR)
+
+            cfg_full = _make_cfg(
+                root,
+                wipe_modules=["bb_mod"],
+                instance_stubs=["tb_dut_top.u_stub"],
+                compiler_options=["setOpt foo bar"],
+                tie_nets=[["tb_dut_top.tie0", "1'b0"]],
+                keep_nets=["tb_dut_top.keep_sig"],
+            )
+            gen1, _ = run_ixcom_stage(cfg_full, workdir, renderer, gen_only=True)
+            for fname in ("tieNet.qel", "keepNet.qel", "compilerOptions.qel", "stubConfig", "ixcom_build.csh"):
+                self.assertTrue((workdir / fname).is_file(), f"Expected {fname}")
+            self.assertEqual(len(gen1), 5)
+
+            # Now empty all optional QEL/stub lists: stale files must be removed automatically.
+            cfg_empty = _make_cfg(root)
+            gen2, _ = run_ixcom_stage(cfg_empty, workdir, renderer, gen_only=True)
+            self.assertEqual(gen2, [workdir / "ixcom_build.csh"])
+            for fname in ("tieNet.qel", "keepNet.qel", "compilerOptions.qel", "stubConfig"):
+                self.assertFalse((workdir / fname).exists(), f"Stale {fname} should be removed")
+
+    def test_xrun_and_all_stage_ordering_gen_only_and_stop_on_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = _make_cfg(
+                root,
+                modules=[
+                    AnalysisModule(
+                        name="rtl_top",
+                        worklib="rtl_top",
+                        verilog_filelist=[str(root / "rtl.f")],
+                    )
+                ],
+            )
+            exec_order: list[str] = []
+
+            def spy_all(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
+                exec_order.append(Path(cmd[-1]).name)
+                return 0
+
+            summary_all = run_build(cfg, "com_dir", "all", executor=spy_all)
+            self.assertEqual(summary_all.workdir, root / "com_dir" / "soc_db")
+            self.assertEqual(
+                exec_order,
+                ["analysis_rtl_top_vlan.csh", "ixcom_build.csh", "xrun_comp.csh"],
+            )
+
+            # gen_only must not invoke executor and must still render all scripts.
+            summary_gen = run_build(cfg, "com_gen", "all", gen_only=True, executor=spy_all)
+            self.assertEqual(len(exec_order), 3)
+            self.assertTrue(all(r.skipped for r in summary_gen.run_results))
+
+            # If ixcom fails under `--act all`, xrun must not execute.
+            exec_fail: list[str] = []
+
+            def fail_ixcom(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
+                sname = Path(cmd[-1]).name
+                exec_fail.append(sname)
+                return 5 if sname == "ixcom_build.csh" else 0
+
+            with self.assertRaises(RunError):
+                run_build(cfg, "com_fail", "all", executor=fail_ixcom)
+            self.assertEqual(exec_fail, ["analysis_rtl_top_vlan.csh", "ixcom_build.csh"])
+
+            with self.assertRaisesRegex(BuildError, "Unsupported build action"):
+                run_build(cfg, "com_bad", "bogus")
+
+    def test_cli_build_end_to_end_gen_only_and_error_exit_codes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            toml_path = root / "demo_db.toml"
+            toml_path.write_text(
+                "\n".join(
+                    [
+                        "[database]",
+                        "name = 'demo_db'",
+                        "top = 'top_mod'",
+                        "[env]",
+                        f"emu_root = '{tmp}'",
+                        "[emulator]",
+                        "active = 'z2'",
+                        "[emulator.machines.z2]",
+                        "host = 'emu1'",
+                        "[analysis]",
+                        "[[analysis.module]]",
+                        "name = 'm1'",
+                        "verilog_filelist = ['rtl.f']",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            out_buf = io.StringIO()
+            with redirect_stdout(out_buf):
+                rc = cli_main(
+                    ["build", "--db", str(toml_path), "--comdir", "builds", "--act", "all", "--gen-only"]
+                )
+            self.assertEqual(rc, 0)
+            self.assertIn("OK (gen-only): build --act all", out_buf.getvalue())
+            workdir = root / "builds" / "demo_db"
+            self.assertIn(str(workdir), out_buf.getvalue())
+            for expected in (
+                "libmap.rc",
+                "analysis_m1_vlan.csh",
+                "ixcom_build.csh",
+                "xrun_comp.csh",
+            ):
+                self.assertTrue((workdir / expected).is_file())
+            self.assertTrue(os.access(workdir / "ixcom_build.csh", os.X_OK))
+
+            # Empty post-expansion comdir -> exit code 2 (ConfigError)
+            err_buf = io.StringIO()
+            with redirect_stderr(err_buf):
+                rc_bad = cli_main(
+                    ["build", "--db", str(toml_path), "--comdir", "   ", "--act", "all", "--gen-only"]
+                )
+            self.assertEqual(rc_bad, 2)
+            self.assertIn("--comdir must not be empty", err_buf.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

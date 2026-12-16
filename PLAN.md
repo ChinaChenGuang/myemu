@@ -107,7 +107,7 @@ KEMU/
 ### 5.2 `kemu build`
 - `kemu build --db <db_name> --comdir <path> --act <analysis|ixcom|xrun|all> [--gen-only]`
   - **唯一参数规范**：仅支持 `--db`（无 `-db` 别名）；`--comdir` 绝对路径直接使用，相对路径以 `[env].emu_root` 为基准解析。
-  - **工作目录**：`<comdir>/database/<database.name>/`
+  - **工作目录**：`<comdir>/<database.name>/`
   - **`--act` 支持的动作**：
     - `analysis`：生成 `libmap.rc`、按需执行 `ixclkgen`（消费 `clocks.qel`）、并发执行 `vlan` / `vhan`。
     - `ixcom`：按需生成 `compilerOptions.qel` / `tieNet.qel` / `keepNet.qel` / `stubConfig`，单次执行 `ixcom` 编译（支持 `[ixcom].wipe_modules` -> `-bbcell`、`-vaelabargs`、硬件环境变量 `XE_HOST` / `XE_HOST_FILE` / `XE_BOARDS`）。
@@ -120,7 +120,7 @@ KEMU/
 
 ### 5.4 `kemu release`
 - `kemu release --db <db_name> --comdir <path> --type <tar|DB>`
-  - 从 `<comdir>/database/<database.name>/` 收集 `[release].include`（缺失即报错中止）：
+  - 从 `<comdir>/<database.name>/` 收集 `[release].include`（缺失即报错中止）：
     - `--type tar`：打包为 `<dest_dir>/<db_prefix>_<name>_<yymmddhhmm>.tar.gz`；
     - `--type DB`：拷贝到单层时间戳目录 `<dest_dir>/<db_prefix>_<name>_<yymmddhhmm>/`。
 
