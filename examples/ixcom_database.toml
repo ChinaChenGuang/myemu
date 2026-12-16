@@ -108,10 +108,20 @@ boards = '0-11'
 # ------------------------------------------------------------------------------
 # [6/8] [xrun] — HVL / 软模 Elaboration 编译（xrun_comp.csh，生成 hw_lib）
 # ------------------------------------------------------------------------------
-# 说明：对应命令 xrun -64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib
+# 说明：基础模板固定命令 xrun -64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib；
+#       -dpi、软件 TB/AVIP 顶层 -top <sw_top>、AVIP .sv 等参数统一通过 [xrun].opts 透传
+#       （注意此处 -top 是软件 TB/AVIP 顶层，不是硬件 DUT 顶层 [database].top）
 [xrun]
-# [可选 | 默认 []] 透传给 xrun elaboration 的额外选项（如 DPI / C++ 编译参数）
-# opts = ['-dpi', '-timescale 1ps/1ps', '-Wcxx,-std=c++17', '-D_GLIBCXX_USE_CXX11_ABI=1']
+# [可选 | 默认 []] 透传给 xrun elaboration 的项目级选项或源文件（完整 AVIP 示例）
+# opts = [
+#   '-dpi',
+#   '-top cdn_avip_sv_event',
+#   'tb/avip/cdn_avip_sv_event.sv',
+#   '-timescale 1ps/1ps',
+#   '-Wcxx,-std=c++17',
+#   '-D_GLIBCXX_USE_CXX11_ABI=1',
+#   '-ignr_warnmax ILOBJUE',
+# ]
 # [可选 | 默认 []] 需要一起编译的 C/C++（DPI/TB）源文件路径列表（相对路径基于 emu_root 解析）
 # cpp_files = ['tb/avip/test.cpp']
 
@@ -120,7 +130,7 @@ boards = '0-11'
 # ------------------------------------------------------------------------------
 [sim]
 # [可选 | 默认 ''] run.tcl 末尾通过 source 引入的用户自定义 Tcl 调试脚本
-# （xeDebug 不隐式执行 debug/host，脚本需显式包含 debug <dbPath> 与 host <host>）
+# （run.tcl 已固定执行 debug . / host .，用户脚本无需重复设置会话与主机上下文）
 tcl_file = 'sim/run_sa.tcl'
 # [可选 | 默认 ''] 触发器/波形采集定义文件（TDF）路径
 # tdf_file = 'sim/trigger.tdf'

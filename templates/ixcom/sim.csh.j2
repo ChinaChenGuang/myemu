@@ -4,11 +4,10 @@
 {## Reference: xecmdref.pdf P243-P249 (xeDebug syntax / options),               ##}
 {##            DebuggingDesigns.pdf P15/P26-P28/P49-P50 (SA run with xeDebug),  ##}
 {##            compileIXCOM.pdf P92 (run entry: xeDebug <input_tcl>),           ##}
-{##            emulator.pdf P15-P16 (XE_HOST / XE_HOST_FILE)                   ##}
+{##            emulator.pdf P13-P15 (XE_HOST / XE_HOST_FILE),                   ##}
 {## Note: -xmlibdirname / --input (and opts such as --ncsim / -xmfatal /      ##}
 {##       +AUTOTERM / -sv_lib) are project-proven and absent from the         ##}
 {##       documented xeDebug option set (xecmdref.pdf P243-P249)              ##}
-{## =========================================================================== ##}
 {% if et3confg %}
 unsetenv XE_HOST
 setenv XE_HOST_FILE '{{ et3confg }}'

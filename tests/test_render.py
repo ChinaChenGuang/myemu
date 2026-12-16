@@ -271,10 +271,13 @@ class TestRender(unittest.TestCase):
         )
         self.assertIn('sdl -setFile "/emu/trig.tdf"', run_tcl_full)
         self.assertIn('source "/emu/sim.tcl"', run_tcl_full)
+        self.assertIn("debug .\nhost .\n", run_tcl_full)
+        self.assertLess(run_tcl_full.index("host ."), run_tcl_full.index("sdl -setFile"))
 
         run_tcl_empty = renderer.render_string(
             "ixcom/run.tcl.j2", {"db_name": "db1", "tdf_file": "", "tcl_file": ""}
         )
+        self.assertIn("debug .\nhost .\n", run_tcl_empty)
         self.assertNotIn("sdl -setFile", run_tcl_empty)
         self.assertNotIn('source "', run_tcl_empty)
 

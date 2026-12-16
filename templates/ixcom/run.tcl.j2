@@ -1,12 +1,17 @@
 {## =========================================================================== ##}
-{## Stage: IXCOM SIM — Xcelium SA Simulation Run Script (xrun -input)           ##}
-{## Reference: DebuggingDesigns.pdf P14, xecmdref.pdf P833/P839/P842/P849,      ##}
-{##            WXE 24.05                                                        ##}
+{## Stage: IXCOM SIM — Xcelium SA Simulation Run Script (xeDebug -input)         ##}
+{## Reference: DebuggingDesigns.pdf P49/P52 (xeDebug needs explicit debug/host), ##}
+{##            xecmdref.pdf P246/P614/P673 (debug . / host .),                   ##}
+{##            xecmdref.pdf P821/P830/P836 (SDL trigger), WXE 25.08             ##}
 {## =========================================================================== ##}
 # Auto-generated IXCOM (SA) simulation script for {{ db_name }}
+
+# Establish SA debug session and emulator host context (xeDebug does not imply these)
+debug .
+host .
 {% if tdf_file %}
 
-# Load & enable SDL trigger definition (.tdf, xecmdref.pdf P833/P839/P842/P849)
+# Load & enable SDL trigger definition (.tdf, xecmdref.pdf P821/P830/P836)
 if { [file exists "{{ tdf_file }}"] } {
     sdl -setFile "{{ tdf_file }}"
     sdl -load

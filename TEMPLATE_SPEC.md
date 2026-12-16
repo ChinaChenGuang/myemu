@@ -1,4 +1,4 @@
-# KEMU Jinja2 模板渲染字段契约规范（WXE 24.05 基线）
+# KEMU Jinja2 模板渲染字段契约规范（WXE 25.08 基线）
 
 本文档定义 `templates/` 下所有 `.j2` 模板的边界原则、渲染环境约定与**逐模板输入字段契约**。Python 渲染层（M2 `render.py`）与各命令模块（M3–M4）必须严格按本文档构造上下文字典；配置入口规则见 [TOML_SPEC.md](./TOML_SPEC.md)。
 
@@ -41,20 +41,20 @@
 
 ### 3.2 IXCOM 统一流模板（`templates/ixcom/`，12 个）
 
-| 模板 | 产物文件名 | 触发条件 | 自身模板变量（除 `_env_header` 外） | WXE 24.05 依据 |
+| 模板 | 产物文件名 | 触发条件 | 自身模板变量（除 `_env_header` 外） | WXE 25.08 依据 |
 |---|---|---|---|---|
-| `ixcom/libmaprc.j2` | `libmap.rc` | `build --act analysis\|all` | `default_libmaprc`, `worklibs` | `compileIXCOM.pdf` P32–34 |
-| `ixcom/gen_clk.csh.j2` | `gen_clk.csh` | `[ixcom].clocks_qel` 非空 | `clocks_qel`, `clk_module`, `clk_timescale`, `clk_hierarchy` | `compileIXCOM.pdf` P286, P311 |
-| `ixcom/analysis_vlan.csh.j2` | `analysis_<mod>_vlan.csh` | module 配有 `verilog_filelist` | `module_name`, `worklib`, `libmaprc`, `define_list`, `opts`, `filelists`, `extra_sources` | `xecmdref.pdf` P1007–1008 |
-| `ixcom/analysis_vhan.csh.j2` | `analysis_<mod>_vhan.csh` | module 配有 `vhdl_filelist` | `module_name`, `worklib`, `libmaprc`, `opts`, `filelists` | `xecmdref.pdf` P972–973 |
-| `ixcom/compilerOptions.qel.j2` | `compilerOptions.qel` | `compiler_options` / `tie_nets` / `keep_nets` 任一非空 | `compiler_options`, `tie_nets`, `keep_nets` | `compileIXCOM.pdf` P49–50, `xecmdref.pdf` P1058 |
-| `ixcom/tieNet.qel.j2` | `tieNet.qel` | `[ixcom].tie_nets` 非空 | `tie_nets` | `xecmdref.pdf` P492–493 |
-| `ixcom/keepNet.qel.j2` | `keepNet.qel` | `[ixcom].keep_nets` 非空 | `keep_nets` | `xecmdref.pdf` P374–375 |
-| `ixcom/stubConfig.j2` | `stubConfig` | `[ixcom].instance_stubs` 非空 | `instance_stubs` | `compileIXCOM.pdf` P42–43 |
-| `ixcom/ixcom_build.csh.j2` | `ixcom_build.csh` | `build --act ixcom\|all` | `emu_host`, `et3confg`, `boards`, `libmaprc`, `top`, `clk_module`, `clk_timescale`, `vaelab_opts`, `wipe_modules`, `instance_stubs`, `opts` | `compileIXCOM.pdf` P19/P42/P46–48/P190, `emulator.pdf` P15–16 |
-| `ixcom/xrun_comp.csh.j2` | `xrun_comp.csh` | `build --act xrun\|all` | `opts`, `cpp_files` | `compileIXCOM.pdf` P104–105, P112 |
-| `ixcom/sim.csh.j2` | `sim.csh` | `kemu sim` | `emu_host`, `et3confg`, `db_path`, `opts`, `run_tcl` | `xecmdref.pdf` P243–249, `DebuggingDesigns.pdf` P15/P26–28/P49–50, `compileIXCOM.pdf` P92, `emulator.pdf` P15–16 |
-| `ixcom/run.tcl.j2` | `run.tcl` | `kemu sim` | `db_name`, `tdf_file`, `tcl_file` | `DebuggingDesigns.pdf` P14, `xecmdref.pdf` P833–849 |
+| `ixcom/libmaprc.j2` | `libmap.rc` | `build --act analysis\|all` | `default_libmaprc`, `worklibs` | `compileIXCOM.pdf` P31–33 |
+| `ixcom/gen_clk.csh.j2` | `gen_clk.csh` | `[ixcom].clocks_qel` 非空 | `clocks_qel`, `clk_module`, `clk_timescale`, `clk_hierarchy` | `xecmdref.pdf` P993–997, `compileIXCOM.pdf` P282 |
+| `ixcom/analysis_vlan.csh.j2` | `analysis_<mod>_vlan.csh` | module 配有 `verilog_filelist` | `module_name`, `worklib`, `libmaprc`, `define_list`, `opts`, `filelists`, `extra_sources` | `xecmdref.pdf` P969–970 |
+| `ixcom/analysis_vhan.csh.j2` | `analysis_<mod>_vhan.csh` | module 配有 `vhdl_filelist` | `module_name`, `worklib`, `libmaprc`, `opts`, `filelists` | `xecmdref.pdf` P950–951 |
+| `ixcom/compilerOptions.qel.j2` | `compilerOptions.qel` | `compiler_options` / `tie_nets` / `keep_nets` 任一非空 | `compiler_options`, `tie_nets`, `keep_nets` | `compileIXCOM.pdf` P47–48, `xecmdref.pdf` P997 |
+| `ixcom/tieNet.qel.j2` | `tieNet.qel` | `[ixcom].tie_nets` 非空 | `tie_nets` | `xecmdref.pdf` P501–502 |
+| `ixcom/keepNet.qel.j2` | `keepNet.qel` | `[ixcom].keep_nets` 非空 | `keep_nets` | `xecmdref.pdf` P395–396 |
+| `ixcom/stubConfig.j2` | `stubConfig` | `[ixcom].instance_stubs` 非空 | `instance_stubs` | `compileIXCOM.pdf` P40–41 |
+| `ixcom/ixcom_build.csh.j2` | `ixcom_build.csh` | `build --act ixcom\|all` | `emu_host`, `et3confg`, `boards`, `libmaprc`, `top`, `clk_module`, `clk_timescale`, `vaelab_opts`, `wipe_modules`, `instance_stubs`, `opts` | `compileIXCOM.pdf` P19/P40–41/P45–46/P163, `emulator.pdf` P13–15 |
+| `ixcom/xrun_comp.csh.j2` | `xrun_comp.csh` | `build --act xrun\|all` | `opts`, `cpp_files` | `compileIXCOM.pdf` P85–88, P92, P155 |
+| `ixcom/sim.csh.j2` | `sim.csh` | `kemu sim` | `emu_host`, `et3confg`, `db_path`, `opts`, `run_tcl` | `xecmdref.pdf` P243–249, `DebuggingDesigns.pdf` P15/P26–28/P49–50, `compileIXCOM.pdf` P92, `emulator.pdf` P13–15 |
+| `ixcom/run.tcl.j2` | `run.tcl` | `kemu sim` | `db_name`, `tdf_file`, `tcl_file` | `DebuggingDesigns.pdf` P49/P52, `xecmdref.pdf` P246/P614/P673/P821/P830/P836 |
 
 #### 逐模板字段类型与来源说明
 
@@ -94,7 +94,7 @@
    - `instance_stubs` (`list[str]`): `[ixcom].instance_stubs`（非空时模板输出 `-instanceStubFile ./stubConfig`）。
    - `opts` (`list[str]`): `[ixcom].opts`（如 `-64`、`-xmcompile`、`-rtlchk warn|error`、`+tran_relax`、`+tb_import_systf+stop`、`+ignoreSimVerCheck` 等）。
 7. **`ixcom/xrun_comp.csh.j2`**
-   - `opts` (`list[str]`): `[xrun].opts`（模板已固定 `-64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib`）。
+   - `opts` (`list[str]`): `[xrun].opts`（模板固定最小骨架 `-64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib`；项目级参数如 `-dpi`、软件 TB/AVIP 顶层 `-top <sw_top>`、AVIP `.sv` 源文件、`-timescale 1ps/1ps`、`-Wcxx,...`、`-L`/`-I`/`-l`、`-D...`、`-ignr_warnmax` 统一通过 `opts` 传入；注意 `-top` 指软件 TB/AVIP 顶层，不是 `[database].top`；官方两步流见 `compileIXCOM.pdf` P85–P86, P155）。
    - `cpp_files` (`list[str]`): `[xrun].cpp_files`（已按 `emu_root` 解析路径）。
 8. **`ixcom/sim.csh.j2`**
    - `emu_host` (`str`), `et3confg` (`str`): 来自 `[emulator.machines][active]`。
@@ -102,6 +102,7 @@
    - `opts` (`list[str]`): `[sim].opts`（运行期 `xeDebug` 选项，如 `-fsdb`、`-gui`、`--ncsim`、`-xmfatal NOTEXP`、`+AUTOTERM`、`'-sv_lib <so>'`（SA 模式 AVIP 才需要））。
    - `run_tcl` (`str`): 固定传 `'run.tcl'`，模板以 `--input` 传入。
 9. **`ixcom/run.tcl.j2`**
+   - 固定前缀 `debug .` / `host .`（`xeDebug` 不会隐式建立 SA 调试会话与主机上下文，见 `DebuggingDesigns.pdf` P49/P52、`xecmdref.pdf` P246/P614/P673）。
    - `db_name` (`str`): `[database].name`。
    - `tdf_file` (`str`): `[sim].tdf_file`（已解析路径；空串则不渲染 `sdl` 段）。
    - `tcl_file` (`str`): `[sim].tcl_file`（已解析路径；空串则不渲染 `source` 段）。
