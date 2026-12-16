@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os.path
 import shlex
 import subprocess
 from collections.abc import Callable, Sequence
@@ -118,6 +119,16 @@ def _exec_command(cmd: list[str], cwd: Path | None, capture_log: Path | None) ->
     return proc.returncode
 
 
+def _resolve_run_path(path: Path, base: Path | None) -> Path:
+    """Resolve `path` against `base` (or process cwd) into a normalized absolute `Path`."""
+    if path.is_absolute():
+        return Path(os.path.normpath(str(path)))
+    anchor = base if base is not None else Path.cwd()
+    if not anchor.is_absolute():
+        anchor = Path.cwd() / anchor
+    return Path(os.path.normpath(str(anchor / path)))
+
+
 def run_script(
     script_path: Path,
     env_cfg: EnvSection,
@@ -131,49 +142,53 @@ def run_script(
     executor: CommandExecutor | None = None,
 ) -> RunResult:
     """Execute one tcsh script locally or via LSF `bsub`, or return skipped result under `--gen-only`."""
-    task_name = name or script_path.stem
-    cmd = build_exec_command(script_path, env_cfg, job_name=job_name, log_path=log_path)
+    resolved_cwd = _resolve_run_path(cwd, None) if cwd is not None else None
+    resolved_script = _resolve_run_path(script_path, resolved_cwd)
+    resolved_log = _resolve_run_path(log_path, resolved_cwd) if log_path is not None else None
+
+    task_name = name or resolved_script.stem
+    cmd = build_exec_command(resolved_script, env_cfg, job_name=job_name, log_path=resolved_log)
 
     if gen_only:
         return RunResult(
             name=task_name,
-            script_path=script_path,
+            script_path=resolved_script,
             command=tuple(cmd),
             returncode=0,
-            log_path=log_path,
+            log_path=resolved_log,
             skipped=True,
         )
 
-    if not script_path.is_file():
-        raise RunError(f"Script not found: {script_path}")
-    if cwd is not None and not cwd.is_dir():
-        raise RunError(f"Working directory not found: {cwd}")
+    if resolved_cwd is not None and not resolved_cwd.is_dir():
+        raise RunError(f"Working directory not found: {resolved_cwd}")
+    if not resolved_script.is_file():
+        raise RunError(f"Script not found: {resolved_script}")
 
     # Let LSF batch `-oo` own the log file directly to avoid concurrent double-write races.
-    lsf_owns_log = env_cfg.bsub and log_path is not None and "-oo" in cmd
-    if lsf_owns_log and log_path is not None:
+    lsf_owns_log = env_cfg.bsub and resolved_log is not None and "-oo" in cmd
+    if lsf_owns_log and resolved_log is not None:
         try:
-            log_path.parent.mkdir(parents=True, exist_ok=True)
+            resolved_log.parent.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             raise RunError(
-                f"Failed to prepare log directory '{log_path.parent}' for '{task_name}': {exc}"
+                f"Failed to prepare log directory '{resolved_log.parent}' for '{task_name}': {exc}"
             ) from exc
         capture_log: Path | None = None
     else:
-        capture_log = log_path
+        capture_log = resolved_log
 
     active_executor = executor or _exec_command
     try:
-        rc = active_executor(cmd, cwd, capture_log)
+        rc = active_executor(cmd, resolved_cwd, capture_log)
     except OSError as exc:
         raise RunError(f"Failed to launch '{task_name}' ({cmd[0]}): {exc}") from exc
 
     result = RunResult(
         name=task_name,
-        script_path=script_path,
+        script_path=resolved_script,
         command=tuple(cmd),
         returncode=rc,
-        log_path=log_path,
+        log_path=resolved_log,
         skipped=False,
     )
     if check and rc != 0:

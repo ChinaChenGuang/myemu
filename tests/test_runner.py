@@ -172,6 +172,48 @@ class TestRunner(unittest.TestCase):
             self.assertEqual(ctx.exception.failures[0].returncode, 7)
             self.assertIn("failing_now", fail_log.read_text(encoding="utf-8"))
 
+            # Relative script_path & log_path resolve against custom cwd in local, LSF, and gen_only modes
+            rel_script = root / "sub" / "rel.csh"
+            rel_script.parent.mkdir(parents=True)
+            rel_script.write_text("#!/usr/bin/env tcsh\npwd\necho rel_ok\nexit 0\n", encoding="utf-8")
+            rel_log = Path("rel_logs") / "out.log"
+            rel_res = run_script(Path("sub/rel.csh"), _env(bsub=False), cwd=root, log_path=rel_log)
+            self.assertEqual(rel_res.script_path, rel_script)
+            self.assertEqual(rel_res.log_path, root / rel_log)
+            self.assertEqual(rel_res.command, ("tcsh", str(rel_script)))
+            self.assertIn("rel_ok", (root / rel_log).read_text(encoding="utf-8"))
+
+            captured_lsf: list[tuple[list[str], Path | None, Path | None]] = []
+
+            def spy_lsf(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
+                captured_lsf.append((cmd, cwd, capture_log))
+                return 0
+
+            lsf_res = run_script(
+                Path("sub/rel.csh"),
+                _env(bsub=True),
+                cwd=root,
+                log_path=Path("rel_logs/lsf.log"),
+                executor=spy_lsf,
+            )
+            self.assertEqual(lsf_res.script_path, rel_script)
+            self.assertEqual(lsf_res.log_path, root / "rel_logs" / "lsf.log")
+            self.assertIn(str(root / "rel_logs" / "lsf.log"), captured_lsf[0][0])
+            self.assertEqual(captured_lsf[0][1], root)
+            self.assertIsNone(captured_lsf[0][2])
+
+            gen_res = run_script(
+                Path("sub/rel.csh"),
+                _env(bsub=True),
+                cwd=root,
+                log_path=Path("rel_logs/gen.log"),
+                gen_only=True,
+            )
+            self.assertTrue(gen_res.skipped)
+            self.assertEqual(gen_res.script_path, rel_script)
+            self.assertEqual(gen_res.log_path, root / "rel_logs" / "gen.log")
+            self.assertEqual(gen_res.command[-1], str(rel_script))
+
     def test_run_script_missing_script_cwd_or_binary(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

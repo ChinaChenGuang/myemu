@@ -1638,8 +1638,8 @@
       "id": "runner-run_parallel",
       "file": "kemu_src/runner.py",
       "symbol": "run_parallel()",
-      "start_line": 187,
-      "end_line": 266,
+      "start_line": 202,
+      "end_line": 281,
       "tags": [
         "M2",
         "ThreadPoolExecutor",
@@ -1649,21 +1649,21 @@
       "summary": "使用 ThreadPoolExecutor 并发执行多个独立 tcsh 任务（如多模块 vlan/vhan 分析），严格保持输入顺序并汇总全部失败任务。",
       "chunks": [
         {
-          "lines": "187-216",
+          "lines": "202-231",
           "title": "并发数校验、空任务短路与 --gen-only 顺序跳过",
           "what_written": "校验 max_workers 不能是布尔值或小于 1；任务列表为空直接返回 []；若 gen_only=True，直接循环调用 run_script(..., gen_only=True) 返回全部标记 skipped=True 的结果。",
           "what_does": "把非法并发参数和“只生成不执行”场景提前拦截处理，不在 --gen-only 时白白创建线程池。",
           "why_written": "Python 中 isinstance(True, int) 为 True（True==1），显式排除 bool 是严谨边界防御；--gen-only 不涉及任何子进程 IO，顺序返回又快又安全。"
         },
         {
-          "lines": "217-241",
+          "lines": "232-256",
           "title": "工作线程包装器 _run_one（隔离单任务异常）",
           "what_written": "内部嵌套函数 _run_one 调用 run_script(..., check=False) 返回 (RunResult, None)；若中途因脚本缺失等抛出 RunError，捕获并返回一个 returncode=-1 的占位 RunResult 与错误文本。",
           "what_does": "保证线程池里的每个任务要么正常结束拿到返回码，要么被安静记录下错误详情而不立刻炸飞整个池子。",
           "why_written": "如果某个模块脚本缺失直接把异常抛到外层，其余正在运行的 vlan 编译线程会被中途抛弃，工程师一次只能看到一个报错；兜住后可一次性收集所有失败模块。"
         },
         {
-          "lines": "242-266",
+          "lines": "257-281",
           "title": "提交线程池、按原顺序回收并汇总报错",
           "what_written": "取 min(max_workers, len(tasks)) 创建 ThreadPoolExecutor；用列表按 submit 顺序收集 futures，逐个调用 fut.result()；只要 failed_results 非空就抛出附带 failures 元组的 RunError。",
           "what_does": "最多同时跑 max_workers 个子进程，等待所有任务结束后，按传入顺序返回 results；若有失败，一次性列出全部失败模块名称与退出状态码。",
@@ -1682,8 +1682,8 @@
       "id": "runner-run_script",
       "file": "kemu_src/runner.py",
       "symbol": "run_script()",
-      "start_line": 121,
-      "end_line": 184,
+      "start_line": 122,
+      "end_line": 199,
       "tags": [
         "M2",
         "单脚本执行",
@@ -1693,25 +1693,25 @@
       "summary": "执行单个 tcsh 脚本（本地或 LSF bsub），处理 --gen-only 跳过、脚本/工作目录预检、LSF -oo 日志归属及非零状态码报错。",
       "chunks": [
         {
-          "lines": "121-146",
-          "title": "组装命令与 --gen-only 提前返回",
-          "what_written": "推导 task_name；调用 build_exec_command(...) 生成完整 argv 命令列表 cmd；当 gen_only=True 时不检查脚本是否存在也不启动进程，直接返回 skipped=True、returncode=0 的 RunResult。",
-          "what_does": "即便 --gen-only 时还没真正落盘或测试只校验命令拼装，也能安全返回完整计划命令供审计或单测检查。",
-          "why_written": "让 --gen-only 路径与真实执行共用完全同一份 build_exec_command 逻辑，确保演练输出与实跑命令 100% 一致。"
+          "lines": "122-161",
+          "title": "统一规范化 cwd / script_path / log_path，组装命令并处理 --gen-only",
+          "what_written": "第 122-129 行辅助函数 _resolve_run_path() 将相对路径相对 cwd（或进程目录）转为规范绝对 Path；run_script() 入口第 144-149 行统一解析 resolved_cwd / resolved_script / resolved_log；再调用 build_exec_command(...)，若 gen_only=True 直接返回 skipped=True 的 RunResult。",
+          "what_does": "确保无论是本地 tcsh、LSF bsub -oo 还是 --gen-only，script_path、log_path 与执行结果 RunResult 始终指向同一规范绝对路径，不会因自定义 cwd 而发生语义分裂。",
+          "why_written": "若直接把相对 script_path/log_path 交给 is_file() 与 mkdir()（按 Python cwd）后再传给 subprocess.run(..., cwd=cwd)（按子进程 cwd），会出现找错脚本或日志目录建错位置的 bug。"
         },
         {
-          "lines": "147-170",
-          "title": "前置路径预检、LSF -oo 日志独占控制与异常转换",
-          "what_written": "检查 script_path.is_file() 和 cwd.is_dir()；第 147-152 行判断如果处于 bsub 批处理且命令含 '-oo'，Python 仅先创建日志父目录并把 capture_log 设为 None；第 154-158 行通过 executor or _exec_command 运行，并将 OSError 转为 RunError。",
-          "what_does": "区分“Python 重定向标准输出写日志”和“LSF bsub -oo 自己把集群日志写进文件”，防止两边同时打开同一文件写日志产生竞争覆盖。",
-          "why_written": "当 bsub -K -oo job.log 执行时，LSF 会自动将远端节点输出写入 job.log，如果 Python 再把 bsub 自身的回显打开写进同一 job.log 就会互相打架；而若系统没装 tcsh/bsub（FileNotFoundError），转成 RunError 让报错可读。"
+          "lines": "162-185",
+          "title": "前置目录/脚本预检、LSF 日志安全建目录与异常转换",
+          "what_written": "先校验 resolved_cwd.is_dir() 与 resolved_script.is_file()；若处于 bsub 批处理且命令含 '-oo'，在 try/except OSError 内创建 resolved_log.parent 目录（失败转抛带路径的 RunError）并置 capture_log = None；随后调用 active_executor 并将 OSError 转为 RunError。",
+          "what_does": "保证工作目录/脚本缺失、无权限创建日志目录、以及找不到 tcsh/bsub 命令等情况全都统一抛出 RunError，同时防止 Python 与 LSF -oo 竞争写同一日志文件。",
+          "why_written": "此前 LSF 分支的 mkdir 漏在 try 块外，遇到 PermissionError 会漏出原始 OSError；收口后本地与集群两条路径的异常契约完全一致。"
         },
         {
-          "lines": "171-184",
+          "lines": "186-199",
           "title": "封装 RunResult 并在非零退出时抛出 RunError",
-          "what_written": "构造 RunResult(name, script_path, tuple(cmd), rc, log_path, skipped=False)；当 check=True 且 rc != 0 时抛出带有 failures=(result,) 的 RunError。",
-          "what_does": "返回执行记录；单步串行阶段（如 ixcom 编译）默认 check=True 遇错立即中止，而并发调度阶段可传 check=False 先回收全部结果再统一报错。",
-          "why_written": "把失败的 RunResult 挂在 RunError.failures 上，方便上层打印精准的日志路径帮助工程师快速排错。"
+          "what_written": "构造 RunResult(name, resolved_script, tuple(cmd), rc, resolved_log, skipped=False)；当 check=True 且 rc != 0 时抛出带有 failures=(result,) 的 RunError。",
+          "what_does": "返回结构化执行记录；单步串行阶段遇错即止，并发阶段可传 check=False 先汇总结果再统一报错。",
+          "why_written": "把规范化后的路径与退出码一并挂在 RunError.failures 上，便于工程师直接定位失败日志。"
         }
       ],
       "stage": "L4 · tcsh 与 LSF 执行调度 (runner.py)",
@@ -1727,8 +1727,8 @@
       "id": "runner-build_exec_command",
       "file": "kemu_src/runner.py",
       "symbol": "build_exec_command()",
-      "start_line": 75,
-      "end_line": 107,
+      "start_line": 76,
+      "end_line": 108,
       "tags": [
         "M2",
         "LSF bsub",
@@ -1738,14 +1738,14 @@
       "summary": "根据 [env].bsub 决定生成本地 ['tcsh', script] 或完整 LSF bsub argv 命令列表（含 -K、单/多队列 -q、-J、-oo 与额外 bsub_opts）。",
       "chunks": [
         {
-          "lines": "75-85",
+          "lines": "76-86",
           "title": "本地 tcsh 快速分支",
           "what_written": "函数接收 script_path、env_cfg 及可选 keyword 参数 job_name/log_path；如果 env_cfg.bsub 为 False，直接返回 ['tcsh', str(script_path)]。",
           "what_does": "不走集群时保持最简洁的本地 tcsh 调用。",
           "why_written": "本地执行时，日志重定向在 Python subprocess 层打开文件接管，不依赖 tcsh 内部 >& 重定向。"
         },
         {
-          "lines": "86-107",
+          "lines": "87-108",
           "title": "LSF bsub 保留标志互斥校验、多队列语法与命令拼装",
           "what_written": "调用 _parse_bsub_opts(...) 并校验 queues 非空无空白；第 91-95 行校验当 job_name 非空时禁止 bsub_opts 中重复出现 -J，当 log_path 非空时禁止 -o/-oo；随后依次拼装 -K、-q \"q1 q2\"、-J、非交互 -oo、parsed_opts 与 ['tcsh', script_path]。",
           "what_does": "生成可直接传给 subprocess.run(shell=False) 的严谨 argv 列表：1 个队列为 ['-q', 'verif_r8']，多队列生成 ['-q', 'verif_r8 design_r8']，并杜绝参数覆盖或破坏 -oo 日志归属。",
@@ -1764,8 +1764,8 @@
       "id": "runner-parse_bsub_opts",
       "file": "kemu_src/runner.py",
       "symbol": "_parse_bsub_opts()",
-      "start_line": 51,
-      "end_line": 72,
+      "start_line": 52,
+      "end_line": 73,
       "tags": [
         "M2",
         "shlex.split",
@@ -1774,14 +1774,14 @@
       "summary": "用 shlex.split 解析 [env].bsub_opts 中的引号参数，并禁止同时出现 -q 重复队列或 -K 与交互标志冲突。",
       "chunks": [
         {
-          "lines": "51-63",
+          "lines": "52-64",
           "title": "拒绝空白条目、shlex.split 拆词并拦截空引号 Token",
           "what_written": "遍历 raw_opts：先检查 raw.strip() 非空；再调用 shlex.split(raw) 捕获 ValueError 转抛 RunError；第 61-62 行进一步检查 not tokens 或任意 token.strip() 为空时抛 RunError；最后把词元追加到 parsed。",
           "what_does": "把 '-R \"rusage[mem=32000]\"' 拆成独立完整的 ['-R', 'rusage[mem=32000]']，同时拦住 \"''\" / '\"\"' / '\"   \"' / '-R \"\"' 等拆词后变空引号的绕过写法。",
           "why_written": "如果仅校验 raw.strip()，传入 '\"\"' 时 shlex.split 会产生 [''] 并透传空参数给 bsub；拆词后再校验 token 非空才能真正堵住漏洞。"
         },
         {
-          "lines": "65-72",
+          "lines": "66-73",
           "title": "拦截 -q 重复指定与 -K/-Is 互斥",
           "what_written": "如果 queues 非空且 parsed 里出现 '-q' 报错；如果 parsed_set 同时存在 '-K' 和 INTERACTIVE_BSUB_FLAGS（-I/-Is/-Ip）也抛 RunError。",
           "what_does": "在配置检查期就把矛盾的 LSF 参数拦下来，不等 bsub 提交集群时才报错。",
@@ -1799,8 +1799,8 @@
       "id": "runner-exec_command",
       "file": "kemu_src/runner.py",
       "symbol": "_exec_command()",
-      "start_line": 110,
-      "end_line": 118,
+      "start_line": 111,
+      "end_line": 119,
       "tags": [
         "M2",
         "subprocess",
@@ -1809,7 +1809,7 @@
       "summary": "底层命令执行器：直接调用 subprocess.run（禁止 shell=True），按需将 stdout 与 stderr 合并重定向到 UTF-8 日志文件。",
       "chunks": [
         {
-          "lines": "110-118",
+          "lines": "111-119",
           "title": "无 shell 子进程执行与 stdout+stderr 合并落盘",
           "what_written": "接收 cmd、cwd、capture_log。当 capture_log 不为 None 时创建父目录，以 UTF-8 打开文件并将 stdout=fh、stderr=subprocess.STDOUT 传给 subprocess.run(..., check=False)；否则直接透传终端输出。",
           "what_does": "启动子进程等待完成并返回整数退出码 returncode；所有工具报错与普通输出按时间序完整保留在同一 log 文件中。",
@@ -1824,8 +1824,8 @@
       "id": "runner-dataclasses",
       "file": "kemu_src/runner.py",
       "symbol": "RunTask & RunResult 数据结构",
-      "start_line": 29,
-      "end_line": 48,
+      "start_line": 30,
+      "end_line": 49,
       "tags": [
         "M2",
         "@dataclass(frozen=True)",
@@ -1834,7 +1834,7 @@
       "summary": "定义并发任务的只读输入描述 RunTask 与执行结果审计对象 RunResult。",
       "chunks": [
         {
-          "lines": "29-48",
+          "lines": "30-49",
           "title": "不可变任务定义 RunTask 与结果审计 RunResult",
           "what_written": "两个类都带 @dataclass(frozen=True)。RunTask 保存 name、script_path、cwd、log_path、job_name；RunResult 记录 name、script_path、command（不可变元组）、returncode、log_path 与 skipped 布尔标记。",
           "what_does": "把零散的脚本路径、日志路径、命令与执行状态打包成结构化、可安全跨线程传递的对象。",
@@ -1849,8 +1849,8 @@
       "id": "runner-error",
       "file": "kemu_src/runner.py",
       "symbol": "RunError",
-      "start_line": 20,
-      "end_line": 25,
+      "start_line": 21,
+      "end_line": 26,
       "tags": [
         "M2",
         "自定义异常",
@@ -1859,7 +1859,7 @@
       "summary": "脚本执行失败或并发批次中有任务失败时抛出的异常，附带不可变的 failures 结果元组。",
       "chunks": [
         {
-          "lines": "20-25",
+          "lines": "21-26",
           "title": "附带 failures 元组的 RunError",
           "what_written": "继承 RuntimeError 并自定义 __init__，接收 message 与只读 keyword 参数 failures（默认空元组 ()），挂载到 self.failures。",
           "what_does": "抛异常的同时把一个或多个失败任务的 RunResult（包含退出码、日志路径、执行命令）一并交给外层调用方。",
@@ -1875,7 +1875,7 @@
       "file": "kemu_src/runner.py",
       "symbol": "模块头 / 类型别名 / LSF 状态常量",
       "start_line": 1,
-      "end_line": 18,
+      "end_line": 19,
       "tags": [
         "M2",
         "标准库",
@@ -1884,7 +1884,7 @@
       "summary": "仅依赖 Python 标准库（shlex/subprocess/ThreadPoolExecutor），声明执行器回调签名类型与 LSF 同步/交互标志集合。",
       "chunks": [
         {
-          "lines": "1-18",
+          "lines": "1-19",
           "title": "标准库导入、CommandExecutor 类型别名与同步标志集",
           "what_written": "导入 shlex、subprocess、ThreadPoolExecutor、dataclass、Path 和 EnvSection；定义 CommandExecutor = Callable[[list[str], Path | None, Path | None], int]；定义 INTERACTIVE_BSUB_FLAGS（-I/-Is/-Ip）和 SYNC_BSUB_FLAGS。",
           "what_does": "零外部包完成进程调度封装，用类型别名约束测试可注入的假执行器签名，并集中定义哪些 bsub 标志本身就是同步等待的。",
@@ -2359,7 +2359,7 @@
       "file": "tests/test_runner.py",
       "symbol": "真实 tcsh 执行、并发屏障、多失败汇总与 LSF 日志防竞争测试",
       "start_line": 153,
-      "end_line": 298,
+      "end_line": 340,
       "stage": "L5 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -2376,14 +2376,14 @@
       "summary": "拉起系统真实 /usr/bin/tcsh 测试成功与 exit 7，利用 Barrier 验证真并发、汇总多失败结果，并检验 LSF -oo 日志归属。",
       "chunks": [
         {
-          "lines": "153-191",
+          "lines": "153-233",
           "title": "真实 tcsh 子进程执行与缺失脚本/目录/可执行文件处理",
           "what_written": "写入真实 '#!/usr/bin/env tcsh' 成功脚本与 exit 7 失败脚本直接执行，校验 stdout 落盘到 log_path 且退出码 7 触发含 failures 的 RunError；接着测试缺脚本、缺 cwd 与 FileNotFoundError。",
           "what_does": "真刀真枪验证 runner.py 与操作系统 tcsh 的实际对接和日志捕获能力。",
           "why_written": "光用 mock 测subprocess 可能漏掉文件描述符关闭或 stderr 合并问题，实跑两个最小 tcsh 脚本最有说服力。"
         },
         {
-          "lines": "193-298",
+          "lines": "235-340",
           "title": "Threading Barrier 真并发验证、多失败有序汇总与 LSF 日志防竞争",
           "what_written": "L177-200 用 3 线程 Barrier(3) 验证三个任务必须同时抵达才算通过；L202-233 混合正常、exit 3、缺失脚本、exit 9 断言一次抛出包含全部 3 个有序失败项的 RunError；L235-259 对比验证 batch bsub 传入 capture_log=None 而 -Is 传入文件路径。",
           "what_does": "从并发性（非假并发顺序跑）、异常完整性、以及批处理日志零竞争三个维度守住调度器质量。",
