@@ -1,0 +1,318 @@
+#!/usr/bin/env python3
+"""Offline deployment bundler for KEMU targeting Rocky 8 + csh/tcsh servers.
+
+Creates a self-contained `.tar.gz` bundle under `dist/` (or `--out-dir`) containing:
+- `deploy.csh` (rootless installer + `setup_kemu.csh` generator + self-test)
+- `kemu`, `kemu_src/`, `templates/`, `tools/emu_gen_computefarm`, `examples/`, runtime `tests/`
+- Pure-Python vendored `jinja2` + `markupsafe` under `vendor/` (no `.so` binaries or `pip` needed)
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+from datetime import datetime
+from pathlib import Path
+
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+_BUNDLE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_EXCLUDED_RUNTIME_TESTS = frozenset({"test_build_dict.py", "test_deploy.py"})
+_EXECUTABLE_REL_PATHS = frozenset({"deploy.csh", "kemu", "tools/emu_gen_computefarm"})
+
+
+class DeployPackError(ValueError):
+    """Raised when deployment packaging inputs, dependencies, or I/O checks fail."""
+
+
+def validate_bundle_name(name: str) -> str:
+    """Validate canonical tarball stem (`[A-Za-z0-9._-]+`, rejecting `.` or `..`)."""
+    if not isinstance(name, str) or not name or name in {".", ".."} or not _BUNDLE_NAME_RE.fullmatch(name):
+        raise DeployPackError(
+            f"Invalid bundle name '{name}': expected non-empty [A-Za-z0-9._-]+ without path separators"
+        )
+    return name
+
+
+def default_bundle_name(now: datetime | None = None) -> str:
+    """Build timestamped bundle name `kemu_deploy_<YYMMDDHHMM>`."""
+    ts = (now or datetime.now()).strftime("%y%m%d%H%M")
+    return f"kemu_deploy_{ts}"
+
+
+def _locate_package_dir(pkg_name: str) -> Path:
+    """Locate an installed Python package directory without modifying system files."""
+    spec = importlib.util.find_spec(pkg_name)
+    if spec is None or not spec.submodule_search_locations:
+        raise DeployPackError(f"Required package '{pkg_name}' is not installed in {sys.executable}")
+    pkg_dir = Path(next(iter(spec.submodule_search_locations))).resolve()
+    if not pkg_dir.is_dir():
+        raise DeployPackError(f"Package directory for '{pkg_name}' does not exist: {pkg_dir}")
+    return pkg_dir
+
+
+def collect_vendor_packages(staging_vendor_dir: Path) -> list[str]:
+    """Copy pure-Python `jinja2` and `markupsafe` into `vendor/` and verify `python -I` import."""
+    staging_vendor_dir.mkdir(parents=True, exist_ok=True)
+    ignore = shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo", "*.so", "*.pyd", "*.egg-info")
+    collected: list[str] = []
+
+    for pkg_name in ("jinja2", "markupsafe"):
+        src_dir = _locate_package_dir(pkg_name)
+        dst_dir = staging_vendor_dir / pkg_name
+        shutil.copytree(src_dir, dst_dir, ignore=ignore, dirs_exist_ok=False)
+        for path in sorted(dst_dir.rglob("*")):
+            if path.is_file():
+                collected.append(f"vendor/{pkg_name}/{path.relative_to(dst_dir).as_posix()}")
+
+    if not (staging_vendor_dir / "markupsafe" / "_native.py").is_file():
+        raise DeployPackError("Pure-Python fallback 'markupsafe/_native.py' is missing from vendor tree")
+
+    # Verify the pure-Python vendor directory works under isolated mode (-I) with no site-packages.
+    verify_code = (
+        "import sys; "
+        f"sys.path.insert(0, {str(staging_vendor_dir)!r}); "
+        "import jinja2, markupsafe; "
+        "assert jinja2.Template('{{ x }}').render(x='ok') == 'ok'"
+    )
+    res = subprocess.run(
+        [sys.executable, "-I", "-B", "-c", verify_code],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        detail = res.stderr.strip() or res.stdout.strip() or f"exit {res.returncode}"
+        raise DeployPackError(f"Pure-Python vendored jinja2/markupsafe check failed: {detail}")
+
+    return collected
+
+
+def _render_deploy_readme(bundle_name: str, *, include_vendor: bool) -> str:
+    """Return concise Rocky 8 csh/tcsh deployment instructions for the unpacked bundle."""
+    deps_note = (
+        "Pure-Python jinja2/markupsafe are bundled offline under ./vendor/."
+        if include_vendor
+        else "Bundled without ./vendor/; target Python must already provide jinja2."
+    )
+    return (
+        f"KEMU Offline Deploy Bundle ({bundle_name})\n"
+        "Target OS/Shell: Rocky Linux 8 / csh or tcsh\n"
+        f"Dependencies: {deps_note}\n\n"
+        "Quick Deploy (no root required):\n"
+        f"  tar -xzf {bundle_name}.tar.gz\n"
+        f"  cd {bundle_name}\n"
+        "  ./deploy.csh --prefix /path/to/install_kemu\n"
+        "  # Optional: pass --python /path/to/python3.11+ if Python >=3.11 is not on PATH\n\n"
+        "Activate & Run in csh/tcsh:\n"
+        "  source /path/to/install_kemu/setup_kemu.csh\n"
+        "  kemu help\n"
+        "  kemu build --db <your_db.toml> --comdir <comdir> --act all --gen-only\n"
+    )
+
+
+def _copy_file(src: Path, dst: Path) -> None:
+    if not src.is_file():
+        raise DeployPackError(f"Required runtime file missing: {src}")
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dst)
+
+
+def stage_deploy_tree(
+    repo_root: Path,
+    staging_root: Path,
+    *,
+    bundle_name: str,
+    include_vendor: bool = True,
+) -> list[str]:
+    """Assemble clean KEMU runtime, installer, tests, and optional vendor packages into `staging_root`."""
+    staging_root.mkdir(parents=True, exist_ok=True)
+    staged: list[str] = []
+
+    root_files: list[tuple[Path, str]] = [
+        (repo_root / "tools" / "deploy.csh", "deploy.csh"),
+        (repo_root / "kemu", "kemu"),
+        (repo_root / "pyproject.toml", "pyproject.toml"),
+        (repo_root / "TOML_SPEC.md", "TOML_SPEC.md"),
+        (repo_root / "TEMPLATE_SPEC.md", "TEMPLATE_SPEC.md"),
+        (repo_root / "examples" / "ixcom_database.toml", "examples/ixcom_database.toml"),
+        (repo_root / "tools" / "emu_gen_computefarm", "tools/emu_gen_computefarm"),
+    ]
+    for src, rel in root_files:
+        _copy_file(src, staging_root / rel)
+        staged.append(rel)
+
+    readme_rel = "DEPLOY_README.txt"
+    (staging_root / readme_rel).write_text(
+        _render_deploy_readme(bundle_name, include_vendor=include_vendor),
+        encoding="utf-8",
+    )
+    staged.append(readme_rel)
+
+    kemu_src_dir = repo_root / "kemu_src"
+    py_files = sorted(kemu_src_dir.glob("*.py"))
+    if not py_files:
+        raise DeployPackError(f"No Python modules found under {kemu_src_dir}")
+    for src in py_files:
+        rel = f"kemu_src/{src.name}"
+        _copy_file(src, staging_root / rel)
+        staged.append(rel)
+
+    templates_dir = repo_root / "templates"
+    j2_files = sorted(templates_dir.rglob("*.j2"))
+    if not j2_files:
+        raise DeployPackError(f"No Jinja2 templates found under {templates_dir}")
+    for src in j2_files:
+        rel = f"templates/{src.relative_to(templates_dir).as_posix()}"
+        _copy_file(src, staging_root / rel)
+        staged.append(rel)
+
+    tests_dir = repo_root / "tests"
+    test_files = sorted(
+        p for p in tests_dir.glob("test_*.py") if p.name not in _EXCLUDED_RUNTIME_TESTS
+    )
+    if not test_files:
+        raise DeployPackError(f"No runtime unit test files found under {tests_dir}")
+    for src in test_files:
+        rel = f"tests/{src.name}"
+        _copy_file(src, staging_root / rel)
+        staged.append(rel)
+
+    if include_vendor:
+        staged.extend(collect_vendor_packages(staging_root / "vendor"))
+
+    return sorted(staged)
+
+
+def _normalize_tarinfo(info: tarfile.TarInfo, rel_inside_bundle: str) -> tarfile.TarInfo:
+    """Apply clean portable POSIX permissions in the tarball regardless of local umask."""
+    if info.isdir():
+        info.mode = 0o755
+    elif rel_inside_bundle in _EXECUTABLE_REL_PATHS:
+        info.mode = 0o755
+    else:
+        info.mode = 0o644
+    return info
+
+
+def build_deploy_tarball(
+    repo_root: Path,
+    out_dir: Path,
+    bundle_name: str,
+    *,
+    include_vendor: bool = True,
+) -> Path:
+    """Stage bundle files in a temp workspace and atomically write `<out_dir>/<bundle_name>.tar.gz`."""
+    clean_name = validate_bundle_name(bundle_name)
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise DeployPackError(f"Failed to prepare output directory '{out_dir}': {exc}") from exc
+
+    final_path = out_dir / f"{clean_name}.tar.gz"
+    tmp_path: Path | None = None
+
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            bundle_dir = Path(tmp) / clean_name
+            stage_deploy_tree(
+                repo_root,
+                bundle_dir,
+                bundle_name=clean_name,
+                include_vendor=include_vendor,
+            )
+
+            with tempfile.NamedTemporaryFile(
+                dir=out_dir,
+                prefix=f".{clean_name}.",
+                suffix=".tar.gz.tmp",
+                delete=False,
+            ) as tmp_f:
+                tmp_path = Path(tmp_f.name)
+
+            with tarfile.open(tmp_path, "w:gz") as tf:
+                tf.add(
+                    bundle_dir,
+                    arcname=clean_name,
+                    recursive=False,
+                    filter=lambda ti: _normalize_tarinfo(ti, ""),
+                )
+                for item in sorted(bundle_dir.rglob("*")):
+                    rel = item.relative_to(bundle_dir).as_posix()
+                    tf.add(
+                        item,
+                        arcname=f"{clean_name}/{rel}",
+                        recursive=False,
+                        filter=lambda ti, r=rel: _normalize_tarinfo(ti, r),
+                    )
+
+            os.chmod(tmp_path, 0o644)
+            os.replace(tmp_path, final_path)
+            tmp_path = None
+    except OSError as exc:
+        raise DeployPackError(f"Failed to write deploy tarball '{final_path}': {exc}") from exc
+    finally:
+        if tmp_path is not None and tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+
+    return final_path
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Construct rigid CLI parser with canonical flags only."""
+    parser = argparse.ArgumentParser(
+        prog="emu_pack_deploy",
+        description="Package KEMU into an offline Rocky 8 csh/tcsh deployment tarball",
+        allow_abbrev=False,
+    )
+    parser.add_argument(
+        "--out-dir",
+        default="dist",
+        help="Output directory for tarball (relative paths resolved from repo root; default: dist)",
+    )
+    parser.add_argument(
+        "--name",
+        default="",
+        help="Bundle archive base name (default: kemu_deploy_<YYMMDDHHMM>)",
+    )
+    parser.add_argument(
+        "--no-vendor",
+        action="store_true",
+        help="Exclude pure-Python jinja2/markupsafe vendor packages from the tarball",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Parse arguments, build the Rocky 8 csh deployment tarball, and report output path."""
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    raw_out = Path(args.out_dir)
+    out_dir = raw_out if raw_out.is_absolute() else (_REPO_ROOT / raw_out)
+    bundle_name = args.name if args.name else default_bundle_name()
+
+    try:
+        tar_path = build_deploy_tarball(
+            _REPO_ROOT,
+            out_dir,
+            bundle_name,
+            include_vendor=not args.no_vendor,
+        )
+    except DeployPackError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+
+    size_kb = tar_path.stat().st_size / 1024.0
+    print(f"OK: packaged {tar_path} ({size_kb:.1f} KiB)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

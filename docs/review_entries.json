@@ -394,27 +394,28 @@
       "file": "kemu",
       "symbol": "可执行入口脚本 ./kemu",
       "start_line": 1,
-      "end_line": 16,
+      "end_line": 19,
       "tags": [
         "入口脚本",
         "Shebang",
-        "sys.path"
+        "sys.path",
+        "离线 vendor"
       ],
-      "summary": "免安装直接运行的仓库入口脚本：支持穿透软链接定位仓库根目录并将退出码原样交给 Shell。",
+      "summary": "免安装直接运行的仓库入口脚本：穿透软链接定位仓库根目录、按需加载离线 `vendor/` 纯 Python 依赖并将退出码交给 Shell。",
       "chunks": [
         {
-          "lines": "1-11",
-          "title": "Shebang 声明与通过 __file__.resolve() 注入 sys.path",
-          "what_written": "#!/usr/bin/env python3 寻找环境 Python；用 Path(__file__).resolve().parent 取得仓库根目录 _REPO_ROOT 并 insert(0, ...) 插到 sys.path 最前面。",
-          "what_does": "即使把 ./kemu 软链接到 ~/bin/kemu 并在任意路径调用，也能精确优先加载本仓库下的 kemu_src。",
-          "why_written": "这里故意使用 .resolve() 穿透软链接（与 db_config 路径保留软链接目的相反），且插到 0 位防止误加载环境中旧版同名包。"
+          "lines": "1-14",
+          "title": "Shebang 声明、离线 vendor/ 与 _REPO_ROOT sys.path 注入",
+          "what_written": "#!/usr/bin/env python3 启动；用 Path(__file__).resolve().parent 取得根目录 _REPO_ROOT，若存在 vendor/ 目录则插到 sys.path[0]，再把 _REPO_ROOT 插到 sys.path[0]。",
+          "what_does": "即使在无 pip 离线服务器（通过 vendor/ 随包自带 jinja2/markupsafe）或软链接调用场景，也能优先且隔离地加载本体代码与依赖。",
+          "why_written": "先插 vendor 再插 _REPO_ROOT，使得 sys.path 顺序为 [_REPO_ROOT, _VENDOR_DIR, ...]，既不干扰开发环境，又实现零外网离线运行。"
         },
         {
-          "lines": "13-16",
+          "lines": "16-19",
           "title": "导入并运行 main()，透传进程退出码",
           "what_written": "导入 kemu_src.cli.main；在 if __name__ == '__main__': 保护下执行 raise SystemExit(main())。",
           "what_does": "把 main() 返回的 0/1/2 整数退出码精准传给 tcsh ($status) 或 bash ($?)。",
-          "why_written": "支持免安装直接跑 ./kemu，与 pyproject.toml 安装式入口共享同一份 main()。"
+          "why_written": "支持免安装直接跑 ./kemu，与部署后的 bin/kemu 包装脚本共享同一份 main()。"
         }
       ],
       "stage": "L0 · 项目入口与打包配置",
@@ -2538,6 +2539,99 @@
       ]
     },
     {
+      "id": "deploy-pack_main",
+      "file": "tools/emu_pack_deploy",
+      "symbol": "build_parser() & main()",
+      "start_line": 267,
+      "end_line": 318,
+      "stage": "L5 · 离线部署打包与 Rocky 8 csh 安装 (tools/)",
+      "depth": 0,
+      "calls": [
+        "deploy-build_tarball"
+      ],
+      "tags": [
+        "部署打包",
+        "Rocky 8",
+        "Strict over flexible"
+      ],
+      "summary": "离线发布包命令行入口：构造刚性参数解析器（--out-dir / --name / --no-vendor），调用 build_deploy_tarball 产出 .tar.gz。",
+      "chunks": [
+        {
+          "lines": "267-318",
+          "title": "刚性参数解析与打包主流程",
+          "what_written": "build_parser(allow_abbrev=False) 定义 --out-dir（默认 dist）、--name（默认 kemu_deploy_<YYMMDDHHMM>）和 --no-vendor；main() 解析路径并调用 build_deploy_tarball，DeployPackError 统一转成 stderr ERROR 并返回退出码 2。",
+          "what_does": "一键将 KEMU 运行时、deploy.csh、自测用例及纯 Python jinja2/markupsafe 打成干净的 .tar.gz，可直接拷上无网 Rocky 8 服务器解压部署。",
+          "why_written": "与全仓库保持一致的 allow_abbrev=False 与退出码 2 约定，方便 CI 或工程师本地随时产出可验证发布包。"
+        }
+      ]
+    },
+    {
+      "id": "deploy-build_tarball",
+      "file": "tools/emu_pack_deploy",
+      "symbol": "collect_vendor_packages / stage_deploy_tree / build_deploy_tarball",
+      "start_line": 1,
+      "end_line": 264,
+      "stage": "L5 · 离线部署打包与 Rocky 8 csh 安装 (tools/)",
+      "depth": 1,
+      "calls": [],
+      "tags": [
+        "纯 Python vendor",
+        "原子写盘",
+        "POSIX 权限"
+      ],
+      "summary": "离线收集纯 Python 版 jinja2/markupsafe（剔除 .so/__pycache__ 并用 python -I -B 复核）、筛选运行时目录并原子写出 0755/0644 tar.gz。",
+      "chunks": [
+        {
+          "lines": "1-95",
+          "title": "包名校验与离线纯 Python vendor 收集（含 python -I -B 验证）",
+          "what_written": "validate_bundle_name 锁死 [A-Za-z0-9._-]+；collect_vendor_packages 拷贝 jinja2 与 markupsafe 并忽略 __pycache__/*.pyc/*.so，确认 markupsafe/_native.py 存在后，用 python -I -B 隔离验证模板渲染。",
+          "what_does": "保证打进包里的依赖跨 Python 3.11+ 小版本与 Linux 发行版（Ubuntu -> Rocky 8）零二进制 ABI 兼容问题，且绝不残留字节码垃圾。",
+          "why_written": "开发机上的 markupsafe/_speedups.*.so 与 Rocky 8 Python ABI 不一定匹配；markupsafe 原生自带纯 Python _native.py，去掉 .so 反而跨平台 100% 稳定。"
+        },
+        {
+          "lines": "97-264",
+          "title": "目录清理筛选、DEPLOY_README 生成与原子写 tar.gz",
+          "what_written": "stage_deploy_tree 只复制 deploy.csh、kemu、kemu_src、templates、tools/emu_gen_computefarm、examples、6 个运行时测试与 vendor/；build_deploy_tarball 用 NamedTemporaryFile + _normalize_tarinfo 设 0755/0644 权限再 os.replace。",
+          "what_does": "排除 .git/docs/__pycache__/Makefile/TAGS 等非运行期文件，写盘失败绝不留半截压缩包。",
+          "why_written": "确保解包后即可直接运行 deploy.csh 且自带完整的离线服务器自测能力。"
+        }
+      ]
+    },
+    {
+      "id": "deploy-csh",
+      "file": "tools/deploy.csh",
+      "symbol": "Rocky 8 csh/tcsh 无 root 部署脚本 (deploy.csh)",
+      "start_line": 1,
+      "end_line": 264,
+      "stage": "L5 · 离线部署打包与 Rocky 8 csh 安装 (tools/)",
+      "depth": 1,
+      "calls": [
+        "kemu-entrypoint"
+      ],
+      "tags": [
+        "tcsh",
+        "Rocky 8",
+        "无 root 安装"
+      ],
+      "summary": "纯 csh/tcsh 部署脚本：自动探测 Python >= 3.11（避开 Rocky 8 默认 3.6）、幂等安装到 --prefix、生成 bin/ 包装器与 setup_kemu.csh，并运行安装后全量自测。",
+      "chunks": [
+        {
+          "lines": "1-125",
+          "title": "参数解析、tcsh 检查、自覆写保护与 Python >= 3.11 探测",
+          "what_written": "用 while + switch 严格解析 --prefix / --python / --skip-test / --help；校验 tcsh 存在、ABS_PREFIX != SCRIPT_DIR，并在未传 --python 时依次探测 python3.12/3.11/3.13/python3 满足 sys.version_info >= (3, 11)。",
+          "what_does": "Rocky 8 默认 python3 是 3.6，未命中 >=3.11 时立刻报错提示传入 --python /path/to/python3.11 并返回退出码 2。",
+          "why_written": "纯 csh/tcsh 编写避免依赖 bash 环境，且在动任何目标目录前把路径与版本前置检查全部做完。"
+        },
+        {
+          "lines": "127-264",
+          "title": "幂等清理复制、bin/ 包装脚本、setup_kemu.csh 与安装后全量自测",
+          "what_written": "先清理旧托管子目录再拷贝新版本；在 bin/ 生成显式 exec \"$ABS_PYTHON\" 的 kemu/emu_gen_computefarm 包装；生成 $?PATH 防护的 setup_kemu.csh（含 rehash）；最后在子 shell 中执行 unittest 与 --gen-only 冒烟测试。",
+          "what_does": "免除 Linux 127 字节 shebang 截断风险与用户环境污染，部署完成即可在 Rocky 8 csh 中 source setup_kemu.csh && kemu help 使用。",
+          "why_written": "每次重新部署自动清除旧托管目录下的陈旧文件（idempotent redeploy），并用子 shell setenv PYTHONPATH 运行自测以保持调用者当前 shell 干净。"
+        }
+      ]
+    },
+    {
       "id": "test_cli-header",
       "file": "tests/test_cli.py",
       "symbol": "CLI 测试脚手架与 TestCli 类",
@@ -3107,6 +3201,41 @@
           "what_written": "先后两次运行 run_ixcom_stage 确认清空配置后旧 tieNet/keepNet/compilerOptions/stubConfig 自动删除；验证 run_build --act all 按 analysis->ixcom->xrun 执行且 ixcom 失败不跑 xrun；最后通过 cli_main 实跑 --gen-only 校验产出文件、+x 权限及错误退出码 2。",
           "what_does": "覆盖从 Python API 到 ./kemu build 命令行的完整 M3 闭环。",
           "why_written": "端到端验证确保 cli.py 与 build.py 的接缝、退出码和磁盘权限与计划零偏差。"
+        }
+      ]
+    },
+    {
+      "id": "test_deploy-all",
+      "file": "tests/test_deploy.py",
+      "symbol": "TestDeploy 离线打包与 tcsh 端到端部署测试",
+      "start_line": 1,
+      "end_line": 234,
+      "stage": "L6 · 单元测试代码解析 (tests/)",
+      "depth": 0,
+      "calls": [
+        "deploy-pack_main",
+        "deploy-csh"
+      ],
+      "tags": [
+        "部署测试",
+        "tcsh 端到端",
+        "python -I"
+      ],
+      "summary": "验证离线压缩包结构洁净（无 .so/__pycache__/仓库杂项）、真实 tcsh 解包部署与 62 项运行期自测、setup_kemu.csh 环境注入及幂等重部署。",
+      "chunks": [
+        {
+          "lines": "1-78",
+          "title": "打包产物内容、0755 权限、禁止杂项与非法包名测试",
+          "what_written": "subprocess 运行 tools/emu_pack_deploy 后逐项检查 tar 成员权限、vendor/jinja2 与 markupsafe/_native.py 存在性，并断言不含 __pycache__ / .so / .git / Makefile / TAGS 等；测试非法 --name 返回 2。",
+          "what_does": "锁死发布包纯净度与可执行权限。",
+          "why_written": "避免把本地二进制 .so 或开发临时文件打进服务器压缩包。"
+        },
+        {
+          "lines": "80-234",
+          "title": "真实 tcsh 端到端解包安装、setup_kemu.csh、python -I 与错误/幂等测试",
+          "what_written": "解压包后用 tcsh -f 运行 deploy.csh，验证 62 项部署自测与 --gen-only 冒烟；新起 tcsh source setup_kemu.csh 执行 kemu help/build；用 python -I 验证 vendor 脱离 site-packages 可独立工作；最后测 --help / 非法参数返回 2 及覆盖重装清理陈旧文件。",
+          "what_does": "完全模拟 Rocky 8 csh 真实上机部署流程并守住全部边界退出码。",
+          "why_written": "tcsh 语法与 heredoc 转义极易出错，真实拉起 tcsh 跑通闭环最有保障。"
         }
       ]
     },
@@ -3704,6 +3833,27 @@
       "lines": "",
       "scenario": "通过 cli.main 执行 build --act all --gen-only 及非法空白 --comdir",
       "expected": "正常生成可执行构建脚本与 libmap.rc 返回 0，空白 --comdir 返回退出码 2"
+    },
+    {
+      "suite": "tests/test_deploy.py",
+      "name": "test_pack_deploy_creates_clean_offline_tarball_without_so_or_junk",
+      "lines": "",
+      "scenario": "运行 tools/emu_pack_deploy 生成离线发布包并传入非法 --name",
+      "expected": "tar.gz 权限与纯 Python vendor 完备且零 .so/__pycache__/杂项，非法 --name 返回退出码 2"
+    },
+    {
+      "suite": "tests/test_deploy.py",
+      "name": "test_deploy_csh_end_to_end_unpack_install_and_selftest",
+      "lines": "",
+      "scenario": "解压 tar.gz 后用真实 tcsh 执行 deploy.csh 安装、加载 setup_kemu.csh 并跑 build --gen-only",
+      "expected": "安装自测全通过，source setup_kemu.csh 可直接调用 kemu，且 python -I 可从 vendor 加载依赖"
+    },
+    {
+      "suite": "tests/test_deploy.py",
+      "name": "test_deploy_csh_cli_errors_and_redeploy_idempotency",
+      "lines": "",
+      "scenario": "测试 deploy.csh --help、缺 --prefix/未知选项/自覆写/坏 python 报错，以及向已安装目录覆盖重部署",
+      "expected": "--help 返回 0，4 种错误场景返回 2，覆盖重部署自动清除托管目录下的陈旧文件"
     }
   ],
   "glossary": [

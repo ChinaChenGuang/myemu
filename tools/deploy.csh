@@ -1,0 +1,264 @@
+#!/usr/bin/env tcsh
+# Rootless deployment script for KEMU on Rocky 8 (csh/tcsh).
+# Installs runtime sources, templates, tools, vendored dependencies, and wrappers
+# into --prefix, emits setup_kemu.csh, and optionally runs post-deploy tests.
+
+set PREFIX = ""
+set PY_BIN = ""
+set SKIP_TEST = 0
+
+set i = 1
+set argc = $#argv
+while ( $i <= $argc )
+    set arg = "$argv[$i]"
+    switch ( "$arg" )
+        case "--help":
+            echo "Usage: ./deploy.csh --prefix <install_dir> [--python <python3.11+>] [--skip-test]"
+            echo ""
+            echo "Options:"
+            echo "  --prefix <dir>     Target installation directory (created if missing, no root required)"
+            echo "  --python <bin>     Explicit Python 3.11+ interpreter path (auto-detected if omitted)"
+            echo "  --skip-test        Skip post-deploy unittest and --gen-only smoke verification"
+            echo "  --help             Show this help message"
+            exit 0
+        case "--prefix":
+            @ i += 1
+            if ( $i > $argc ) then
+                echo "ERROR: --prefix requires a directory argument"
+                exit 2
+            endif
+            set PREFIX = "$argv[$i]"
+            breaksw
+        case "--python":
+            @ i += 1
+            if ( $i > $argc ) then
+                echo "ERROR: --python requires a Python interpreter path"
+                exit 2
+            endif
+            set PY_BIN = "$argv[$i]"
+            breaksw
+        case "--skip-test":
+            set SKIP_TEST = 1
+            breaksw
+        default:
+            echo "ERROR: Unknown option or unexpected argument: $arg"
+            echo "Run './deploy.csh --help' for usage."
+            exit 2
+    endsw
+    @ i += 1
+end
+
+if ( "$PREFIX" == "" ) then
+    echo "ERROR: --prefix is required (e.g. ./deploy.csh --prefix /proj/emu/kemu)"
+    exit 2
+endif
+
+which tcsh >& /dev/null
+if ( $status != 0 ) then
+    echo "ERROR: 'tcsh' not found in PATH; KEMU generated scripts require tcsh"
+    exit 2
+endif
+
+set _RAW_DIR = `dirname "$0"`
+if ( $status != 0 ) then
+    echo "ERROR: Failed to determine script directory from '$0'"
+    exit 2
+endif
+set SCRIPT_DIR = `cd "$_RAW_DIR" && pwd`
+if ( $status != 0 ) then
+    echo "ERROR: Failed to resolve absolute directory for '$_RAW_DIR'"
+    exit 2
+endif
+
+if ( ! -f "$SCRIPT_DIR/kemu" || ! -d "$SCRIPT_DIR/kemu_src" || ! -d "$SCRIPT_DIR/templates" ) then
+    echo "ERROR: Incomplete KEMU payload in '$SCRIPT_DIR'; run from unpacked deploy directory"
+    exit 2
+endif
+
+mkdir -p "$PREFIX"
+if ( $status != 0 ) then
+    echo "ERROR: Failed to create install directory '$PREFIX'"
+    exit 2
+endif
+set ABS_PREFIX = `cd "$PREFIX" && pwd`
+if ( $status != 0 ) then
+    echo "ERROR: Failed to resolve install directory '$PREFIX'"
+    exit 2
+endif
+
+if ( "$ABS_PREFIX" == "$SCRIPT_DIR" ) then
+    echo "ERROR: --prefix ('$ABS_PREFIX') must differ from unpacked source directory ('$SCRIPT_DIR')"
+    exit 2
+endif
+
+# Probe a Python >= 3.11 interpreter on Rocky 8 (system default python3 is 3.6)
+if ( "$PY_BIN" == "" ) then
+    foreach cand ( python3.12 python3.11 python3.13 python3 )
+        which "$cand" >& /dev/null
+        if ( $status == 0 ) then
+            "$cand" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' >& /dev/null
+            if ( $status == 0 ) then
+                set PY_BIN = "$cand"
+                break
+            endif
+        endif
+    end
+    if ( "$PY_BIN" == "" ) then
+        echo "ERROR: No Python >= 3.11 interpreter found in PATH (Rocky 8 default python3 is 3.6)."
+        echo "       Pass --python /path/to/python3.11 (or load your Python module first)."
+        exit 2
+    endif
+else
+    "$PY_BIN" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' >& /dev/null
+    if ( $status != 0 ) then
+        echo "ERROR: '$PY_BIN' is missing, not executable, or older than Python 3.11"
+        exit 2
+    endif
+endif
+
+set ABS_PYTHON = `"$PY_BIN" -c 'import os, sys; print(os.path.realpath(sys.executable))'`
+if ( $status != 0 || "$ABS_PYTHON" == "" ) then
+    echo "ERROR: Failed to resolve real path of Python interpreter '$PY_BIN'"
+    exit 2
+endif
+
+echo "Installing KEMU into: $ABS_PREFIX"
+echo "Using Python (>=3.11): $ABS_PYTHON"
+
+# Remove managed subdirectories first so upgrades never leave stale files behind
+foreach managed_dir ( kemu_src templates tools vendor tests examples bin )
+    if ( -e "$ABS_PREFIX/$managed_dir" ) then
+        rm -rf "$ABS_PREFIX/$managed_dir"
+        if ( $status != 0 ) then
+            echo "ERROR: Failed to clean previous '$ABS_PREFIX/$managed_dir'"
+            exit 1
+        endif
+    endif
+end
+
+foreach f ( kemu pyproject.toml TOML_SPEC.md TEMPLATE_SPEC.md )
+    cp -f "$SCRIPT_DIR/$f" "$ABS_PREFIX/$f"
+    if ( $status != 0 ) then
+        echo "ERROR: Failed to copy '$f' to '$ABS_PREFIX'"
+        exit 1
+    endif
+end
+if ( -f "$SCRIPT_DIR/DEPLOY_README.txt" ) then
+    cp -f "$SCRIPT_DIR/DEPLOY_README.txt" "$ABS_PREFIX/DEPLOY_README.txt"
+    if ( $status != 0 ) exit 1
+endif
+
+foreach d ( kemu_src templates tools tests examples )
+    cp -r "$SCRIPT_DIR/$d" "$ABS_PREFIX/$d"
+    if ( $status != 0 ) then
+        echo "ERROR: Failed to copy directory '$d' to '$ABS_PREFIX'"
+        exit 1
+    endif
+end
+
+if ( -d "$SCRIPT_DIR/vendor" ) then
+    cp -r "$SCRIPT_DIR/vendor" "$ABS_PREFIX/vendor"
+    if ( $status != 0 ) then
+        echo "ERROR: Failed to copy vendored dependencies to '$ABS_PREFIX'"
+        exit 1
+    endif
+endif
+
+chmod 755 "$ABS_PREFIX/kemu"
+if ( $status != 0 ) exit 1
+if ( -f "$ABS_PREFIX/tools/emu_gen_computefarm" ) then
+    chmod 755 "$ABS_PREFIX/tools/emu_gen_computefarm"
+    if ( $status != 0 ) exit 1
+endif
+
+# Emit bin/ wrappers executing the validated Python path directly (avoids Linux 127-byte shebang limit)
+mkdir -p "$ABS_PREFIX/bin"
+if ( $status != 0 ) exit 1
+
+cat << EOF > "$ABS_PREFIX/bin/kemu"
+#!/usr/bin/env tcsh
+exec "${ABS_PYTHON}" "${ABS_PREFIX}/kemu" \$argv:q
+EOF
+if ( $status != 0 ) exit 1
+chmod 755 "$ABS_PREFIX/bin/kemu"
+if ( $status != 0 ) exit 1
+
+cat << EOF > "$ABS_PREFIX/bin/emu_gen_computefarm"
+#!/usr/bin/env tcsh
+exec "${ABS_PYTHON}" "${ABS_PREFIX}/tools/emu_gen_computefarm" \$argv:q
+EOF
+if ( $status != 0 ) exit 1
+chmod 755 "$ABS_PREFIX/bin/emu_gen_computefarm"
+if ( $status != 0 ) exit 1
+
+cat << EOF > "$ABS_PREFIX/setup_kemu.csh"
+# KEMU Rocky 8 csh/tcsh environment setup
+# Usage: source ${ABS_PREFIX}/setup_kemu.csh
+setenv KEMU_HOME "${ABS_PREFIX}"
+setenv KEMU_PYTHON "${ABS_PYTHON}"
+if ( \$?PATH ) then
+    if ( ":\${PATH}:" !~ "*:\${KEMU_HOME}/bin:*" ) then
+        setenv PATH "\${KEMU_HOME}/bin:\${PATH}"
+    endif
+else
+    setenv PATH "\${KEMU_HOME}/bin"
+endif
+rehash
+EOF
+if ( $status != 0 ) exit 1
+chmod 644 "$ABS_PREFIX/setup_kemu.csh"
+if ( $status != 0 ) exit 1
+
+if ( $SKIP_TEST == 0 ) then
+    echo "Running post-deploy verification..."
+    source "$ABS_PREFIX/setup_kemu.csh"
+    if ( $status != 0 ) then
+        echo "ERROR: Failed to source '$ABS_PREFIX/setup_kemu.csh'"
+        exit 1
+    endif
+
+    "$ABS_PREFIX/bin/kemu" help >& /dev/null
+    if ( $status != 0 ) then
+        echo "ERROR: Deployed 'kemu help' failed"
+        exit 1
+    endif
+
+    "$ABS_PREFIX/bin/emu_gen_computefarm" --help >& /dev/null
+    if ( $status != 0 ) then
+        echo "ERROR: Deployed 'emu_gen_computefarm --help' failed"
+        exit 1
+    endif
+
+    # Isolate PYTHONPATH inside a subshell so deployed runtime tests load bundled deps cleanly
+    if ( -d "$ABS_PREFIX/vendor" ) then
+        ( setenv PYTHONPATH "${ABS_PREFIX}:${ABS_PREFIX}/vendor"; "$ABS_PYTHON" -m unittest discover -s "$ABS_PREFIX/tests" -v )
+    else
+        ( setenv PYTHONPATH "${ABS_PREFIX}"; "$ABS_PYTHON" -m unittest discover -s "$ABS_PREFIX/tests" -v )
+    endif
+    if ( $status != 0 ) then
+        echo "ERROR: Deployed unit tests failed"
+        exit 1
+    endif
+
+    set SMOKE_DIR = `mktemp -d /tmp/kemu_deploy_smoke.XXXXXX`
+    if ( $status != 0 ) then
+        echo "ERROR: Failed to create temporary smoke directory"
+        exit 1
+    endif
+    "$ABS_PREFIX/bin/kemu" build --db "$ABS_PREFIX/examples/ixcom_database" --comdir "$SMOKE_DIR" --act all --gen-only
+    set smoke_rc = $status
+    if ( $smoke_rc != 0 || ! -f "$SMOKE_DIR/ixcom_database/libmap.rc" || ! -f "$SMOKE_DIR/ixcom_database/ixcom_build.csh" ) then
+        rm -rf "$SMOKE_DIR"
+        echo "ERROR: Deployed '--gen-only' build smoke test failed (exit=$smoke_rc)"
+        exit 1
+    endif
+    rm -rf "$SMOKE_DIR"
+    if ( $status != 0 ) exit 1
+endif
+
+echo ""
+echo "KEMU deployment succeeded!"
+echo "Next steps in Rocky 8 csh/tcsh:"
+echo "  source $ABS_PREFIX/setup_kemu.csh"
+echo "  kemu help"
+echo "  kemu build --db <your_db.toml> --comdir <comdir> --act all --gen-only"

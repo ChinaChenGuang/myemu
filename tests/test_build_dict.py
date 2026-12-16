@@ -44,8 +44,8 @@ class TestBuildDict(unittest.TestCase):
     def test_build_dictionary_data_validates_all_line_ranges(self) -> None:
         payload = build_dict.build_dictionary_data()
         self.assertEqual(len(payload["example_sections"]), 8)
-        self.assertGreaterEqual(len(payload["code_reviews"]), 90)
-        self.assertEqual(len(payload["test_cases"]), 65)
+        self.assertGreaterEqual(len(payload["code_reviews"]), 94)
+        self.assertEqual(len(payload["test_cases"]), 68)
         self.assertGreaterEqual(len(payload["glossary"]), 21)
         self.assertEqual(len(payload["docs"]), 4)
         review_by_id = {entry["id"]: entry for entry in payload["code_reviews"]}
