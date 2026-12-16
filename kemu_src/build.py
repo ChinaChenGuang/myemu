@@ -76,7 +76,11 @@ def _remove_stale_file(path: Path) -> None:
         raise BuildError(f"Failed to remove stale build artifact '{path}': {exc}") from exc
 
 
-def _collect_worklibs(modules: Sequence[AnalysisModule]) -> list[dict[str, str]]:
+def _collect_worklibs(
+    modules: Sequence[AnalysisModule],
+    *,
+    include_clocks_lib: bool = False,
+) -> list[dict[str, str]]:
     """Deduplicate logical worklibs in first-seen order for `libmap.rc`."""
     seen: set[str] = set()
     worklibs: list[dict[str, str]] = []
@@ -85,6 +89,8 @@ def _collect_worklibs(modules: Sequence[AnalysisModule]) -> list[dict[str, str]]
             continue
         seen.add(mod.worklib)
         worklibs.append({"name": mod.worklib, "path": f"./WORK/{mod.worklib}"})
+    if include_clocks_lib and CLK_MODULE_NAME not in seen:
+        worklibs.append({"name": CLK_MODULE_NAME, "path": f"./WORK/{CLK_MODULE_NAME}"})
     return worklibs
 
 
@@ -188,6 +194,47 @@ def _run_worklib_groups(
     return all_results
 
 
+def _render_vlan_task(
+    cfg: DbConfig,
+    workdir: Path,
+    renderer: TemplateRenderer,
+    *,
+    module_name: str,
+    worklib: str,
+    define_list: list[str],
+    opts: list[str],
+    filelists: list[str],
+    extra_sources: list[str],
+) -> tuple[Path, RunTask]:
+    """Render one `vlan` script and build its scheduling `RunTask`."""
+    vlan_ctx = build_env_header_context(cfg, f"analysis_{module_name}_vlan", workdir)
+    vlan_ctx.update(
+        {
+            "module_name": module_name,
+            "worklib": worklib,
+            "libmaprc": LIBMAPRC_FILENAME,
+            "define_list": define_list,
+            "opts": opts,
+            "filelists": filelists,
+            "extra_sources": extra_sources,
+        }
+    )
+    vlan_script = renderer.render_to_file(
+        "ixcom/analysis_vlan.csh.j2",
+        vlan_ctx,
+        workdir / f"analysis_{module_name}_vlan.csh",
+        executable=True,
+    )
+    task = RunTask(
+        name=f"analysis_{module_name}_vlan",
+        script_path=vlan_script,
+        cwd=workdir,
+        log_path=workdir / f"analysis_{module_name}_vlan.run.log",
+        job_name=f"{cfg.database.name}_{module_name}_vlan",
+    )
+    return vlan_script, task
+
+
 def run_analysis_stage(
     cfg: DbConfig,
     workdir: Path,
@@ -196,10 +243,19 @@ def run_analysis_stage(
     gen_only: bool = False,
     executor: CommandExecutor | None = None,
 ) -> tuple[list[Path], list[RunResult]]:
-    """Render `libmap.rc`, optional `gen_clk.csh`, and per-module `vhan`/`vlan` scripts, then run."""
+    """Render `libmap.rc`, optional `gen_clk.csh` + `ixcom_clks` lib, and `vhan`/`vlan` scripts."""
     modules = cfg.analysis.modules
     if not modules:
         raise BuildError("At least one [[analysis.module]] is required for analysis")
+
+    has_clocks = bool(cfg.ixcom.clocks_qel)
+    if has_clocks:
+        for mod in modules:
+            if mod.name == CLK_MODULE_NAME or mod.worklib == CLK_MODULE_NAME:
+                raise BuildError(
+                    f"Reserved clock module/worklib name '{CLK_MODULE_NAME}' cannot be used by "
+                    "[[analysis.module]] when [ixcom].clocks_qel is configured"
+                )
 
     _ensure_workdir(workdir)
     generated: list[Path] = []
@@ -209,22 +265,14 @@ def run_analysis_stage(
         "ixcom/libmaprc.j2",
         {
             "default_libmaprc": cfg.analysis.default_libmaprc,
-            "worklibs": _collect_worklibs(modules),
+            "worklibs": _collect_worklibs(modules, include_clocks_lib=has_clocks),
         },
         workdir / LIBMAPRC_FILENAME,
         executable=False,
     )
     generated.append(libmap_path)
 
-    verilog_indices = [idx for idx, mod in enumerate(modules) if mod.verilog_filelist]
-    last_verilog_idx = verilog_indices[-1] if verilog_indices else None
-
-    if cfg.ixcom.clocks_qel:
-        if last_verilog_idx is None:
-            raise BuildError(
-                "[ixcom].clocks_qel is configured, but no [[analysis.module]] has verilog_filelist "
-                f"to compile '{CLK_SOURCE_FILE}'"
-            )
+    if has_clocks:
         gen_clk_ctx = build_env_header_context(cfg, "gen_clk", workdir)
         gen_clk_ctx.update(
             {
@@ -255,7 +303,7 @@ def run_analysis_stage(
         results.append(clk_result)
 
     grouped_tasks: dict[str, list[RunTask]] = {}
-    for idx, mod in enumerate(modules):
+    for mod in modules:
         bucket = grouped_tasks.setdefault(mod.worklib, [])
         if mod.vhdl_filelist:
             vhan_ctx = build_env_header_context(cfg, f"analysis_{mod.name}_vhan", workdir)
@@ -286,39 +334,34 @@ def run_analysis_stage(
             )
 
         if mod.verilog_filelist:
-            extra_sources = (
-                [CLK_SOURCE_FILE]
-                if (cfg.ixcom.clocks_qel and idx == last_verilog_idx)
-                else []
-            )
-            vlan_ctx = build_env_header_context(cfg, f"analysis_{mod.name}_vlan", workdir)
-            vlan_ctx.update(
-                {
-                    "module_name": mod.name,
-                    "worklib": mod.worklib,
-                    "libmaprc": LIBMAPRC_FILENAME,
-                    "define_list": [*cfg.analysis.define_list, *mod.define_list],
-                    "opts": [*cfg.analysis.vlog_opts, *mod.vlog_opts],
-                    "filelists": list(mod.verilog_filelist),
-                    "extra_sources": extra_sources,
-                }
-            )
-            vlan_script = renderer.render_to_file(
-                "ixcom/analysis_vlan.csh.j2",
-                vlan_ctx,
-                workdir / f"analysis_{mod.name}_vlan.csh",
-                executable=True,
+            vlan_script, vlan_task = _render_vlan_task(
+                cfg,
+                workdir,
+                renderer,
+                module_name=mod.name,
+                worklib=mod.worklib,
+                define_list=[*cfg.analysis.define_list, *mod.define_list],
+                opts=[*cfg.analysis.vlog_opts, *mod.vlog_opts],
+                filelists=list(mod.verilog_filelist),
+                extra_sources=[],
             )
             generated.append(vlan_script)
-            bucket.append(
-                RunTask(
-                    name=f"analysis_{mod.name}_vlan",
-                    script_path=vlan_script,
-                    cwd=workdir,
-                    log_path=workdir / f"analysis_{mod.name}_vlan.run.log",
-                    job_name=f"{cfg.database.name}_{mod.name}_vlan",
-                )
-            )
+            bucket.append(vlan_task)
+
+    if has_clocks:
+        clk_vlan_script, clk_vlan_task = _render_vlan_task(
+            cfg,
+            workdir,
+            renderer,
+            module_name=CLK_MODULE_NAME,
+            worklib=CLK_MODULE_NAME,
+            define_list=list(cfg.analysis.define_list),
+            opts=list(cfg.analysis.vlog_opts),
+            filelists=[],
+            extra_sources=[CLK_SOURCE_FILE],
+        )
+        generated.append(clk_vlan_script)
+        grouped_tasks.setdefault(CLK_MODULE_NAME, []).append(clk_vlan_task)
 
     worklib_groups = [group for group in grouped_tasks.values() if group]
     results.extend(

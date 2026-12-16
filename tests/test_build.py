@@ -110,7 +110,7 @@ class TestBuild(unittest.TestCase):
                     with self.assertRaisesRegex(ConfigError, "--comdir must not be empty"):
                         resolve_build_workdir(cfg, bad)
 
-    def test_analysis_stage_libmap_dedup_gen_clk_and_last_verilog_only(self) -> None:
+    def test_analysis_stage_libmap_dedup_gen_clk_and_dedicated_clocks_lib(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             cfg = _make_cfg(
@@ -144,22 +144,30 @@ class TestBuild(unittest.TestCase):
 
             generated, results = run_analysis_stage(cfg, workdir, renderer, executor=spy_exec)
             self.assertEqual(executed[0], "gen_clk.csh")
-            self.assertEqual(len(results), 4)
+            self.assertEqual(len(results), 5)
             self.assertTrue((workdir / "libmap.rc").is_file())
             libmap_text = (workdir / "libmap.rc").read_text(encoding="utf-8")
             self.assertEqual(libmap_text.count("shared_lib => ./WORK/shared_lib"), 1)
             self.assertIn("top_lib => ./WORK/top_lib", libmap_text)
+            self.assertIn("ixcom_clks => ./WORK/ixcom_clks", libmap_text)
 
             v1_text = (workdir / "analysis_ip_vlog1_vlan.csh").read_text(encoding="utf-8")
             v2_text = (workdir / "analysis_ip_vlog2_vlan.csh").read_text(encoding="utf-8")
             self.assertNotIn("./ixcom_clks.sv", v1_text)
-            self.assertIn("./ixcom_clks.sv", v2_text)
+            self.assertNotIn("./ixcom_clks.sv", v2_text)
+
+            clk_vlan_text = (workdir / "analysis_ixcom_clks_vlan.csh").read_text(encoding="utf-8")
+            self.assertIn("-work ixcom_clks", clk_vlan_text)
+            self.assertIn("-vtimescale 1ps/1ps", clk_vlan_text)
+            self.assertIn("+define+PALLADIUM", clk_vlan_text)
+            self.assertIn("./ixcom_clks.sv", clk_vlan_text)
+            self.assertNotIn("-f ", clk_vlan_text)
             self.assertTrue(all(p.exists() for p in generated))
 
-    def test_analysis_stage_clocks_qel_without_verilog_fails_fast(self) -> None:
+    def test_analysis_stage_clocks_qel_supports_vhdl_only_and_rejects_reserved_name(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            cfg = _make_cfg(
+            cfg_vhdl = _make_cfg(
                 root,
                 clocks_qel=str(root / "clocks.qel"),
                 modules=[
@@ -170,10 +178,39 @@ class TestBuild(unittest.TestCase):
                     )
                 ],
             )
-            workdir = root / "com" / cfg.database.name
+            workdir = root / "com" / cfg_vhdl.database.name
             renderer = TemplateRenderer(DEFAULT_TEMPLATES_DIR)
-            with self.assertRaisesRegex(BuildError, "clocks_qel.*verilog_filelist"):
-                run_analysis_stage(cfg, workdir, renderer, gen_only=True)
+            executed: list[str] = []
+
+            def spy_exec(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
+                executed.append(Path(cmd[-1]).name)
+                return 0
+
+            _, results = run_analysis_stage(cfg_vhdl, workdir, renderer, executor=spy_exec)
+            self.assertEqual(len(results), 3)
+            self.assertEqual(executed[0], "gen_clk.csh")
+            self.assertIn("analysis_only_vhdl_vhan.csh", executed[1:])
+            self.assertIn("analysis_ixcom_clks_vlan.csh", executed[1:])
+            self.assertIn(
+                "ixcom_clks => ./WORK/ixcom_clks",
+                (workdir / "libmap.rc").read_text(encoding="utf-8"),
+            )
+
+            for bad_name, bad_worklib in (("ixcom_clks", "rtl_lib"), ("rtl_mod", "ixcom_clks")):
+                with self.subTest(bad_name=bad_name, bad_worklib=bad_worklib):
+                    cfg_reserved = _make_cfg(
+                        root,
+                        clocks_qel=str(root / "clocks.qel"),
+                        modules=[
+                            AnalysisModule(
+                                name=bad_name,
+                                worklib=bad_worklib,
+                                verilog_filelist=[str(root / "rtl.f")],
+                            )
+                        ],
+                    )
+                    with self.assertRaisesRegex(BuildError, "ixcom_clks"):
+                        run_analysis_stage(cfg_reserved, workdir, renderer, gen_only=True)
 
     def test_analysis_stage_parallel_across_worklibs_serial_within_worklib_and_failure_isolation(
         self,
