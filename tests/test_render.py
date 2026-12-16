@@ -267,17 +267,32 @@ class TestRender(unittest.TestCase):
         # 13. ixcom/run.tcl.j2 (with & without optional files)
         run_tcl_full = renderer.render_string(
             "ixcom/run.tcl.j2",
-            {"db_name": "db1", "tdf_file": "/emu/trig.tdf", "tcl_file": "/emu/sim.tcl"},
+            {
+                "db_name": "db1",
+                "db_path": "/emu/com/database/db1",
+                "emu_host": "horizon_z2",
+                "tdf_file": "/emu/trig.tdf",
+                "tcl_file": "/emu/sim.tcl",
+            },
         )
         self.assertIn('sdl -setFile "/emu/trig.tdf"', run_tcl_full)
         self.assertIn('source "/emu/sim.tcl"', run_tcl_full)
-        self.assertIn("debug .\nhost .\n", run_tcl_full)
-        self.assertLess(run_tcl_full.index("host ."), run_tcl_full.index("sdl -setFile"))
+        self.assertIn("debug /emu/com/database/db1\nhost horizon_z2\n", run_tcl_full)
+        self.assertLess(
+            run_tcl_full.index("host horizon_z2"), run_tcl_full.index("sdl -setFile")
+        )
 
         run_tcl_empty = renderer.render_string(
-            "ixcom/run.tcl.j2", {"db_name": "db1", "tdf_file": "", "tcl_file": ""}
+            "ixcom/run.tcl.j2",
+            {
+                "db_name": "db1",
+                "db_path": "/emu/com/database/db1",
+                "emu_host": "horizon_z2",
+                "tdf_file": "",
+                "tcl_file": "",
+            },
         )
-        self.assertIn("debug .\nhost .\n", run_tcl_empty)
+        self.assertIn("debug /emu/com/database/db1\nhost horizon_z2\n", run_tcl_empty)
         self.assertNotIn("sdl -setFile", run_tcl_empty)
         self.assertNotIn('source "', run_tcl_empty)
 

@@ -117,11 +117,11 @@
 
 ### 2.7 `[sim]` — 运行期仿真（`xeDebug`）
 
-对应 `kemu sim --db <db_name> --db-path <path> --simdir <path> --session <name> [--gen-only]`，固定以 `xeDebug -xmlibdirname hw_lib ... --input run.tcl` 启动（`xeDebug` 语法与选项见 `xecmdref.pdf` P243–P249；SA 模式运行步骤见 `DebuggingDesigns.pdf` P15, P26–P28, P49–P50；`xeDebug <input_tcl>` 与 `xrun -R -input <input_tcl>` 为同一快照的两个可选运行入口，见 `compileIXCOM.pdf` P92）。`--db-path` 仅用于前置检查 `<db_path>/hw_lib` 是否存在，不进入命令行；运行目录需自行提供 `hw_lib`（参考工程做法为软链到编译数据库目录）。日志由 `xeDebug` 默认写入 `xeDebug.log`（`xecmdref.pdf` P248）。
+对应 `kemu sim --db <db_name> --db-path <path> --simdir <path> --session <name> [--gen-only]`，固定以 `xeDebug -xmlibdirname hw_lib ... --input run.tcl` 启动（`xeDebug` 语法与选项见 `xecmdref.pdf` P243–P249；SA 模式运行步骤见 `DebuggingDesigns.pdf` P15, P26–P28, P49–P50；`xeDebug <input_tcl>` 与 `xrun -R -input <input_tcl>` 为同一快照的两个可选运行入口，见 `compileIXCOM.pdf` P92）。`--db-path` 用于前置检查 `<db_path>/hw_lib` 是否存在，并作为 `run.tcl` 中 `debug {{ db_path }}` 的 `<dbPath>`；`sim.csh` 命令行仍通过 `-xmlibdirname hw_lib` 定位快照，运行目录需自行提供 `hw_lib`。日志由 `xeDebug` 默认写入 `xeDebug.log`（`xecmdref.pdf` P248）。
 
 | 字段 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|
-| `tcl_file` | string | 否 | `''` | 在 `run.tcl` 中 `source` 的用户仿真 Tcl 脚本（波形 dump、跑控等统一在其中维护）；`run.tcl` 固定先执行 `debug .` 与 `host .` 建立 SA 调试会话与主机上下文（`xeDebug` 不像 `xrun -R` 那样隐式执行，`DebuggingDesigns.pdf` P49/P52、`xecmdref.pdf` P246/P614/P673） |
+| `tcl_file` | string | 否 | `''` | 在 `run.tcl` 中 `source` 的用户仿真 Tcl 脚本（波形 dump、跑控等统一在其中维护）；`run.tcl` 固定先执行 `debug <db_path>` 与 `host <emu_host>` 建立 SA 调试会话与主机上下文（分别来自 `--db-path` 与 `[emulator.machines][active].host`；`xeDebug` 不像 `xrun -R` 那样隐式执行 `debug .` / `host .`，`DebuggingDesigns.pdf` P49/P52、`xecmdref.pdf` P614/P673、`emulator.pdf` P14–P15） |
 | `tdf_file` | string | 否 | `''` | 可选，引用手工编写的 SDL `.tdf` 触发文件（渲染 `sdl -setFile` / `sdl -load` / `sdl -enable`） |
 | `opts` | list[str] | 否 | `[]` | 透传给 `xeDebug` 的运行期选项，如 `-fsdb`（Novas/Verdi 波形，`-shm` 为默认 SimVision，启动后不可切换，`xecmdref.pdf` P244–P246）、`-gui`、`--ncsim`、`-xmfatal NOTEXP`、`+AUTOTERM`、`'-sv_lib <so>'`（SA 模式 AVIP 所需的 `.so`，ICE 模式不需要；路径相对运行目录或绝对路径）。其中 `--ncsim` / `+AUTOTERM` / `-xmlibdirname` 未收录于本地手册的 `xeDebug` 选项集，属工程实测参数 |
 

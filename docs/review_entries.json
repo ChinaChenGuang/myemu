@@ -100,7 +100,7 @@
           "required": "必填",
           "default": "-",
           "example": "'horizon_z2'",
-          "desc": "硬件主机名；当 et3confg 为空时导出 setenv XE_HOST <host>。"
+          "desc": "硬件主机名；当 et3confg 为空时导出 setenv XE_HOST <host>，并在 run.tcl 中渲染 host <emu_host>。"
         },
         {
           "name": "machines.<alias>.et3confg",
@@ -300,7 +300,7 @@
           "required": "可选",
           "default": "''",
           "example": "'sim/run_sa.tcl'",
-          "desc": "用户自定义 Tcl 调试脚本，在 run.tcl 中被 source；run.tcl 已固定先执行 debug . 与 host . 建立会话与主机上下文，用户脚本无需重复设置。"
+          "desc": "用户自定义 Tcl 调试脚本，在 run.tcl 中被 source；run.tcl 已固定先执行 debug <db_path> 与 host <emu_host> 建立会话与主机上下文（分别来自 --db-path 与激活机台 host），用户脚本无需重复设置。"
         },
         {
           "name": "tdf_file",
@@ -1625,7 +1625,7 @@
         {
           "lines": "30-80",
           "title": "13 模板自有变量映射与完整上下文推导",
-          "what_written": "TEMPLATE_OWN_VARS 列出全量 13 个模板各自使用的顶层变量；TEMPLATES_WITH_ENV_HEADER 列出通过 include 引入 _env_header 的 6 个 .csh 模板；最后用字典推导式合并生成 TEMPLATE_REQUIRED_CONTEXT。",
+          "what_written": "TEMPLATE_OWN_VARS 列出全量 13 个模板各自使用的顶层变量（run.tcl 含 db_name/db_path/emu_host/tdf_file/tcl_file）；TEMPLATES_WITH_ENV_HEADER 列出通过 include 引入 _env_header 的 6 个 .csh 模板；最后用字典推导式合并生成 TEMPLATE_REQUIRED_CONTEXT。",
           "what_does": "一次定义即可自动推导出每个模板渲染时应当提供哪些键：.csh 模板 = 自身变量 ∪ 6 个头部变量；.qel/.rc/.tcl/stubConfig = 仅自身变量。",
           "why_written": "把 TEMPLATE_SPEC.md 的表格固化为机器可检查的单一事实来源（Single Source of Truth），避免各处手写复制一份 6 字段导致漂移。"
         }
@@ -2556,7 +2556,7 @@
       "file": "tests/test_render.py",
       "symbol": "test_render_all_13_templates_success()",
       "start_line": 90,
-      "end_line": 282,
+      "end_line": 297,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -2577,9 +2577,9 @@
           "why_written": "特别传入空字符串 '' 触发 {{ var | default('...', true) }} 分支，验证不会写出 '-module .sv' 这类残缺命令。"
         },
         {
-          "lines": "188-282",
+          "lines": "188-297",
           "title": "验证 ixcom_build、xrun_comp、sim.csh 与 run.tcl 双分支",
-          "what_written": "渲染 ixcom_build（分别覆盖 et3confg 优先覆盖 XE_HOST 与无 et3confg 回退 setenv XE_HOST）、xrun_comp、sim.csh（校验 db_path 前置检查、xeDebug -xmlibdirname hw_lib、-sv_lib 透传与 --input run.tcl）以及 run.tcl（分别验证含/不含 tdf_file 与 tcl_file，且固定先输出 debug . / host . 会话上下文）。",
+          "what_written": "渲染 ixcom_build（分别覆盖 et3confg 优先覆盖 XE_HOST 与无 et3confg 回退 setenv XE_HOST）、xrun_comp、sim.csh（校验 db_path 前置检查、xeDebug -xmlibdirname hw_lib、-sv_lib 透传与 --input run.tcl）以及 run.tcl（分别验证含/不含 tdf_file 与 tcl_file，且固定先输出参数化的 debug <db_path> / host <emu_host> 会话上下文）。",
           "what_does": "确保所有编译与仿真脚本在完整配置和极简配置两种场景下都不含多余语法或遗漏参数。",
           "why_written": "覆盖每个关键 {% if %} / {% elif %} 模板分支，保证零死角。"
         }
@@ -2589,8 +2589,8 @@
       "id": "test_render-strict_file_isolation",
       "file": "tests/test_render.py",
       "symbol": "严格契约、StrictUndefined、文件落盘与环境隔离测试",
-      "start_line": 284,
-      "end_line": 418,
+      "start_line": 299,
+      "end_line": 433,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -2607,14 +2607,14 @@
       "summary": "验证缺/多键与未知模板拦截、Nested StrictUndefined、render_to_file 权限与错误零残留，以及 build_env_header_context 隔离。",
       "chunks": [
         {
-          "lines": "284-301",
+          "lines": "299-316",
           "title": "双向契约检查 + 关闭契约后的 StrictUndefined 兜底",
           "what_written": "测试缺字段 missing=、多字段 unexpected= 和未知模板报错；再令 strict_contracts=False，验证缺变量与 worklibs 元素缺 path 键依然被 StrictUndefined 拦住。",
           "what_does": "证明两层防线（键名契约 + Jinja2 StrictUndefined）各自独立生效。",
           "why_written": "防止未来某处临时跳过契约模式时退化成静默空值渲染。"
         },
         {
-          "lines": "303-418",
+          "lines": "318-433",
           "title": "render_to_file() 权限/换行检查及环境变量隔离测试",
           "what_written": "验证 executable=True 赋 0o111 可执行位（0o755）、文件不含 \\r\\n、executable=False 不可执行、报错路径连父目录都不创建；最后在 os.environ 注入虚假 EMU_ROOT 校验 build_env_header_context 不受影响且拒绝空白 stage_name。",
           "what_does": "锁定落盘原子性、脚本跨系统换行安全和彻底的环境变量隔离。",
@@ -3024,8 +3024,8 @@
       "suite": "tests/test_render.py",
       "name": "test_render_all_13_templates_success",
       "lines": "",
-      "scenario": "逐一渲染全部 13 个模板（含 default(..., true) 空串回退、et3confg 覆写 XE_HOST、run.tcl 可选段）",
-      "expected": "全部渲染成功且生成的 tcsh/QEL/Tcl/stubConfig 关键字完全符合 WXE 25.08 规范"
+      "scenario": "逐一渲染全部 13 个模板（含 default(..., true) 空串回退、et3confg 覆写 XE_HOST、run.tcl 参数化 debug <db_path>/host <emu_host> 与可选段）",
+      "expected": "全部渲染成功且生成的 tcsh/QEL/Tcl/stubConfig 关键字完全符合 WXE 25.08 规范，run.tcl 先输出 debug <db_path> / host <emu_host>"
     },
     {
       "suite": "tests/test_render.py",

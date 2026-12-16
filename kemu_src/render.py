@@ -60,7 +60,7 @@ TEMPLATE_OWN_VARS: dict[str, frozenset[str]] = {
     ),
     "ixcom/xrun_comp.csh.j2": frozenset({"opts", "cpp_files"}),
     "ixcom/sim.csh.j2": frozenset({"emu_host", "et3confg", "db_path", "opts", "run_tcl"}),
-    "ixcom/run.tcl.j2": frozenset({"db_name", "tdf_file", "tcl_file"}),
+    "ixcom/run.tcl.j2": frozenset({"db_name", "db_path", "emu_host", "tdf_file", "tcl_file"}),
 }
 
 TEMPLATES_WITH_ENV_HEADER: frozenset[str] = frozenset(
