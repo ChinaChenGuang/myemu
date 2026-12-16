@@ -8,6 +8,7 @@ import stat
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from kemu_src.db_config import load_db_config
 from kemu_src.render import (
@@ -65,6 +66,26 @@ class TestRender(unittest.TestCase):
             )
             with self.assertRaisesRegex(RenderError, "AST include contract mismatch"):
                 validate_template_contracts(tpl_dir)
+
+            # Restore gen_clk and test dynamic include rejection in stubConfig.j2
+            shutil.copy2(DEFAULT_TEMPLATES_DIR / "ixcom" / "gen_clk.csh.j2", gen_clk)
+            stub_file.write_text(
+                "{% set t = 'shared/_env_header.csh.j2' %}{% include t %}\n{{ instance_stubs }}\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(RenderError, "Dynamic include/import is not allowed"):
+                validate_template_contracts(tpl_dir)
+
+            # Non-UTF-8 template raises RenderError
+            stub_file.write_bytes(b"\xff\xfe{{ instance_stubs }}\n")
+            with self.assertRaisesRegex(RenderError, "Failed to read template"):
+                validate_template_contracts(tpl_dir)
+
+            # OSError / PermissionError reading template raises RenderError
+            shutil.copy2(DEFAULT_TEMPLATES_DIR / "ixcom" / "stubConfig.j2", stub_file)
+            with mock.patch.object(Path, "read_text", side_effect=PermissionError("permission denied")):
+                with self.assertRaisesRegex(RenderError, "Failed to read template"):
+                    validate_template_contracts(tpl_dir)
 
     def test_render_all_13_templates_success(self) -> None:
         renderer = TemplateRenderer()

@@ -136,7 +136,11 @@ def validate_template_contracts(
     for rel_name in sorted(TEMPLATE_OWN_VARS):
         template_path = templates_dir / rel_name
         try:
-            ast = env.parse(template_path.read_text(encoding="utf-8"))
+            source = template_path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise RenderError(f"Failed to read template '{rel_name}': {exc}") from exc
+        try:
+            ast = env.parse(source)
         except TemplateError as exc:
             raise RenderError(f"Failed to parse template '{rel_name}': {exc}") from exc
 
@@ -150,7 +154,10 @@ def validate_template_contracts(
                 f"missing={missing_vars}, unexpected={extra_vars}"
             )
 
-        actual_refs = {ref for ref in meta.find_referenced_templates(ast) if ref is not None}
+        raw_refs = set(meta.find_referenced_templates(ast))
+        if None in raw_refs:
+            raise RenderError(f"Dynamic include/import is not allowed in template '{rel_name}'")
+        actual_refs = {ref for ref in raw_refs if ref is not None}
         expected_refs = {ENV_HEADER_TEMPLATE} if rel_name in TEMPLATES_WITH_ENV_HEADER else set()
         if actual_refs != expected_refs:
             raise RenderError(
