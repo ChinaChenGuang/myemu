@@ -30,7 +30,7 @@ This repository has multiple contributors (`ChinaChenGuang`, `bigxun`). Always f
 
 To keep both contributors (`ChinaChenGuang`, `bigxun`) and their local AI agents (`Antigravity` / `Qoder`) dynamically in sync without extra infrastructure, use GitHub PRs as the shared status bus:
 
-1. **Session-Start / Daily Sync Check (read-only)**: When starting a new working session or triggered by a daily sync check, inspect all open PRs, reviews, and latest comments via `gh api` (plus local `main` vs `origin/main` and merged branch status) and report a concise prioritized list:
+1. **Session-Start / On-Demand Sync Check (read-only)**: When starting a new working session or checking sync on demand, inspect all open PRs, reviews, and latest comments via `gh api` (plus local `main` vs `origin/main` and merged branch status) and report a concise prioritized list:
    - **Action needed by me**: Collaborator PRs requesting my review or re-review (`STATUS: READY_FOR_REVIEW`).
    - **Updates on my PRs**: PRs with `CHANGES_REQUESTED` needing fixes, or `APPROVED` ready to merge and clean up branches.
    - **Local sync hygiene**: Local `main` behind `origin/main`, or already-merged local branches not yet deleted.
@@ -42,8 +42,7 @@ To keep both contributors (`ChinaChenGuang`, `bigxun`) and their local AI agents
      - `STATUS: APPROVED_READY_TO_MERGE` — approved; ready for the author to merge and delete the branch
 3. **Immediate Bug-Fix & Real-Time PR Monitoring**:
    - When an unambiguous bug or collaborator `CHANGES_REQUESTED` defect is confirmed, fix it immediately (with targeted regression tests), re-run the full `unittest` suite, push to the PR branch, and notify `@collaborator` with `STATUS: READY_FOR_REVIEW`.
-   - For active open PRs awaiting review, prefer `gh event listen --resource <pr_url> --event com.github.pull_request.review.submitted.v1,com.github.pull_request.state.changed.v1` in the background (and read current PR state immediately after attaching, since earlier events are not replayed) instead of manual polling.
-   - **Daytime Repo-Wide New-PR / Branch Watcher (10:00–21:00)**: Because `gh event listen` only tracks existing PR URLs, both contributors' AI agents (`Antigravity` and `Qoder`) should maintain a standing read-only background scheduled task on cron `*/10 10-20 * * *` (every 10 minutes from 10:00 to 20:50 local time; completely silent from 21:00 to 09:59) querying `gh api repos/ChinaChenGuang/myemu/pulls?state=open` and `gh api repos/ChinaChenGuang/myemu/branches`. Report details only when a new collaborator PR/branch or actionable review/state change appears (stay minimal when unchanged, never perform write actions automatically), replacing fixed daily 10:30/14:00 sync crons.
+   - **Event-Driven Open-PR Monitoring Only (No Standing Cron Polling)**: Both contributors' AI agents (`Antigravity` and `Qoder`) must **NOT** run standing periodic cron/polling tasks (e.g., `*/10 10-20 * * *`), as repeated model wakeups consume tokens unnecessarily. Instead, run zero-token `gh event listen --resource <pr_url> --event com.github.pull_request.review.submitted.v1,com.github.pull_request.state.changed.v1` in the background **only** for newly opened PRs and existing open PRs (and read the PR's current state immediately after attaching, since earlier events are not replayed). Discover brand-new collaborator PRs via Session-Start / On-Demand Sync Check (rule #1) rather than background cron polling.
 
 ## Beginner-Friendly Line-by-Line Code Review
 
