@@ -16,7 +16,7 @@
 | `[analysis]` / `[[analysis.module]]` | RTL/TB 库映射与前端分析 | `max_workers`、`default_libmaprc`、`vlog_opts`、`vhdl_opts`、`define_list`、`module` |
 | `[ixcom]` | `ixcom` 编译、裁剪、QEL 与时钟 | `boards`、`vaelab_opts`、`wipe_modules`、`instance_stubs`、`compiler_options`、`tie_nets`、`keep_nets`、`clocks_qel`、`opts` |
 | `[xrun]` | HVL/软件侧编译链接（`xrun -elaborate`） | `opts`、`cpp_files` |
-| `[sim]` | 运行期仿真（`xrun -R -xeDebug`） | `tcl_file`、`tdf_file`、`opts` |
+| `[sim]` | 运行期仿真（`xeDebug`） | `tcl_file`、`tdf_file`、`opts` |
 | `[release]` | 交付打包规则 | `dest_dir`、`db_prefix`、`include`、`exclude` |
 
 2. **严格接口与路径规则**：
@@ -115,15 +115,15 @@
 
 ---
 
-### 2.7 `[sim]` — 运行期仿真（`xrun -R -xeDebug`）
+### 2.7 `[sim]` — 运行期仿真（`xeDebug`）
 
-对应 `kemu sim --db <db_name> --db-path <path> --simdir <path> --session <name> [--gen-only]`，固定以 `xrun -R -xeDebug -xmlibdirpath <db_path> -xmlibdirname hw_lib` 启动（`-xmlibdirname` 仅接收目录名不可含 `/`，需与 `-xmlibdirpath` 成对使用，`compileIXCOM.pdf` P281–P282、`DebuggingDesigns.pdf` P14, P53–P54, P201、`xecmdref.pdf` P606, P833–P849）。
+对应 `kemu sim --db <db_name> --db-path <path> --simdir <path> --session <name> [--gen-only]`，固定以 `xeDebug -xmlibdirname hw_lib ... --input run.tcl` 启动（`xeDebug` 语法与选项见 `xecmdref.pdf` P243–P249；SA 模式运行步骤见 `DebuggingDesigns.pdf` P15, P26–P28, P49–P50；`xeDebug <input_tcl>` 与 `xrun -R -input <input_tcl>` 为同一快照的两个可选运行入口，见 `compileIXCOM.pdf` P92）。`--db-path` 仅用于前置检查 `<db_path>/hw_lib` 是否存在，不进入命令行；运行目录需自行提供 `hw_lib`（参考工程做法为软链到编译数据库目录）。日志由 `xeDebug` 默认写入 `xeDebug.log`（`xecmdref.pdf` P248）。
 
 | 字段 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|
-| `tcl_file` | string | 否 | `''` | 在 `run.tcl` 中 `source` 的用户仿真 Tcl 脚本（波形 dump、跑控等统一在其中维护） |
+| `tcl_file` | string | 否 | `''` | 在 `run.tcl` 中 `source` 的用户仿真 Tcl 脚本（波形 dump、跑控等统一在其中维护）；`xeDebug` 不像 `xrun -R` 那样隐式执行 `debug .` / `host .`，故脚本需显式包含 `debug <dbPath>` 与 `host <host>`（`DebuggingDesigns.pdf` P49, P52） |
 | `tdf_file` | string | 否 | `''` | 可选，引用手工编写的 SDL `.tdf` 触发文件（渲染 `sdl -setFile` / `sdl -load` / `sdl -enable`） |
-| `opts` | list[str] | 否 | `[]` | 透传给 `xrun -R` 的额外命令行参数 |
+| `opts` | list[str] | 否 | `[]` | 透传给 `xeDebug` 的运行期选项，如 `-fsdb`（Novas/Verdi 波形，`-shm` 为默认 SimVision，启动后不可切换，`xecmdref.pdf` P244–P246）、`-gui`、`--ncsim`、`-xmfatal NOTEXP`、`+AUTOTERM`、`'-sv_lib <so>'`（SA 模式 AVIP 所需的 `.so`，ICE 模式不需要；路径相对运行目录或绝对路径）。其中 `--ncsim` / `+AUTOTERM` / `-xmlibdirname` 未收录于本地手册的 `xeDebug` 选项集，属工程实测参数 |
 
 ---
 

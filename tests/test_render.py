@@ -254,12 +254,15 @@ class TestRender(unittest.TestCase):
                 "emu_host": "horizon_z2",
                 "et3confg": "",
                 "db_path": "/emu/com/database/db1",
-                "opts": ["-gui"],
+                "opts": ["-gui", "-sv_lib ./stb/jtag/lib/64bit/libvdserver.so"],
                 "run_tcl": "",
             },
         )
-        self.assertIn('-xmlibdirpath /emu/com/database/db1 -xmlibdirname hw_lib', sim_csh)
-        self.assertIn("-input run.tcl", sim_csh)
+        self.assertIn('if ( ! -d "/emu/com/database/db1/hw_lib" ) then', sim_csh)
+        self.assertIn("xeDebug \\\n  -xmlibdirname hw_lib \\", sim_csh)
+        self.assertIn("-sv_lib ./stb/jtag/lib/64bit/libvdserver.so", sim_csh)
+        self.assertIn("--input run.tcl", sim_csh)
+        self.assertNotIn("-xmlibdirpath", sim_csh)
 
         # 13. ixcom/run.tcl.j2 (with & without optional files)
         run_tcl_full = renderer.render_string(

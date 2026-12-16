@@ -291,7 +291,7 @@
     {
       "section": "[sim]",
       "title": "[7/8] 仿真运行与 xeDebug 调试",
-      "summary": "对应 sim.csh 与 run.tcl（通过 xrun -R -xeDebug -xmlibdirpath <db_path> -xmlibdirname hw_lib 启动仿真）。",
+      "summary": "对应 sim.csh 与 run.tcl（通过 xeDebug -xmlibdirname hw_lib ... --input run.tcl 启动仿真）。",
       "parser_id": "dbc-parse_sim",
       "fields": [
         {
@@ -300,7 +300,7 @@
           "required": "可选",
           "default": "''",
           "example": "'sim/run_sa.tcl'",
-          "desc": "用户自定义 Tcl 调试脚本，在 run.tcl 中被 source。"
+          "desc": "用户自定义 Tcl 调试脚本，在 run.tcl 中被 source；xeDebug 不隐式执行 debug/host，脚本需显式包含 debug <dbPath> 与 host <host>。"
         },
         {
           "name": "tdf_file",
@@ -315,8 +315,8 @@
           "type": "list[str]",
           "required": "可选",
           "default": "[]",
-          "example": "['+UVM_VERBOSITY=UVM_LOW']",
-          "desc": "透传给 xrun -R -xeDebug 的额外运行时选项。"
+          "example": "['-fsdb', '-gui', '-sv_lib ./stb/jtag/lib/64bit/libvdserver.so']",
+          "desc": "透传给 xeDebug 的运行期选项（-fsdb / -gui / --ncsim / -xmfatal NOTEXP / +AUTOTERM / -sv_lib <so>，其中 -sv_lib 仅 SA 模式 AVIP 需要）。"
         }
       ]
     },
@@ -2221,7 +2221,7 @@
       "file": "tests/test_render.py",
       "symbol": "test_render_all_13_templates_success()",
       "start_line": 90,
-      "end_line": 276,
+      "end_line": 279,
       "stage": "L5 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -2242,9 +2242,9 @@
           "why_written": "特别传入空字符串 '' 触发 {{ var | default('...', true) }} 分支，验证不会写出 '-module .sv' 这类残缺命令。"
         },
         {
-          "lines": "188-276",
+          "lines": "188-279",
           "title": "验证 ixcom_build、xrun_comp、sim.csh 与 run.tcl 双分支",
-          "what_written": "渲染 ixcom_build（分别覆盖 et3confg 优先覆盖 XE_HOST 与无 et3confg 回退 setenv XE_HOST）、xrun_comp、sim.csh（校验 -xmlibdirpath/-xmlibdirname hw_lib）以及 run.tcl（分别验证含/不含 tdf_file 与 tcl_file）。",
+          "what_written": "渲染 ixcom_build（分别覆盖 et3confg 优先覆盖 XE_HOST 与无 et3confg 回退 setenv XE_HOST）、xrun_comp、sim.csh（校验 db_path 前置检查、xeDebug -xmlibdirname hw_lib、-sv_lib 透传与 --input run.tcl）以及 run.tcl（分别验证含/不含 tdf_file 与 tcl_file）。",
           "what_does": "确保所有编译与仿真脚本在完整配置和极简配置两种场景下都不含多余语法或遗漏参数。",
           "why_written": "覆盖每个关键 {% if %} / {% elif %} 模板分支，保证零死角。"
         }

@@ -41,7 +41,7 @@ CLI 参数 + database.toml -> Python 解析与严格校验 -> Jinja2 渲染 xxx.
   - **编译**：单次 `ixcom`（兼容 SA 与 ICE/Target 场景，`compileIXCOM.pdf` P17–P50, P189–P216, P311，`xecmdref.pdf` P1058；模块裁剪通过 `[ixcom].wipe_modules` 渲染为 `-bbcell <mod>`，实例裁剪通过 `[ixcom].instance_stubs` 渲染 `stubConfig` 传给 `-instanceStubFile ./stubConfig`，并按需生成 `compilerOptions.qel` / `tieNet.qel` / `keepNet.qel`）；
   - **SA 软件编译**：独立阶段（`xrun_comp.csh.j2`），使用 `xrun -64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib`（消费 `[xrun]`，`compileIXCOM.pdf` P104–P105），与硬件编译 `ixcom` 解耦；
   - **Verdi Lib 库**：由 `tools/emu_gen_verdi_lib` 独立工具生成（`vhdlcom` 编译 VHDL、`vericom` 编译 Verilog），编译阶段并行调用；
-  - **仿真**：`xrun -R -xeDebug -xmlibdirpath <db_path> -xmlibdirname hw_lib`（`compileIXCOM.pdf` P281–P282、`DebuggingDesigns.pdf` P14, P53–P54, P201、`xecmdref.pdf` P606, P833–P849）。
+  - **仿真**：`xeDebug -xmlibdirname hw_lib ... --input run.tcl`（`xecmdref.pdf` P243–P249、`DebuggingDesigns.pdf` P15, P26–P28, P49–P50、`compileIXCOM.pdf` P92、`emulator.pdf` P15–P16）。
 - **严格环境隔离**：Python 侧绝不读取外部 `os.environ`；路径锚点来自 `[env].emu_root`（相对路径自动挂到 `emu_root` 下，支持 `../`），TOML 变量引用严格只认 `${VAR}`（拒绝裸 `$VAR`）；生成的脚本采用 `#!/usr/bin/env tcsh` + `setenv` + `source` + 显式 `$status` 检查。
 - **调度方式**：LSF 参数仅在 `[env]` 全局配置一套（`bsub` / `queues` / `bsub_opts`）；提供 `--gen-only` 选项仅渲染脚本而不执行。
 
@@ -116,7 +116,7 @@ KEMU/
 
 ### 5.3 `kemu sim`
 - `kemu sim --db <db_name> --db-path <path> --simdir <path> --session <session_name> [--gen-only]`
-  - 渲染 `run.tcl`（支持 `[sim].tdf_file` 手工触发文件与 `[sim].tcl_file`）与 `sim.csh`（注入 `XE_HOST` / `XE_HOST_FILE` 与可选 `DBE_HOST`，运行 `xrun -R -xeDebug -xmlibdirpath <db_path> -xmlibdirname hw_lib -l sim.log -input run.tcl`）。
+  - 渲染 `run.tcl`（支持 `[sim].tdf_file` 手工触发文件与 `[sim].tcl_file`）与 `sim.csh`（注入 `XE_HOST` / `XE_HOST_FILE` 与可选 `DBE_HOST`，运行 `xeDebug -xmlibdirname hw_lib <[sim].opts> --input run.tcl`；`--db-path` 仅用于前置检查 `<db_path>/hw_lib`，运行目录需自行提供 `hw_lib`）。
 
 ### 5.4 `kemu release`
 - `kemu release --db <db_name> --comdir <path> --type <tar|DB>`
@@ -134,7 +134,7 @@ KEMU/
 | **M1（下一阶段）** | 重建精简骨架、`cli.py`（仅 `help` / `build` / `sim` / `release`，无二级模式，仅 `--db`）与 `db_config.py`（8-Section IXCOM 基线与严格校验） | 运行 `kemu help`、单元测试覆盖全部配置校验规则 |
 | **M2**         | 实现 `render.py`（Jinja2 `StrictUndefined`，100% 对齐 `TEMPLATE_SPEC.md` 契约与 AST 校验）与 `runner.py`（`tcsh`、并发、全局 `[env]` LSF 调度、`--gen-only`） | 单元测试 AST 契约、并发执行、LSF 命令拼接、失败捕获与 `--gen-only` 模式 |
 | **M3**         | 实现 `build.py`（`libmap.rc`、`ixclkgen`、`vlan`/`vhan`、`compilerOptions`/`tieNet`/`keepNet`/`stubConfig`、`ixcom` 单次编译与 `xrun_comp.csh.j2`） | 在临时 `EMU_ROOT` 下验证 `analysis` / `ixcom` / `xrun` / `all` 渲染与执行 |
-| **M4**         | 实现 `sim.py`（`--db-path`/`--simdir`/`--session`、`run.tcl`、`sim.csh`、`xrun -R -xeDebug -xmlibdirpath/-xmlibdirname hw_lib`） | 验证多编译目录切换仿真、日志归集与 `run.tcl` / `sim.csh` 生成 |
+| **M4**         | 实现 `sim.py`（`--db-path`/`--simdir`/`--session`、`run.tcl`、`sim.csh`、`xeDebug -xmlibdirname hw_lib --input run.tcl`，并按 `--db-path` 在运行目录准备 `hw_lib` 等软链） | 验证多编译目录切换仿真、日志归集与 `run.tcl` / `sim.csh` 生成 |
 | **M5**         | 实现 `release.py`（`tar` 与 `DB` 单层时间戳目录） | 验证 tar 包内容完整性、DB 目录命名与缺失文件校验 |
 | **M6**         | 编写完整单元测试 `tests/`、维护 IXCOM 示例配置与精简 `README.md` | 运行 `unittest` 全量通过 |
 | **M7**         | 实现 `tools/` 下的三个独立专属脚本工具（`tools/emu_gen_computefarm`、`tools/emu_gen_clocks`、`tools/emu_gen_verdi_lib`）及单元测试 | 在临时 `EMU_ROOT` 下验证 `computeFarm.json`、`clocks.qel` 及 `verdi_lib` 生成结果 |

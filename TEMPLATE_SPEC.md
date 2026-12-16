@@ -53,7 +53,7 @@
 | `ixcom/stubConfig.j2` | `stubConfig` | `[ixcom].instance_stubs` 非空 | `instance_stubs` | `compileIXCOM.pdf` P42–43 |
 | `ixcom/ixcom_build.csh.j2` | `ixcom_build.csh` | `build --act ixcom\|all` | `emu_host`, `et3confg`, `boards`, `libmaprc`, `top`, `clk_module`, `clk_timescale`, `vaelab_opts`, `wipe_modules`, `instance_stubs`, `opts` | `compileIXCOM.pdf` P19/P42/P46–48/P190, `emulator.pdf` P15–16 |
 | `ixcom/xrun_comp.csh.j2` | `xrun_comp.csh` | `build --act xrun\|all` | `opts`, `cpp_files` | `compileIXCOM.pdf` P104–105, P112 |
-| `ixcom/sim.csh.j2` | `sim.csh` | `kemu sim` | `emu_host`, `et3confg`, `db_path`, `opts`, `run_tcl` | `DebuggingDesigns.pdf` P14/P53–54/P201, `emulator.pdf` P15–16 |
+| `ixcom/sim.csh.j2` | `sim.csh` | `kemu sim` | `emu_host`, `et3confg`, `db_path`, `opts`, `run_tcl` | `xecmdref.pdf` P243–249, `DebuggingDesigns.pdf` P15/P26–28/P49–50, `compileIXCOM.pdf` P92, `emulator.pdf` P15–16 |
 | `ixcom/run.tcl.j2` | `run.tcl` | `kemu sim` | `db_name`, `tdf_file`, `tcl_file` | `DebuggingDesigns.pdf` P14, `xecmdref.pdf` P833–849 |
 
 #### 逐模板字段类型与来源说明
@@ -98,9 +98,9 @@
    - `cpp_files` (`list[str]`): `[xrun].cpp_files`（已按 `emu_root` 解析路径）。
 8. **`ixcom/sim.csh.j2`**
    - `emu_host` (`str`), `et3confg` (`str`): 来自 `[emulator.machines][active]`。
-   - `db_path` (`str`): CLI `--db-path` 解析后的绝对路径（模板固定检查 `<db_path>/hw_lib` 并传入 `-xmlibdirpath {{ db_path }} -xmlibdirname hw_lib`）。
-   - `opts` (`list[str]`): `[sim].opts`（如 `-gui`、`'-sv_lib ...'`）。
-   - `run_tcl` (`str`): 固定传 `'run.tcl'`。
+   - `db_path` (`str`): CLI `--db-path` 解析后的绝对路径（模板仅做 `<db_path>/hw_lib` 存在性前置检查，不进入命令行；运行目录需自行提供 `hw_lib`）。
+   - `opts` (`list[str]`): `[sim].opts`（运行期 `xeDebug` 选项，如 `-fsdb`、`-gui`、`--ncsim`、`-xmfatal NOTEXP`、`+AUTOTERM`、`'-sv_lib <so>'`（SA 模式 AVIP 才需要））。
+   - `run_tcl` (`str`): 固定传 `'run.tcl'`，模板以 `--input` 传入。
 9. **`ixcom/run.tcl.j2`**
    - `db_name` (`str`): `[database].name`。
    - `tdf_file` (`str`): `[sim].tdf_file`（已解析路径；空串则不渲染 `sdl` 段）。

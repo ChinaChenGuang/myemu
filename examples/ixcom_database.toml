@@ -116,14 +116,16 @@ boards = '0-11'
 # cpp_files = ['tb/avip/test.cpp']
 
 # ------------------------------------------------------------------------------
-# [7/8] [sim] — 仿真运行与调试入口（sim.csh / run.tcl，执行 xrun -R -xeDebug）
+# [7/8] [sim] — 仿真运行与调试入口（sim.csh / run.tcl，执行 xeDebug）
 # ------------------------------------------------------------------------------
 [sim]
 # [可选 | 默认 ''] run.tcl 末尾通过 source 引入的用户自定义 Tcl 调试脚本
+# （xeDebug 不隐式执行 debug/host，脚本需显式包含 debug <dbPath> 与 host <host>）
 tcl_file = 'sim/run_sa.tcl'
 # [可选 | 默认 ''] 触发器/波形采集定义文件（TDF）路径
 # tdf_file = 'sim/trigger.tdf'
-# [可选 | 默认 []] 透传给 xrun -R -xeDebug 的额外运行时选项
+# [可选 | 默认 []] 透传给 xeDebug 的运行期选项（-fsdb / -gui / --ncsim / -xmfatal NOTEXP /
+# +AUTOTERM / -sv_lib <so>（SA 模式 AVIP 才需要，ICE 模式不需要））
 # opts = []
 
 # ------------------------------------------------------------------------------
