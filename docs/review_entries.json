@@ -1638,8 +1638,8 @@
       "id": "runner-run_parallel",
       "file": "kemu_src/runner.py",
       "symbol": "run_parallel()",
-      "start_line": 202,
-      "end_line": 296,
+      "start_line": 226,
+      "end_line": 327,
       "tags": [
         "M2",
         "ThreadPoolExecutor",
@@ -1649,23 +1649,23 @@
       "summary": "使用 ThreadPoolExecutor 并发执行多个独立 tcsh 任务（如多模块 vlan/vhan 分析），严格保持输入顺序并汇总全部失败任务。",
       "chunks": [
         {
-          "lines": "202-246",
-          "title": "并发数校验、前置任务名/日志路径唯一性防冲突及 --gen-only 短路",
-          "what_written": "校验 max_workers 不能为布尔值或 < 1；空任务直接返回 []；第 216-230 行按 _resolve_run_path() 提前解析每个任务的 resolved_cwd / task_name / resolved_log 并检查任务名和日志路径不能重复；若 gen_only=True 则顺序跳过执行。",
-          "what_does": "在启动任何线程池或 LSF 提交前，率先拒绝重复任务名和指向同一路径的冲突 log_path（含相对与绝对路径隐式撞车），确保并发线程和集群作业不会互相写坏日志文件。",
-          "why_written": "并发执行多个脚本时若共用同一 log_path，本地会互相覆盖、LSF -oo 会写入损坏且排查困难；在提交前 fail-closed 拦截成本最低，同时显式排除 isinstance(True, int)。"
+          "lines": "226-271",
+          "title": "并发数类型校验、前置路径规范化与唯一性防冲突及 --gen-only 短路",
+          "what_written": "严格校验 max_workers 必须为非 bool 的 int 且 >= 1；空任务直接返回 []；预先按 _resolve_run_path() 规范化每个任务的 resolved_cwd / resolved_script / task_name / resolved_log 存入 prepared，检查任务名和日志路径不能重复；若 gen_only=True 则顺序跳过执行。",
+          "what_does": "在启动任何线程池或 LSF 提交前，率先拒绝非整数 max_workers、重复任务名和冲突 log_path（含相对与绝对路径隐式撞车），并将规范化绝对路径复用到后续执行阶段。",
+          "why_written": "此前只判 bool 或 < 1 会让字符串触发 TypeError、浮点数通过校验；提前解析并缓存 prepared 也能避免 _run_one 失败占位结果丢失解析后路径。"
         },
         {
-          "lines": "247-271",
-          "title": "工作线程包装器 _run_one（隔离单任务异常）",
-          "what_written": "内部嵌套函数 _run_one 调用 run_script(..., check=False) 返回 (RunResult, None)；若中途因脚本缺失等抛出 RunError，捕获并返回一个 returncode=-1 的占位 RunResult 与错误文本。",
-          "what_does": "保证线程池里的每个任务要么正常结束拿到返回码，要么被安静记录下错误详情而不立刻炸飞整个池子。",
-          "why_written": "如果某个模块脚本缺失直接把异常抛到外层，其余正在运行的 vlan 编译线程会被中途抛弃，工程师一次只能看到一个报错；兜住后可一次性收集所有失败模块。"
+          "lines": "273-301",
+          "title": "工作线程包装器 _run_one（保留完整失败上下文）",
+          "what_written": "内部嵌套函数 _run_one 调用 run_script(..., check=False) 返回 (RunResult, None)；若抛出 RunError，优先复用 exc.failures[0]（保留已解析路径与已构造命令），否则使用 pre-resolved 路径构造 returncode=-1 的 RunResult。",
+          "what_does": "保证线程池里的每个任务要么正常结束拿到返回码，要么在 RunError.failures 里完整保留规范化的 script_path / log_path / command，不丢失排查线索。",
+          "why_written": "如果某个模块脚本缺失或 bsub 构造失败，需要一次性收集全部失败项，并确保 failures 里每个 RunResult 字段语义与成功结果一致。"
         },
         {
-          "lines": "272-296",
+          "lines": "303-327",
           "title": "提交线程池、按原顺序回收并汇总报错",
-          "what_written": "取 min(max_workers, len(tasks)) 创建 ThreadPoolExecutor；用列表按 submit 顺序收集 futures，逐个调用 fut.result()；只要 failed_results 非空就抛出附带 failures 元组的 RunError。",
+          "what_written": "取 min(max_workers, len(prepared)) 创建 ThreadPoolExecutor；用列表按 submit 顺序收集 futures，逐个调用 fut.result()；只要 failed_results 非空就抛出附带 failures 元组的 RunError。",
           "what_does": "最多同时跑 max_workers 个子进程，等待所有任务结束后，按传入顺序返回 results；若有失败，一次性列出全部失败模块名称与退出状态码。",
           "why_written": "使用 ThreadPoolExecutor 是因为 Python 只是在等待外部 tcsh/bsub 子进程退出（阻塞 I/O），线程比多进程更轻量；同时按 futures 列表顺序回收可保证返回结果永远和 tasks 顺序一致。"
         }
@@ -1683,7 +1683,7 @@
       "file": "kemu_src/runner.py",
       "symbol": "run_script()",
       "start_line": 122,
-      "end_line": 199,
+      "end_line": 223,
       "tags": [
         "M2",
         "单脚本执行",
@@ -1693,21 +1693,21 @@
       "summary": "执行单个 tcsh 脚本（本地或 LSF bsub），处理 --gen-only 跳过、脚本/工作目录预检、LSF -oo 日志归属及非零状态码报错。",
       "chunks": [
         {
-          "lines": "122-161",
-          "title": "统一规范化 cwd / script_path / log_path，组装命令并处理 --gen-only",
-          "what_written": "第 122-129 行辅助函数 _resolve_run_path() 将相对路径相对 cwd（或进程目录）转为规范绝对 Path；run_script() 入口第 144-149 行统一解析 resolved_cwd / resolved_script / resolved_log；再调用 build_exec_command(...)，若 gen_only=True 直接返回 skipped=True 的 RunResult。",
-          "what_does": "确保无论是本地 tcsh、LSF bsub -oo 还是 --gen-only，script_path、log_path 与执行结果 RunResult 始终指向同一规范绝对路径，不会因自定义 cwd 而发生语义分裂。",
-          "why_written": "若直接把相对 script_path/log_path 交给 is_file() 与 mkdir()（按 Python cwd）后再传给 subprocess.run(..., cwd=cwd)（按子进程 cwd），会出现找错脚本或日志目录建错位置的 bug。"
+          "lines": "122-174",
+          "title": "统一规范化路径、失败结果辅助与 --gen-only",
+          "what_written": "辅助函数 _resolve_run_path() 将相对路径相对 cwd 转为规范绝对 Path；run_script() 解析 resolved_cwd / resolved_script / resolved_log，定义 _fail_result(command) 构造规范化失败 RunResult；包装 build_exec_command()（失败时附带 failures），若 gen_only=True 直接返回 skipped=True。",
+          "what_does": "确保无论成功、--gen-only 还是前置构命令阶段报错，script_path、log_path 与 failures 中的 RunResult 始终指向同一规范绝对路径。",
+          "why_written": "统一解析并提前保留失败上下文，防止相对路径任务在错误分支里丢失解析后路径与命令。"
         },
         {
-          "lines": "162-185",
+          "lines": "176-208",
           "title": "前置目录/脚本预检、LSF 日志安全建目录与异常转换",
-          "what_written": "先校验 resolved_cwd.is_dir() 与 resolved_script.is_file()；若处于 bsub 批处理且命令含 '-oo'，在 try/except OSError 内创建 resolved_log.parent 目录（失败转抛带路径的 RunError）并置 capture_log = None；随后调用 active_executor 并将 OSError 转为 RunError。",
-          "what_does": "保证工作目录/脚本缺失、无权限创建日志目录、以及找不到 tcsh/bsub 命令等情况全都统一抛出 RunError，同时防止 Python 与 LSF -oo 竞争写同一日志文件。",
-          "why_written": "此前 LSF 分支的 mkdir 漏在 try 块外，遇到 PermissionError 会漏出原始 OSError；收口后本地与集群两条路径的异常契约完全一致。"
+          "what_written": "校验 resolved_cwd.is_dir() 与 resolved_script.is_file()；若处于 bsub 批处理且命令含 '-oo'，在 try/except OSError 内创建 resolved_log.parent 目录并置 capture_log = None；随后调用 active_executor 并将 OSError 转为 RunError；所有异常分支均附带 _fail_result(tuple(cmd))。",
+          "what_does": "保证工作目录/脚本缺失、无权限创建日志目录、以及找不到 tcsh/bsub 命令等情况全都统一抛出附带完整 failures 详情的 RunError，同时防止 Python 与 LSF -oo 竞争写同一日志文件。",
+          "why_written": "收口本地与集群两条路径的异常契约，并保证并发调度 catch 时可直接复用已解析路径与已构造命令。"
         },
         {
-          "lines": "186-199",
+          "lines": "210-223",
           "title": "封装 RunResult 并在非零退出时抛出 RunError",
           "what_written": "构造 RunResult(name, resolved_script, tuple(cmd), rc, resolved_log, skipped=False)；当 check=True 且 rc != 0 时抛出带有 failures=(result,) 的 RunError。",
           "what_does": "返回结构化执行记录；单步串行阶段遇错即止，并发阶段可传 check=False 先汇总结果再统一报错。",
@@ -2359,7 +2359,7 @@
       "file": "tests/test_runner.py",
       "symbol": "真实 tcsh 执行、并发屏障、多失败汇总与 LSF 日志防竞争测试",
       "start_line": 153,
-      "end_line": 365,
+      "end_line": 395,
       "stage": "L5 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -2373,7 +2373,7 @@
         "threading.Barrier",
         "日志竞争"
       ],
-      "summary": "拉起系统真实 /usr/bin/tcsh 测试成功与 exit 7，利用 Barrier 验证真并发、汇总多失败结果，并检验 LSF -oo 日志归属。",
+      "summary": "拉起系统真实 /usr/bin/tcsh 测试成功与 exit 7，利用 Barrier 验证真并发、汇总多失败结果（含非 int max_workers 与相对路径 failures），并检验 LSF -oo 日志归属。",
       "chunks": [
         {
           "lines": "153-233",
@@ -2383,11 +2383,11 @@
           "why_written": "光用 mock 测subprocess 可能漏掉文件描述符关闭或 stderr 合并问题，实跑两个最小 tcsh 脚本最有说服力。"
         },
         {
-          "lines": "235-365",
-          "title": "Threading Barrier 真并发验证、多失败有序汇总与 LSF 日志防竞争",
-          "what_written": "L177-200 用 3 线程 Barrier(3) 验证三个任务必须同时抵达才算通过；L202-233 混合正常、exit 3、缺失脚本、exit 9 断言一次抛出包含全部 3 个有序失败项的 RunError；L235-259 对比验证 batch bsub 传入 capture_log=None 而 -Is 传入文件路径。",
-          "what_does": "从并发性（非假并发顺序跑）、异常完整性、以及批处理日志零竞争三个维度守住调度器质量。",
-          "why_written": "如果 run_parallel() 意外退化成串行执行，Barrier(3) 就会卡死并在 5 秒超时报错，能精准测出真并发。"
+          "lines": "235-395",
+          "title": "Threading Barrier 真并发、max_workers 类型边界、多失败路径完整性与 LSF 日志防竞争",
+          "what_written": "Barrier(3) 验证真并发，覆盖 0/True/'4'/2.5/None 非法 max_workers；混合相对路径缺失脚本与 build_exec_command 失败验证 failures 保留解析后 script_path/log_path/command；对比验证 batch bsub 传入 capture_log=None 而 -Is 传入文件路径。",
+          "what_does": "从并发性、入参严格校验、异常元数据完整性和批处理日志零竞争四个维度守住调度器质量。",
+          "why_written": "避免相对路径任务在 run_parallel 失败汇总时退化回原始相对路径与空命令。"
         }
       ]
     },

@@ -252,10 +252,10 @@ class TestRunner(unittest.TestCase):
             self.assertEqual([r.returncode for r in results], [0, 0, 0])
             self.assertEqual(run_parallel([], _env()), [])
 
-            with self.assertRaisesRegex(RunError, "max_workers"):
-                run_parallel(tasks, _env(), max_workers=0)
-            with self.assertRaisesRegex(RunError, "max_workers"):
-                run_parallel(tasks, _env(), max_workers=True)  # type: ignore[arg-type]
+            for bad_workers in (0, True, "4", 2.5, None):
+                with self.subTest(max_workers=bad_workers):
+                    with self.assertRaisesRegex(RunError, "max_workers"):
+                        run_parallel(tasks, _env(), max_workers=bad_workers)  # type: ignore[arg-type]
 
             invoked_before_reject: list[list[str]] = []
 
@@ -294,7 +294,12 @@ class TestRunner(unittest.TestCase):
             tasks = [
                 RunTask(name="u_ok", script_path=s_ok),
                 RunTask(name="u_fail1", script_path=s_fail1),
-                RunTask(name="u_missing", script_path=root / "missing.csh"),
+                RunTask(
+                    name="u_missing",
+                    script_path=Path("missing.csh"),
+                    cwd=root,
+                    log_path=Path("logs/missing.log"),
+                ),
                 RunTask(name="u_fail2", script_path=s_fail2),
             ]
 
@@ -313,7 +318,32 @@ class TestRunner(unittest.TestCase):
                 [f.name for f in ctx.exception.failures],
                 ["u_fail1", "u_missing", "u_fail2"],
             )
+            missing_failure = ctx.exception.failures[1]
+            self.assertEqual(missing_failure.script_path, root / "missing.csh")
+            self.assertEqual(missing_failure.log_path, root / "logs" / "missing.log")
+            self.assertEqual(missing_failure.command, ("tcsh", str(root / "missing.csh")))
+            self.assertEqual(missing_failure.returncode, -1)
             self.assertIn("3 parallel task(s) failed", str(ctx.exception))
+
+            with self.assertRaises(RunError) as build_ctx:
+                run_parallel(
+                    [
+                        RunTask(
+                            name="u_bad_bsub",
+                            script_path=Path("ok.csh"),
+                            cwd=root,
+                            log_path=Path("logs/bad.log"),
+                            job_name="job1",
+                        )
+                    ],
+                    _env(bsub=True, bsub_opts=["-J dup"]),
+                    executor=fake_exec,
+                )
+            bad_bsub_failure = build_ctx.exception.failures[0]
+            self.assertEqual(bad_bsub_failure.script_path, root / "ok.csh")
+            self.assertEqual(bad_bsub_failure.log_path, root / "logs" / "bad.log")
+            self.assertEqual(bad_bsub_failure.command, ())
+            self.assertEqual(bad_bsub_failure.returncode, -1)
 
     def test_lsf_batch_log_avoids_python_capture_race(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

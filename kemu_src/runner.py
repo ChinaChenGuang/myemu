@@ -147,7 +147,21 @@ def run_script(
     resolved_log = _resolve_run_path(log_path, resolved_cwd) if log_path is not None else None
 
     task_name = name or resolved_script.stem
-    cmd = build_exec_command(resolved_script, env_cfg, job_name=job_name, log_path=resolved_log)
+
+    def _fail_result(command: tuple[str, ...]) -> RunResult:
+        return RunResult(
+            name=task_name,
+            script_path=resolved_script,
+            command=command,
+            returncode=-1,
+            log_path=resolved_log,
+            skipped=False,
+        )
+
+    try:
+        cmd = build_exec_command(resolved_script, env_cfg, job_name=job_name, log_path=resolved_log)
+    except RunError as exc:
+        raise RunError(str(exc), failures=(_fail_result(()),)) from exc
 
     if gen_only:
         return RunResult(
@@ -160,9 +174,15 @@ def run_script(
         )
 
     if resolved_cwd is not None and not resolved_cwd.is_dir():
-        raise RunError(f"Working directory not found: {resolved_cwd}")
+        raise RunError(
+            f"Working directory not found: {resolved_cwd}",
+            failures=(_fail_result(tuple(cmd)),),
+        )
     if not resolved_script.is_file():
-        raise RunError(f"Script not found: {resolved_script}")
+        raise RunError(
+            f"Script not found: {resolved_script}",
+            failures=(_fail_result(tuple(cmd)),),
+        )
 
     # Let LSF batch `-oo` own the log file directly to avoid concurrent double-write races.
     lsf_owns_log = env_cfg.bsub and resolved_log is not None and "-oo" in cmd
@@ -171,7 +191,8 @@ def run_script(
             resolved_log.parent.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             raise RunError(
-                f"Failed to prepare log directory '{resolved_log.parent}' for '{task_name}': {exc}"
+                f"Failed to prepare log directory '{resolved_log.parent}' for '{task_name}': {exc}",
+                failures=(_fail_result(tuple(cmd)),),
             ) from exc
         capture_log: Path | None = None
     else:
@@ -181,7 +202,10 @@ def run_script(
     try:
         rc = active_executor(cmd, resolved_cwd, capture_log)
     except OSError as exc:
-        raise RunError(f"Failed to launch '{task_name}' ({cmd[0]}): {exc}") from exc
+        raise RunError(
+            f"Failed to launch '{task_name}' ({cmd[0]}): {exc}",
+            failures=(_fail_result(tuple(cmd)),),
+        ) from exc
 
     result = RunResult(
         name=task_name,
@@ -208,13 +232,14 @@ def run_parallel(
     executor: CommandExecutor | None = None,
 ) -> list[RunResult]:
     """Execute independent scripts concurrently via `ThreadPoolExecutor` while preserving task order."""
-    if isinstance(max_workers, bool) or max_workers < 1:
-        raise RunError("max_workers must be >= 1")
+    if isinstance(max_workers, bool) or not isinstance(max_workers, int) or max_workers < 1:
+        raise RunError("max_workers must be an integer >= 1")
     if not tasks:
         return []
 
     seen_names: set[str] = set()
     seen_logs: set[Path] = set()
+    prepared: list[tuple[RunTask, Path | None, Path, Path | None, str]] = []
     for task in tasks:
         resolved_cwd = _resolve_run_path(task.cwd, None) if task.cwd is not None else None
         resolved_script = _resolve_run_path(task.script_path, resolved_cwd)
@@ -222,36 +247,38 @@ def run_parallel(
         if task_name in seen_names:
             raise RunError(f"Duplicate task name in run_parallel: '{task_name}'")
         seen_names.add(task_name)
-        if task.log_path is not None:
-            resolved_log = _resolve_run_path(task.log_path, resolved_cwd)
+        resolved_log = _resolve_run_path(task.log_path, resolved_cwd) if task.log_path is not None else None
+        if resolved_log is not None:
             if resolved_log in seen_logs:
                 raise RunError(f"Duplicate log_path in run_parallel: '{resolved_log}'")
             seen_logs.add(resolved_log)
+        prepared.append((task, resolved_cwd, resolved_script, resolved_log, task_name))
 
     if gen_only:
         return [
             run_script(
-                task.script_path,
+                resolved_script,
                 env_cfg,
-                name=task.name,
-                cwd=task.cwd,
-                log_path=task.log_path,
+                name=task_name,
+                cwd=resolved_cwd,
+                log_path=resolved_log,
                 job_name=task.job_name,
                 gen_only=True,
                 check=False,
                 executor=executor,
             )
-            for task in tasks
+            for task, resolved_cwd, resolved_script, resolved_log, task_name in prepared
         ]
 
-    def _run_one(task: RunTask) -> tuple[RunResult | None, str | None]:
+    def _run_one(item: tuple[RunTask, Path | None, Path, Path | None, str]) -> tuple[RunResult | None, str | None]:
+        task, resolved_cwd, resolved_script, resolved_log, task_name = item
         try:
             res = run_script(
-                task.script_path,
+                resolved_script,
                 env_cfg,
-                name=task.name,
-                cwd=task.cwd,
-                log_path=task.log_path,
+                name=task_name,
+                cwd=resolved_cwd,
+                log_path=resolved_log,
                 job_name=task.job_name,
                 gen_only=False,
                 check=False,
@@ -259,13 +286,17 @@ def run_parallel(
             )
             return res, None
         except RunError as exc:
-            err_result = RunResult(
-                name=task.name or task.script_path.stem,
-                script_path=task.script_path,
-                command=(),
-                returncode=-1,
-                log_path=task.log_path,
-                skipped=False,
+            err_result = (
+                exc.failures[0]
+                if exc.failures
+                else RunResult(
+                    name=task_name,
+                    script_path=resolved_script,
+                    command=(),
+                    returncode=-1,
+                    log_path=resolved_log,
+                    skipped=False,
+                )
             )
             return err_result, str(exc)
 
@@ -273,9 +304,9 @@ def run_parallel(
     failed_results: list[RunResult] = []
     failure_msgs: list[str] = []
 
-    worker_count = min(max_workers, len(tasks))
+    worker_count = min(max_workers, len(prepared))
     with ThreadPoolExecutor(max_workers=worker_count) as pool:
-        futures = [pool.submit(_run_one, task) for task in tasks]
+        futures = [pool.submit(_run_one, item) for item in prepared]
         for fut in futures:
             res, err_msg = fut.result()
             assert res is not None
