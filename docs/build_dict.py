@@ -724,7 +724,8 @@ function renderExamplePage() {{
     {{ id: "dbc-load_db_config", label: "L2 db_config.load_db_config()" }},
     {{ id: "render-render_to_file", label: "L3 TemplateRenderer.render_to_file()" }},
     {{ id: "runner-run_parallel", label: "L4 runner.run_parallel() / run_script()" }},
-    {{ id: "test_cli-header", label: "L5 tests/ 单元测试解析" }},
+    {{ id: "cf-main", label: "L5 tools/emu_gen_computefarm 集群探测" }},
+    {{ id: "test_cli-header", label: "L6 tests/ 单元测试解析" }},
   ];
   const pipelineHtml = pipelineNodes.map((n, idx) => {{
     const pill = `<button class="badge-link" onclick="navigate('${{n.id}}')">${{esc(n.label)}}</button>`;
@@ -734,7 +735,7 @@ function renderExamplePage() {{
   return `
     <div class="card">
       <h2 style="margin:0 0 4px;">🧭 代码调用链路全景（入口 → 调用层级）</h2>
-      <p class="subtitle">左侧「代码逐行字典」已按运行阶段与调用层级（<code>L0 → L5</code>）自上而下排布，点击任意阶段直达入口源码：</p>
+      <p class="subtitle">左侧「代码逐行字典」已按运行阶段与调用层级（<code>L0 → L6</code>）自上而下排布，点击任意阶段直达入口源码：</p>
       <div class="pipeline-flow">${{pipelineHtml}}</div>
     </div>
     <div class="card">
