@@ -761,6 +761,139 @@ h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  200G
         hosts = tool._collect_host_info(runner_ok)
         self.assertEqual(set(hosts.keys()), {"h1", "h2"})
 
+    def test_shared_hosts_between_queues_not_double_counted_in_max_threads(self) -> None:
+        bqueues_shared = """
+QUEUE: q_heavy
+PARAMETERS/STATISTICS
+PRIO NICE STATUS          MAX JL/U JL/P JL/H NJOBS  PEND   RUN SSUSP USUSP  RSV
+ 40    0  Open:Active       -    -    -    -     0     1     0     0     0    0
+HOSTS:  h_shared h_mem
+
+QUEUE: q_fast
+PARAMETERS/STATISTICS
+PRIO NICE STATUS          MAX JL/U JL/P JL/H NJOBS  PEND   RUN SSUSP USUSP  RSV
+ 40    0  Open:Active       -    -    -    -     0     0     0     0     0    0
+HOSTS:  h_shared h_fast
+"""
+        bhosts_shared_free = """
+HOST_NAME          STATUS          JL/U    MAX  NJOBS    RUN  SSUSP  USUSP    RSV
+h_shared           ok              -       64     40     40      0      0      0
+h_mem              ok              -       32     22     22      0      0      0
+h_fast             ok              -       64     14     14      0      0      0
+"""
+        lshosts_shared = """
+HOST_NAME      type    model  cpuf ncpus maxmem maxswp server RESOURCES
+h_shared       X86_64  Intel  10.0    64   512G    16G    Yes   ()
+h_mem          X86_64  Intel  10.0    32  1024G    16G    Yes   ()
+h_fast         X86_64  Intel  10.0    64   256G    16G    Yes   ()
+"""
+        lsload_shared = """
+HOST_NAME       status  r15s   r1m  r15m   ut    pg  ls    it   tmp   swp   mem
+h_shared            ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  400G
+h_mem               ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  900G
+h_fast              ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  200G
+"""
+        fake_free = _make_fake_lsf_runner(
+            bqueues_out=bqueues_shared,
+            bhosts_out=bhosts_shared_free,
+            lshosts_out=lshosts_shared,
+            lsload_out=lsload_shared,
+        )
+        metrics_free = tool.probe_lsf_queues(["q_heavy", "q_fast"], runner=fake_free)
+        phase_queues_free = tool.select_phase_queues(metrics_free, err_stream=io.StringIO())
+        self.assertEqual(phase_queues_free["Buckets"].name, "q_heavy")
+        self.assertEqual(phase_queues_free["Import"].name, "q_fast")
+        # h_shared free=24, h_mem free=10, h_fast free=50 => 24 + 10 + 50 = 84 (not 34 + 74 = 108)
+        self.assertEqual(tool.compute_max_threads(phase_queues_free, None), 84)
+
+        bhosts_shared_full = """
+HOST_NAME          STATUS          JL/U    MAX  NJOBS    RUN  SSUSP  USUSP    RSV
+h_shared           closed_Full     -       64     64     64      0      0      0
+h_mem              closed_Full     -       32     32     32      0      0      0
+h_fast             closed_Full     -       64     64     64      0      0      0
+"""
+        fake_full = _make_fake_lsf_runner(
+            bqueues_out=bqueues_shared,
+            bhosts_out=bhosts_shared_full,
+            lshosts_out=lshosts_shared,
+            lsload_out=lsload_shared,
+        )
+        metrics_full = tool.probe_lsf_queues(["q_heavy", "q_fast"], runner=fake_full)
+        phase_queues_full = tool.select_phase_queues(metrics_full, err_stream=io.StringIO())
+        # h_shared max=64, h_mem max=32, h_fast max=64 => 64 + 32 + 64 = 160 (not 96 + 128 = 224)
+        self.assertEqual(tool.compute_max_threads(phase_queues_full, None), 160)
+
+    def test_file_write_and_unlink_oserror_return_exit_2_without_partial_files(self) -> None:
+        bqueues_ok = """
+QUEUE: q1
+PARAMETERS/STATISTICS
+PRIO NICE STATUS          MAX JL/U JL/P JL/H NJOBS  PEND   RUN SSUSP USUSP  RSV
+ 40    0  Open:Active       -    -    -    -     0     0     0     0     0    0
+HOSTS:  all
+"""
+        bhosts_ok = """
+HOST_NAME          STATUS          JL/U    MAX  NJOBS    RUN  SSUSP  USUSP    RSV
+h1                 ok              -       32      0      0      0      0      0
+"""
+        lshosts_ok = """
+HOST_NAME      type    model  cpuf ncpus maxmem maxswp server RESOURCES
+h1             X86_64  Intel  10.0    32   256G    16G    Yes   ()
+"""
+        lsload_ok = """
+HOST_NAME       status  r15s   r1m  r15m   ut    pg  ls    it   tmp   swp   mem
+h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  200G
+"""
+        fake_runner = _make_fake_lsf_runner(
+            bqueues_out=bqueues_ok,
+            bhosts_out=bhosts_ok,
+            lshosts_out=lshosts_ok,
+            lsload_out=lsload_ok,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            p_bsub_true = self._write_toml(
+                root,
+                f"[database]\nname='io_err'\n[env]\nemu_root='{tmp}'\nbsub=true\nqueues=['q1']\n",
+                "io_err.toml",
+            )
+            # Case 1: mkdir failure when comdir points to an existing regular file
+            (root / "file_as_comdir").write_text("not a dir", encoding="utf-8")
+            err1 = io.StringIO()
+            with mock.patch.object(tool, "_run_lsf_cmd", side_effect=fake_runner):
+                with redirect_stderr(err1):
+                    rc1 = tool.main(["--db", str(p_bsub_true), "--comdir", "file_as_comdir"])
+            self.assertEqual(rc1, 2)
+            self.assertIn("ERROR: Failed to write", err1.getvalue())
+
+            # Case 2: os.replace failure cleans up temp file and leaves no partial computeFarm.json
+            err2 = io.StringIO()
+            with mock.patch.object(tool, "_run_lsf_cmd", side_effect=fake_runner):
+                with mock.patch.object(tool.os, "replace", side_effect=PermissionError("disk full")):
+                    with redirect_stderr(err2):
+                        rc2 = tool.main(["--db", str(p_bsub_true), "--comdir", "com_replace_fail"])
+            self.assertEqual(rc2, 2)
+            self.assertIn("ERROR: Failed to write", err2.getvalue())
+            target_dir = root / "com_replace_fail" / "io_err"
+            self.assertFalse((target_dir / "computeFarm.json").exists())
+            self.assertEqual(list(target_dir.glob(".computeFarm.json.*.tmp")), [])
+
+            # Case 3: bsub=false stale unlink OSError returns exit code 2
+            p_bsub_false = self._write_toml(
+                root,
+                f"[database]\nname='rm_err'\n[env]\nemu_root='{tmp}'\nbsub=false\n",
+                "rm_err.toml",
+            )
+            stale_file = root / "com_unlink_fail" / "rm_err" / "computeFarm.json"
+            stale_file.parent.mkdir(parents=True)
+            stale_file.write_text("stale", encoding="utf-8")
+            err3 = io.StringIO()
+            with mock.patch.object(tool.Path, "unlink", side_effect=PermissionError("read-only")):
+                with redirect_stderr(err3):
+                    rc3 = tool.main(["--db", str(p_bsub_false), "--comdir", "com_unlink_fail"])
+            self.assertEqual(rc3, 2)
+            self.assertIn("ERROR: Failed to remove stale", err3.getvalue())
+
     def test_executable_smoke_help_and_example_bsub_false(self) -> None:
         res_help = subprocess.run(
             [sys.executable, str(_TOOL_PATH), "--help"],

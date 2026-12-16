@@ -22,6 +22,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -124,6 +125,7 @@ class QueueMetrics:
     free_slots: int
     max_host_mem_gb: float
     max_avail_mem_gb: float
+    healthy_hosts: tuple[HostInfo, ...] = ()
 
 
 def resolve_db_file(db_arg: str) -> Path:
@@ -680,6 +682,7 @@ def probe_lsf_queues(
                 free_slots=sum(h.free_slots for h in healthy_hosts),
                 max_host_mem_gb=max((h.max_mem_gb for h in healthy_hosts), default=0.0),
                 max_avail_mem_gb=max((h.avail_mem_gb for h in healthy_hosts), default=0.0),
+                healthy_hosts=tuple(sorted(healthy_hosts, key=lambda h: h.name)),
             )
         )
     return metrics
@@ -736,11 +739,16 @@ def compute_max_threads(
             raise ConfigError("--max-threads must be >= 1")
         return max_threads_override
 
-    unique_queues = {q.name: q for q in phase_queues.values()}.values()
-    sum_free = sum(q.free_slots for q in unique_queues)
+    unique_queues = list({q.name: q for q in phase_queues.values()}.values())
+    if unique_queues and all(q.healthy_hosts for q in unique_queues):
+        unique_hosts = {h.name: h for q in unique_queues for h in q.healthy_hosts}
+        sum_free = sum(h.free_slots for h in unique_hosts.values())
+        sum_total = sum(h.max_slots for h in unique_hosts.values())
+    else:
+        sum_free = sum(q.free_slots for q in unique_queues)
+        sum_total = sum(q.total_slots for q in unique_queues)
     if sum_free > 0:
         return min(sum_free, DEFAULT_MAX_THREADS_CAP)
-    sum_total = sum(q.total_slots for q in unique_queues)
     if sum_total > 0:
         return min(sum_total, DEFAULT_MAX_THREADS_CAP)
     return 64
@@ -808,6 +816,44 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _remove_stale_output(out_path: Path) -> bool:
+    """Remove stale `computeFarm.json` when `[env].bsub = false`, failing closed on OSError."""
+    try:
+        out_path.unlink()
+        return True
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        raise ConfigError(f"Failed to remove stale '{out_path}': {exc}") from exc
+
+
+def _write_json_atomic(out_path: Path, payload: dict[str, Any]) -> None:
+    """Atomically write JSON payload via same-directory temp file and `os.replace`."""
+    content = json.dumps(payload, indent=2) + "\n"
+    tmp_path: Path | None = None
+    try:
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=out_path.parent,
+            prefix=f".{out_path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            tmp_path = Path(handle.name)
+            handle.write(content)
+        os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, out_path)
+    except OSError as exc:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        raise ConfigError(f"Failed to write '{out_path}': {exc}") from exc
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint: check `[env].bsub`, probe LSF queues, and emit `computeFarm.json`."""
     parser = build_parser()
@@ -818,8 +864,7 @@ def main(argv: list[str] | None = None) -> int:
         out_path = resolve_output_path(inputs.emu_root, args.comdir, inputs.db_name, inputs.env_table)
 
         if not inputs.bsub:
-            if out_path.exists():
-                out_path.unlink()
+            if _remove_stale_output(out_path):
                 print(f"SKIP: [env].bsub is false (removed stale {out_path})")
             else:
                 print("SKIP: [env].bsub is false (computeFarm.json not needed)")
@@ -837,12 +882,10 @@ def main(argv: list[str] | None = None) -> int:
         phase_queues = select_phase_queues(metrics, err_stream=sys.stderr)
         max_threads = compute_max_threads(phase_queues, args.max_threads)
         payload = build_computefarm_payload(phase_queues, phase_extras, max_threads)
+        _write_json_atomic(out_path, payload)
     except ConfigError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
-
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
     heavy_q = phase_queues["Buckets"]
     fast_q = phase_queues["Import"]
