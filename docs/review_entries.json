@@ -2617,10 +2617,10 @@
       "chunks": [
         {
           "lines": "1-125",
-          "title": "参数解析、tcsh 检查、自覆写保护与 Python >= 3.11 探测",
-          "what_written": "用 while + switch 严格解析 --prefix / --python / --skip-test / --help；校验 tcsh 存在、ABS_PREFIX != SCRIPT_DIR，并在未传 --python 时依次探测 python3.12/3.11/3.13/python3 满足 sys.version_info >= (3, 11)。",
-          "what_does": "Rocky 8 默认 python3 是 3.6，未命中 >=3.11 时立刻报错提示传入 --python /path/to/python3.11 并返回退出码 2。",
-          "why_written": "纯 csh/tcsh 编写避免依赖 bash 环境，且在动任何目标目录前把路径与版本前置检查全部做完。"
+          "title": "Shebang -f 防 cshrc 污染、shift 参数解析、tcsh 检查与 Python >= 3.11 探测",
+          "what_written": "首行用 #!/bin/tcsh -f 跳过用户/系统 .cshrc/.tcshrc；用 while ($#argv > 0) + shift + $1 严格解析 --prefix / --python / --skip-test / --help；校验 tcsh 存在、ABS_PREFIX != SCRIPT_DIR，并在未传 --python 时依次探测 python3.12/3.11/3.13/python3 满足 sys.version_info >= (3, 11)。",
+          "what_does": "彻底避免 Rocky 8 ~/.cshrc 操作 argv 引发 'argv: Subscript out of range.'，并在缺少 >=3.11 时立刻提示传入 --python 后返回退出码 2。",
+          "why_written": "Rocky 8 环境下的 ~/.cshrc 常会修改/越界读取 $argv；用 #!/bin/tcsh -f + shift 解析可同时消除启动脚本污染与下标越界隐患。"
         },
         {
           "lines": "127-264",
@@ -3209,7 +3209,7 @@
       "file": "tests/test_deploy.py",
       "symbol": "TestDeploy 离线打包与 tcsh 端到端部署测试",
       "start_line": 1,
-      "end_line": 234,
+      "end_line": 252,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 0,
       "calls": [
@@ -3221,7 +3221,7 @@
         "tcsh 端到端",
         "python -I"
       ],
-      "summary": "验证离线压缩包结构洁净（无 .so/__pycache__/仓库杂项）、真实 tcsh 解包部署与 62 项运行期自测、setup_kemu.csh 环境注入及幂等重部署。",
+      "summary": "验证离线压缩包结构洁净（无 .so/__pycache__/仓库杂项）、恶意 ~/.cshrc 下直接运行 deploy.csh 安装与 62 项运行期自测、setup_kemu.csh 环境注入及幂等重部署。",
       "chunks": [
         {
           "lines": "1-78",
@@ -3231,11 +3231,11 @@
           "why_written": "避免把本地二进制 .so 或开发临时文件打进服务器压缩包。"
         },
         {
-          "lines": "80-234",
-          "title": "真实 tcsh 端到端解包安装、setup_kemu.csh、python -I 与错误/幂等测试",
-          "what_written": "解压包后用 tcsh -f 运行 deploy.csh，验证 62 项部署自测与 --gen-only 冒烟；新起 tcsh source setup_kemu.csh 执行 kemu help/build；用 python -I 验证 vendor 脱离 site-packages 可独立工作；最后测 --help / 非法参数返回 2 及覆盖重装清理陈旧文件。",
-          "what_does": "完全模拟 Rocky 8 csh 真实上机部署流程并守住全部边界退出码。",
-          "why_written": "tcsh 语法与 heredoc 转义极易出错，真实拉起 tcsh 跑通闭环最有保障。"
+          "lines": "80-252",
+          "title": "恶意 ~/.cshrc 直跑 Shebang 端到端安装、setup_kemu.csh、python -I 与错误/幂等测试",
+          "what_written": "构造含越界 $argv[99] 的恶意 .cshrc/.tcshrc，解压包后直接通过 #!/bin/tcsh -f shebang 执行 deploy.csh（含尾部斜杠 --prefix）与 bin/kemu help；新起 tcsh source setup_kemu.csh 验证 build --gen-only；用 python -I 验证 vendor；最后测错误参数与覆盖重装。",
+          "what_does": "真实复现 Rocky 8 复杂 .cshrc 环境，确保 deploy.csh 与 bin/ 包装脚本绝不因外部启动脚本报错，并守住全部边界退出码。",
+          "why_written": "直接用 shebang 拉起脚本（而非手写传 -f）才能真实测出 Rocky 8 环境下 #!/bin/tcsh -f 是否真正生效。"
         }
       ]
     },

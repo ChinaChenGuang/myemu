@@ -1,16 +1,17 @@
-#!/usr/bin/env tcsh
+#!/bin/tcsh -f
 # Rootless deployment script for KEMU on Rocky 8 (csh/tcsh).
 # Installs runtime sources, templates, tools, vendored dependencies, and wrappers
 # into --prefix, emits setup_kemu.csh, and optionally runs post-deploy tests.
+# `-f` skips /etc/csh.cshrc, ~/.tcshrc, and ~/.cshrc so user startup hooks cannot
+# access or shift `$argv` out of range.
 
 set PREFIX = ""
 set PY_BIN = ""
 set SKIP_TEST = 0
 
-set i = 1
-set argc = $#argv
-while ( $i <= $argc )
-    set arg = "$argv[$i]"
+while ( $#argv > 0 )
+    set arg = "$1"
+    shift
     switch ( "$arg" )
         case "--help":
             echo "Usage: ./deploy.csh --prefix <install_dir> [--python <python3.11+>] [--skip-test]"
@@ -22,20 +23,20 @@ while ( $i <= $argc )
             echo "  --help             Show this help message"
             exit 0
         case "--prefix":
-            @ i += 1
-            if ( $i > $argc ) then
+            if ( $#argv == 0 ) then
                 echo "ERROR: --prefix requires a directory argument"
                 exit 2
             endif
-            set PREFIX = "$argv[$i]"
+            set PREFIX = "$1"
+            shift
             breaksw
         case "--python":
-            @ i += 1
-            if ( $i > $argc ) then
+            if ( $#argv == 0 ) then
                 echo "ERROR: --python requires a Python interpreter path"
                 exit 2
             endif
-            set PY_BIN = "$argv[$i]"
+            set PY_BIN = "$1"
+            shift
             breaksw
         case "--skip-test":
             set SKIP_TEST = 1
@@ -45,7 +46,6 @@ while ( $i <= $argc )
             echo "Run './deploy.csh --help' for usage."
             exit 2
     endsw
-    @ i += 1
 end
 
 if ( "$PREFIX" == "" ) then
@@ -176,7 +176,7 @@ mkdir -p "$ABS_PREFIX/bin"
 if ( $status != 0 ) exit 1
 
 cat << EOF > "$ABS_PREFIX/bin/kemu"
-#!/usr/bin/env tcsh
+#!/bin/tcsh -f
 exec "${ABS_PYTHON}" "${ABS_PREFIX}/kemu" \$argv:q
 EOF
 if ( $status != 0 ) exit 1
@@ -184,7 +184,7 @@ chmod 755 "$ABS_PREFIX/bin/kemu"
 if ( $status != 0 ) exit 1
 
 cat << EOF > "$ABS_PREFIX/bin/emu_gen_computefarm"
-#!/usr/bin/env tcsh
+#!/bin/tcsh -f
 exec "${ABS_PYTHON}" "${ABS_PREFIX}/tools/emu_gen_computefarm" \$argv:q
 EOF
 if ( $status != 0 ) exit 1

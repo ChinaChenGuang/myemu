@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import stat
 import subprocess
@@ -90,6 +91,11 @@ class TestDeploy(unittest.TestCase):
             unpack_root = root / "unpack"
             prefix = root / "install_kemu"
             smoke_com = root / "smoke_com"
+            fake_home = root / "fake_home"
+            fake_home.mkdir()
+            # Simulate Rocky 8 ~/.cshrc / ~/.tcshrc that break scripts missing `#!/bin/tcsh -f`
+            for rc_name in (".cshrc", ".tcshrc"):
+                (fake_home / rc_name).write_text("set boom = $argv[99]\nshift\n", encoding="utf-8")
 
             pack_res = subprocess.run(
                 [sys.executable, str(_PACK_TOOL), "--out-dir", str(out_dir), "--name", "kemu_e2e"],
@@ -103,18 +109,19 @@ class TestDeploy(unittest.TestCase):
                 tf.extractall(unpack_root, filter="data")
 
             unpacked = unpack_root / "kemu_e2e"
+            deploy_env = {**os.environ, "HOME": str(fake_home)}
+            # Invoke deploy.csh directly via its `#!/bin/tcsh -f` shebang with trailing-slash --prefix
             deploy_res = subprocess.run(
                 [
-                    "tcsh",
-                    "-f",
                     str(unpacked / "deploy.csh"),
                     "--prefix",
-                    str(prefix),
+                    f"{prefix}/",
                     "--python",
                     sys.executable,
                 ],
                 capture_output=True,
                 text=True,
+                env=deploy_env,
                 check=False,
             )
             self.assertEqual(
@@ -127,6 +134,17 @@ class TestDeploy(unittest.TestCase):
             self.assertTrue((prefix / "bin" / "kemu").is_file())
             self.assertTrue((prefix / "bin" / "emu_gen_computefarm").is_file())
             self.assertTrue((prefix / "vendor" / "jinja2" / "__init__.py").is_file())
+
+            # Direct wrapper execution must also bypass hostile ~/.cshrc/.tcshrc
+            direct_wrapper = subprocess.run(
+                [str(prefix / "bin" / "kemu"), "help"],
+                capture_output=True,
+                text=True,
+                env=deploy_env,
+                check=False,
+            )
+            self.assertEqual(direct_wrapper.returncode, 0, msg=direct_wrapper.stderr)
+            self.assertIn("Usage: kemu", direct_wrapper.stdout)
 
             # Source setup_kemu.csh in a clean tcsh and verify CLI + build --gen-only
             csh_cmd = (
