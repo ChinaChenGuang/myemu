@@ -12,7 +12,7 @@
           "required": "必填",
           "default": "-",
           "example": "'ixcom_database'",
-          "desc": "仅允许 [A-Za-z0-9_-]+；须与 .toml 文件名主干完全一致，决定 <comdir>/database/<name>/ 目录与发布命名。"
+          "desc": "仅允许 [A-Za-z0-9_-]+；须与 .toml 文件名主干完全一致，决定 <comdir>/<name>/ 目录与发布命名。"
         },
         {
           "name": "top",
@@ -311,11 +311,11 @@
           "desc": "触发/抓波定义文件（TDF）路径。"
         },
         {
-          "name": "option",
+          "name": "runtime_options",
           "type": "list[str]",
           "required": "可选",
           "default": "[]",
-          "example": "['xeset allowExtraForcing warn', 'xeset mtHost', 'xc on -xt0 -zt0 -tbrun', 'run -swap']",
+          "example": "['xeset allowExtraForcing warn', 'xeset mtHost {host1 host2}', 'xc on -xt0 -zt0 -tbrun', 'run -swap']",
           "desc": "写入 run.tcl 的固定 Runtime XEL 配置行（host 之后、tdf_file/tcl_file 之前逐行原样渲染，支持 ${VAR} 展开），用于按模式设置固定步骤，如 SA 与 ICE 的固定配置。"
         },
         {
@@ -435,8 +435,8 @@
       "id": "cli-main",
       "file": "kemu_src/cli.py",
       "symbol": "main()",
-      "start_line": 80,
-      "end_line": 99,
+      "start_line": 99,
+      "end_line": 118,
       "tags": [
         "CLI",
         "入口函数",
@@ -445,14 +445,14 @@
       "summary": "CLI 主控流水线：解析参数 -> 处理帮助 -> 捕获 ConfigError 并返回标准退出码。",
       "chunks": [
         {
-          "lines": "80-87",
+          "lines": "99-106",
           "title": "解析 argv 并提前处理无参数或 help",
           "what_written": "main(argv: list[str] | None = None) -> int 先调用 build_parser().parse_args(argv)；若 args.command 在 (None, 'help') 中，打印 format_help_text() 并返回 0。",
           "what_does": "把无参数（None）和显式 help 统一走帮助出口，正常退出码为 0。argv 默认 None 时 argparse 自动读取真实命令行 sys.argv[1:]。",
           "why_written": "留出可选参数 argv 是标准可测试性设计：真实运行传 None 读系统命令行，单元测试直接传列表即可在内存里秒级完成全部测试。"
         },
         {
-          "lines": "89-99",
+          "lines": "108-118",
           "title": "执行按需配置校验，统一将 ConfigError 转为退出码 2 并分发",
           "what_written": "在 try 块内：若为 sim 则先 validate_name('--session', args.session)；再 load_db_config(args.db) 加载全部配置；用 getattr(args, 'act', '') 安全取 --act；再调用 validate_for_command(cfg, args.command, act)。except ConfigError 捕获所有配置错误并打印到 stderr 后 return 2。一切正常则交给 _dispatch。",
           "what_does": "保证所有用户参数/配置文件错误都被拦在执行之前，以友好的单行 ERROR: 提示和退出码 2 结束，与 argparse 语法错误退出码保持一致。",
@@ -474,8 +474,8 @@
       "id": "cli-build_parser",
       "file": "kemu_src/cli.py",
       "symbol": "build_parser()",
-      "start_line": 30,
-      "end_line": 66,
+      "start_line": 33,
+      "end_line": 69,
       "tags": [
         "CLI",
         "argparse",
@@ -484,28 +484,28 @@
       "summary": "构造刚性子命令解析器：禁掉选项前缀缩写（allow_abbrev=False），仅支持规范长参数与子命令。",
       "chunks": [
         {
-          "lines": "30-40",
+          "lines": "33-43",
           "title": "创建顶层解析器与 help 子命令（显式 allow_abbrev=False）",
           "what_written": "用 argparse.ArgumentParser(prog='kemu', ..., allow_abbrev=False) 创建主解析器，通过 add_subparsers 注册子命令，并在每个 add_parser(...) 上同样显式传入 allow_abbrev=False。",
           "what_does": "建立 kemu <subcommand> 两层结构并彻底禁止 argparse 自动匹配长参数前缀缩写（如 --comd / --ac / --gen）。",
           "why_written": "argparse 默认 allow_abbrev=True 且顶层设置不会自动继承给 add_parser 创建的子解析器；必须逐一关闭才能严格落实 Strict over flexible。"
         },
         {
-          "lines": "41-45",
+          "lines": "45-49",
           "title": "注册 build 子命令参数",
           "what_written": "注册 build 子解析器，添加必填参数 --db、--comdir、--act（choices=BUILD_ACTIONS），以及布尔开关 --gen-only（action='store_true'）。",
           "what_does": "强制执行 kemu build 时必须指明配置、编译输出目录与阶段；传入 --gen-only 时 args.gen_only 为 True，未传则为 False。",
           "why_written": "严格只写 '--db' 而非 '-db'，并把 choices 绑定到 BUILD_ACTIONS，让 argparse 在进业务逻辑前自动挡掉拼错的阶段名或旧别名。"
         },
         {
-          "lines": "47-52",
+          "lines": "51-56",
           "title": "注册 sim 子命令参数",
           "what_written": "注册 sim 子解析器，全部使用长选项：--db、--db-path、--simdir、--session（全部 required=True）和可选开关 --gen-only。",
           "what_does": "要求仿真前必须明确编译产物目录 --db-path、仿真输出根目录 --simdir 以及当前会话名 --session。",
           "why_written": "注意 --db-path 中间的短横线会被 argparse 自动转成属性名 args.db_path，符合 Python 变量命名规则。"
         },
         {
-          "lines": "54-65",
+          "lines": "58-69",
           "title": "注册 release 子命令并汇总返回",
           "what_written": "注册 release 子解析器，添加 --db、--comdir 与 --type（dest='release_type'，choices=RELEASE_TYPES），最后返回完整 parser。",
           "what_does": "限制发布类型只能选 tar 或 DB，并用 dest='release_type' 把结果存到更语义化的属性名上（避开 Python 内置函数名 type）。",
@@ -522,8 +522,8 @@
       "id": "cli-format_help_text",
       "file": "kemu_src/cli.py",
       "symbol": "format_help_text()",
-      "start_line": 14,
-      "end_line": 27,
+      "start_line": 17,
+      "end_line": 30,
       "tags": [
         "CLI",
         "帮助文档"
@@ -531,9 +531,9 @@
       "summary": "返回顶层使用说明与规范命令示例纯文本，不带多余参数和副作用。",
       "chunks": [
         {
-          "lines": "14-27",
+          "lines": "17-30",
           "title": "纯函数生成 Usage 与标准命令示例",
-          "what_written": "定义返回 str 的无参函数 format_help_text()，括号内把多行带 \\n 换行的字符串字面量自动拼接成一段完整文本并返回。",
+          "what_written": "定义返回 str 的无参函数 format_help_text()，括号内把多行带 \\n 换行的字符串字面量自动拼接成一段完整文本并返回（sim 示例已更新为 --db-path com/ixcom_database）。",
           "what_does": "当用户敲 kemu 或 kemu help 时，提供统一格式的子命令总览和 3 条可直接复制使用的完整命令示例。",
           "why_written": "把“拼装帮助文本”和“print 打印到屏幕”拆开，写成纯返回字符串的辅助函数后，单元测试与将来复核帮助内容都非常直观。"
         }
@@ -546,45 +546,48 @@
       "id": "cli-dispatch",
       "file": "kemu_src/cli.py",
       "symbol": "_dispatch()",
-      "start_line": 69,
-      "end_line": 77,
+      "start_line": 72,
+      "end_line": 96,
       "tags": [
         "CLI",
-        "M1 占位钩子"
+        "M3 分发接通",
+        "错误码语义"
       ],
-      "summary": "M1 阶段的执行分发占位符：待 M3/M4/M5 接入实际编译/仿真/发布逻辑。",
+      "summary": "M3 执行分发入口：已将 `kemu build` 接通至 `run_build()` 并区分配置错误(2)与运行失败(1)；`sim`/`release` 暂保留至 M4/M5。",
       "chunks": [
         {
-          "lines": "69-77",
-          "title": "当前尚未实现后端执行，打印清晰提示并返回退出码 1",
-          "what_written": "定义内部函数 _dispatch(args, cfg) -> int，用 print(..., file=sys.stderr) 向标准错误流输出提示语，说明配置已校验通过但执行后端尚未接通，随后返回 1。",
-          "what_does": "让 M1 阶段只专注验证参数和 TOML 配置合法性；在执行链路真正接到 M3/M4/M5 前，明确告知用户功能尚未就绪而不是悄无声息返回 0。",
-          "why_written": "独立抽出 _dispatch 作为清晰接缝（seam）：一方面测试可以用 mock.patch('kemu_src.cli._dispatch') 验证校验通过后确实走到这里；另一方面将来接 M3/M4/M5 时无需改动 main() 的异常拦截逻辑。"
+          "lines": "72-96",
+          "title": "build 子命令接通 run_build() 与退出码映射",
+          "what_written": "当 args.command == 'build' 时调用 run_build(cfg, args.comdir, args.act, gen_only=args.gen_only)；捕获 ConfigError 返回 2，捕获 BuildError/RenderError/RunError 返回 1；成功则打印 OK (<gen-only|executed>) 摘要并返回 0；其余子命令暂返回 1。",
+          "what_does": "把 CLI 与 M3 构建编排层正式接通：参数/路径配置错误仍严格返回 2，构建/渲染/脚本执行失败返回 1，成功输出生成文件数与执行步数后返回 0。",
+          "why_written": "将 run_build 内部校验出的 --comdir 展开后空串等 ConfigError 与执行期错误分层捕获，严格保持 KEMU 退出码契约（2=配置/参数错，1=构建/运行错，0=成功）。"
         }
       ],
       "stage": "L1 · 命令行调度入口 (cli.py)",
       "depth": 1,
-      "calls": []
+      "calls": [
+        "build-run_build"
+      ]
     },
     {
       "id": "cli-header",
       "file": "kemu_src/cli.py",
       "symbol": "模块头 / 导入 / 常量",
       "start_line": 1,
-      "end_line": 12,
+      "end_line": 14,
       "tags": [
         "CLI",
         "标准库",
         "白名单常量"
       ],
-      "summary": "导入标准库 argparse/sys 与 db_config 校验接口，并用元组锁死 build/release 允许的参数枚举值。",
+      "summary": "导入标准库 argparse/sys、build/render/runner 异常及入口与 db_config 校验接口，并用元组锁死 build/release 允许的参数枚举值。",
       "chunks": [
         {
-          "lines": "1-11",
+          "lines": "1-14",
           "title": "文档说明、延迟注解、模块导入与规范白名单常量",
-          "what_written": "第 1 行是模块文档字符串；第 3 启用 Python 延迟类型注解；第 5-6 导入命令行解析库 argparse 与系统退出模块 sys；第 8 从 db_config 导入 ConfigError、DbConfig 等接口；第 10-11 用括号定义了两个元组常量 BUILD_ACTIONS 和 RELEASE_TYPES。",
-          "what_does": "声明本模块仅依赖标准库与内部 db_config，并把 --act 允许的 4 种阶段（analysis/ixcom/xrun/all）以及 --type 允许的 2 种发布方式（tar/DB）固定下来。",
-          "why_written": "用不可变元组 tuple 存放枚举白名单，防止运行期意外修改；同时故意只保留唯一规范值，彻底剔除旧版 comp/swcomp 别名，贯彻 Strict over flexible。"
+          "what_written": "第 1 行是模块文档字符串；第 3 启用延迟类型注解；第 5-6 导入 argparse 与 sys；第 8-11 导入 BuildError/run_build、ConfigError/DbConfig、RenderError 与 RunError；第 13-14 定义元组常量 BUILD_ACTIONS 和 RELEASE_TYPES。",
+          "what_does": "声明 CLI 依赖链，并将 --act（analysis/ixcom/xrun/all）和 --type（tar/DB）合法枚举锁死在不可变元组中。",
+          "why_written": "用不可变元组 tuple 存放枚举白名单，防止运行期意外修改；同时剔除旧版 comp/swcomp 别名，贯彻 Strict over flexible。"
         }
       ],
       "stage": "L1 · 命令行调度入口 (cli.py)",
@@ -595,8 +598,8 @@
       "id": "dbc-load_db_config",
       "file": "kemu_src/db_config.py",
       "symbol": "load_db_config()",
-      "start_line": 652,
-      "end_line": 691,
+      "start_line": 654,
+      "end_line": 693,
       "tags": [
         "公开入口",
         "流水线总控",
@@ -605,14 +608,14 @@
       "summary": "配置加载主入口：解析 TOML -> 检查顶层 8 段白名单 -> 先 env 后 database 校验文件名一致 -> 组装 8 段返回 DbConfig。",
       "chunks": [
         {
-          "lines": "652-665",
+          "lines": "654-667",
           "title": "读文件解析 TOML，捕获语法错误，并检查顶层段名白名单",
           "what_written": "先 resolve_db_file 定位；try/except tomllib.TOMLDecodeError 转换为 ConfigError(...) from exc；再用 set(raw_root.keys()) - ALLOWED_SECTIONS 拦截未知顶层段。",
           "what_does": "把底层文件读取与 TOML 语法报错包装成友好 ConfigError，并在进入具体解析前拦住任何旧段名/错别字段名。",
           "why_written": "cli.py 只捕获 ConfigError 返回退出码 2，统一转换异常类型能避免终端打印一大段 Python 堆栈。"
         },
         {
-          "lines": "667-691",
+          "lines": "669-693",
           "title": "按依赖顺序解析 8 个段，并强制文件名主干 == [database].name",
           "what_written": "先元组解包 env, env_table = _parse_env(raw_root)；再解析 database 并检查 database.name != db_path.stem（PR #17 规则）；随后依次解析剩余 6 段并组装返回只读 DbConfig。",
           "what_does": "保证所有段共享同一份干净 env_table 与 emu_root，并防止复制 TOML 后忘改 name 覆盖错数据库目录。",
@@ -904,17 +907,17 @@
       "file": "kemu_src/db_config.py",
       "symbol": "_parse_sim()",
       "start_line": 609,
-      "end_line": 626,
+      "end_line": 628,
       "tags": [
         "段解析",
         "[sim]"
       ],
-      "summary": "解析 [sim] 段：解析可选调试脚本 tcl_file、触发文件 tdf_file、固定 Runtime 配置行 option 与 xeDebug 命令行选项 opts。",
+      "summary": "解析 [sim] 段：解析可选调试脚本 tcl_file、触发文件 tdf_file、固定 Runtime 配置行 runtime_options 与 xeDebug 命令行选项 opts。",
       "chunks": [
         {
-          "lines": "609-626",
+          "lines": "609-628",
           "title": "解析可选文件路径、固定 Runtime 配置行与命令行参数",
-          "what_written": "允许省略 [sim]；tcl_file 与 tdf_file 均走 _resolve_optional_path，option 与 opts 走 _expand_vars，最后返回 SimSection。",
+          "what_written": "允许省略 [sim]；tcl_file 与 tdf_file 均走 _resolve_optional_path，runtime_options 与 opts 走 _expand_vars，最后返回 SimSection。",
           "what_does": "将仿真用到的外部调试/触发文件提前转成绝对路径，并保留为空时走交互默认流程的灵活性。",
           "why_written": "kemu sim 执行时会切换到独立的 sim/<session>/ 目录，提前解析成绝对路径可避免工作目录切换导致的相对路径找不到文件问题。"
         }
@@ -934,8 +937,8 @@
       "id": "dbc-parse_release",
       "file": "kemu_src/db_config.py",
       "symbol": "_parse_release()",
-      "start_line": 629,
-      "end_line": 649,
+      "start_line": 631,
+      "end_line": 651,
       "tags": [
         "段解析",
         "[release]"
@@ -943,7 +946,7 @@
       "summary": "解析 [release] 段：规范化目标发布目录 dest_dir、前缀 db_prefix 与相对包含/排除通配符列表。",
       "chunks": [
         {
-          "lines": "629-649",
+          "lines": "631-651",
           "title": "路径 vs 标识符 vs 相对通配符模式分流处理",
           "what_written": "dest_dir 走 _resolve_optional_path；db_prefix 用 _as_str(..., default='database') 套 validate_name；include 与 exclude 仅做 _expand_vars；返回 ReleaseSection。",
           "what_does": "准备好发布归档目录、安全包名前缀，以及针对构建目录内部文件的包含/排除匹配模式。",
@@ -1226,8 +1229,8 @@
       "id": "dbc-validate_for_command",
       "file": "kemu_src/db_config.py",
       "symbol": "validate_for_command()",
-      "start_line": 694,
-      "end_line": 716,
+      "start_line": 696,
+      "end_line": 718,
       "tags": [
         "公开入口",
         "按需校验",
@@ -1236,14 +1239,14 @@
       "summary": "按当前调用的 CLI 子命令（build / sim / release）执行命令级按需必填检查，并兜底拦截未知命令。",
       "chunks": [
         {
-          "lines": "694-714",
+          "lines": "696-716",
           "title": "分流校验 build / sim / release 各自真正依赖的必填项",
           "what_written": "返回类型为 None；build 要求 database.top（若 act 为 analysis/all 则还要求 analysis.modules 非空，ixcom/all 再查 active_machine）；sim 查 active_machine；release 只要求 dest_dir 与 include 非空。",
           "what_does": "让不同命令互不干扰——跑 release 不需要写 top/module，跑 build 不必先配 [release]。",
           "why_written": "把“通用静态合法性”与“命令按需必填性”分两层校验，兼顾严格性与日常配置便利；保留 cfg.active_machine() 调用也对手工构造 DbConfig 的单元测试形成双保险。"
         },
         {
-          "lines": "716-716",
+          "lines": "718-718",
           "title": "未知子命令兜底报错",
           "what_written": "若三个 if 均未命中，抛出 ConfigError(f\"Unsupported command for validation: '{command}'\")。",
           "what_does": "防止未来新增子命令却忘补校验规则时被静默放行。",
@@ -1633,7 +1636,7 @@
         {
           "lines": "30-90",
           "title": "13 模板自有变量映射与完整上下文推导",
-          "what_written": "TEMPLATE_OWN_VARS 列出全量 13 个模板各自使用的顶层变量（run.tcl 含 db_name/db_path/emu_host/session_name/option/tdf_file/tcl_file）；TEMPLATES_WITH_ENV_HEADER 列出通过 include 引入 _env_header 的 6 个 .csh 模板；最后用字典推导式合并生成 TEMPLATE_REQUIRED_CONTEXT。",
+          "what_written": "TEMPLATE_OWN_VARS 列出全量 13 个模板各自使用的顶层变量（run.tcl 含 db_name/db_path/emu_host/session_name/runtime_options/tdf_file/tcl_file）；TEMPLATES_WITH_ENV_HEADER 列出通过 include 引入 _env_header 的 6 个 .csh 模板；最后用字典推导式合并生成 TEMPLATE_REQUIRED_CONTEXT。",
           "what_does": "一次定义即可自动推导出每个模板渲染时应当提供哪些键：.csh 模板 = 自身变量 ∪ 6 个头部变量；.qel/.rc/.tcl/stubConfig = 仅自身变量。",
           "why_written": "把 TEMPLATE_SPEC.md 的表格固化为机器可检查的单一事实来源（Single Source of Truth），避免各处手写复制一份 6 字段导致漂移。"
         }
@@ -1900,6 +1903,310 @@
         }
       ],
       "stage": "L4 · tcsh 与 LSF 执行调度 (runner.py)",
+      "depth": 2,
+      "calls": []
+    },
+    {
+      "id": "build-run_build",
+      "file": "kemu_src/build.py",
+      "symbol": "run_build()",
+      "start_line": 523,
+      "end_line": 568,
+      "tags": [
+        "M3",
+        "构建编排",
+        "analysis/ixcom/xrun/all"
+      ],
+      "summary": "M3 构建总入口：校验 `--act` 与前置配置、解析 `<comdir>/<database.name>` 工作目录，并顺序执行对应构建阶段。",
+      "chunks": [
+        {
+          "lines": "523-544",
+          "title": "动作白名单、命令前置校验与工作目录/渲染器初始化",
+          "what_written": "先判断 act in VALID_BUILD_ACTIONS，不合法抛 BuildError；调用 validate_for_command(cfg, 'build', act=act)；调用 resolve_build_workdir(cfg, comdir) 得 workdir；构造 TemplateRenderer；若 act=='all' 展开为 ('analysis', 'ixcom', 'xrun')。",
+          "what_does": "即使外部 Python 调用绕过了 CLI 直接调 run_build()，依然能拿到严格的前置校验与唯一工作目录 <comdir>/<name>。",
+          "why_written": "把顺序阶段写成元组循环 ('analysis', 'ixcom', 'xrun') if act == 'all' else (act,)，前序任意阶段失败即异常中断，避免 ixcom 失败后继续跑 xrun。"
+        },
+        {
+          "lines": "546-568",
+          "title": "分阶段调度并汇总 BuildSummary",
+          "what_written": "按 stages 依次分派 run_analysis_stage / run_ixcom_stage / run_xrun_stage，收集 generated_files 与 run_results，最终返回只读 BuildSummary。",
+          "what_does": "串联完整构建流水线，把产出的全部脚本/QEL/libmap.rc 路径和脚本运行记录结构化返回给 CLI 或单测。",
+          "why_written": "使用不可变 tuple 打包摘要，既能给终端打印统计数量，也能让单测精准断言渲染清单与执行顺序。"
+        }
+      ],
+      "stage": "L4.5 · M3 构建编排 (build.py)",
+      "depth": 0,
+      "calls": [
+        "dbc-validate_for_command",
+        "build-resolve_build_workdir",
+        "build-run_analysis_stage",
+        "build-run_ixcom_stage",
+        "build-run_xrun_stage"
+      ]
+    },
+    {
+      "id": "build-run_analysis_stage",
+      "file": "kemu_src/build.py",
+      "symbol": "run_analysis_stage()",
+      "start_line": 238,
+      "end_line": 376,
+      "tags": [
+        "M3",
+        "analysis",
+        "ixcom_clks 独立库",
+        "并发调度"
+      ],
+      "summary": "渲染 `libmap.rc`、按需执行 `gen_clk.csh`、并将各模块 `vhan`/`vlan` 及独立 `ixcom_clks` 时钟库按 worklib 组并发调度。",
+      "chunks": [
+        {
+          "lines": "238-274",
+          "title": "校验模块与 ixcom_clks 保留名，生成 libmap.rc",
+          "what_written": "检查 cfg.analysis.modules 非空；若配置了 clocks_qel（has_clocks=True），逐一禁止业务模块的 name 或 worklib 取名 'ixcom_clks'；创建工作目录后调用 renderer.render_to_file 渲染 libmap.rc（含时钟库映射）。",
+          "what_does": "保证独立时钟库名 ixcom_clks 不会被业务模块撞名覆盖 WORK/ixcom_clks 目录，并在 libmap.rc 中注册全部去重后的工作库路径。",
+          "why_written": "独立时钟库把 ixcom_clks.sv 与业务模块隔离编译：既支持纯 VHDL 项目（无任何 Verilog 业务模块），又避免时钟文件绑定在特定业务模块上引起多模块重复编译。"
+        },
+        {
+          "lines": "275-304",
+          "title": "按需渲染并执行 gen_clk.csh（ixclkgen）",
+          "what_written": "当 has_clocks 为真时构造 gen_clk 上下文（clk_module='ixcom_clks'、clk_timescale='1ps/1ps'、clk_hierarchy=f'{cfg.database.top}.'），渲染 gen_clk.csh 后调用 run_script(..., check=True) 立即执行。",
+          "what_does": "先生成 ./ixcom_clks.sv 文件再启动后续分析，若时钟生成失败立刻中止。",
+          "why_written": "后续 analysis_ixcom_clks_vlan.csh 需要读取 gen_clk.csh 生成的 ./ixcom_clks.sv，因此时钟生成必须在 worklib 并发分析组启动前串行完成。"
+        },
+        {
+          "lines": "305-376",
+          "title": "按 worklib 分组构建 vhan/vlan 任务与独立时钟 vlan 任务并并发执行",
+          "what_written": "遍历 modules 按 mod.worklib 分桶生成 vhan 和 vlan（extra_sources=[]）脚本；若 has_clocks 则额外通过 _render_vlan_task 渲染 analysis_ixcom_clks_vlan.csh（worklib='ixcom_clks'，extra_sources=['./ixcom_clks.sv']）放入独立分组；最后交由 _run_worklib_groups 执行。",
+          "what_does": "实现跨 worklib 并发、同 worklib 内先 vhan 后 vlan 串行，且让 ixcom_clks.sv 独立落入 WORK/ixcom_clks 库。",
+          "why_written": "Cadence vlan/vhan 同库并发写入 WORK/<lib> 会锁库或损坏中间文件；按 worklib 分组加独立时钟库可兼顾安全与并发效率。"
+        }
+      ],
+      "stage": "L4.5 · M3 构建编排 (build.py)",
+      "depth": 1,
+      "calls": [
+        "build-helpers",
+        "render-render_to_file",
+        "render-build_env_header",
+        "runner-run_script",
+        "build-render_vlan_task",
+        "build-run_worklib_groups"
+      ]
+    },
+    {
+      "id": "build-run_ixcom_stage",
+      "file": "kemu_src/build.py",
+      "symbol": "run_ixcom_stage()",
+      "start_line": 379,
+      "end_line": 483,
+      "tags": [
+        "M3",
+        "ixcom",
+        "QEL/stub 清理"
+      ],
+      "summary": "渲染可选 QEL（`tieNet`/`keepNet`/`compilerOptions`）与 `stubConfig` 并清理陈旧残留文件，最后渲染执行 `ixcom_build.csh`。",
+      "chunks": [
+        {
+          "lines": "379-447",
+          "title": "按需生成 QEL / stubConfig，配置清空时主动删除旧文件",
+          "what_written": "依次判断 tie_nets、keep_nets、（compiler_options|tie_nets|keep_nets）和 instance_stubs 是否非空：非空则渲染对应 QEL/stubConfig 文件，为空则调用 _remove_stale_file() 删掉工作目录里的旧文件。",
+          "what_does": "确保同一编译目录复用时，删掉 TOML 里的 QEL 或 stub 配置后，目录下不会残存上次的 compilerOptions.qel 导致 ixcom 误读。",
+          "why_written": "ixcom 会自动检测当前目录 ./compilerOptions.qel，残留文件会造成极隐蔽的配置漂移（stale artifact bug），必须在为空时显式清理。"
+        },
+        {
+          "lines": "448-483",
+          "title": "组装硬件编译上下文并执行 ixcom_build.csh",
+          "what_written": "读取 active_machine() 的 host 与 et3confg，构造 ixcom_build 上下文（含 clk_module / clk_timescale、vaelab_opts、wipe_modules、instance_stubs、opts），渲染 ixcom_build.csh 并由 run_script(..., check=True) 执行。",
+          "what_does": "把硬件网表编译所需全部开关、环境变量与裁剪规则渲染为清晰 tcsh 脚本并执行或按 --gen-only 跳过。",
+          "why_written": "遵循 M2 runner.py 约定，脚本渲染后始终先经 run_script 检查退出状态，失败则带完整 log 路径上抛。"
+        }
+      ],
+      "stage": "L4.5 · M3 构建编排 (build.py)",
+      "depth": 1,
+      "calls": [
+        "build-helpers",
+        "dbc-active_machine",
+        "render-render_to_file",
+        "render-build_env_header",
+        "runner-run_script"
+      ]
+    },
+    {
+      "id": "build-run_xrun_stage",
+      "file": "kemu_src/build.py",
+      "symbol": "run_xrun_stage()",
+      "start_line": 486,
+      "end_line": 520,
+      "tags": [
+        "M3",
+        "xrun",
+        "SA 软模 Elaboration"
+      ],
+      "summary": "渲染 SA 软件/AVIP Elaboration 脚本 `xrun_comp.csh` 并执行。",
+      "chunks": [
+        {
+          "lines": "486-520",
+          "title": "渲染并调度 xrun_comp.csh",
+          "what_written": "确保 workdir 存在，基于 build_env_header_context 注入 opts 与 cpp_files，渲染 ixcom/xrun_comp.csh.j2 到 xrun_comp.csh 并调用 run_script(..., check=True)。",
+          "what_does": "生成固定骨架包含 xrun -64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib 的软件侧编译脚本，透传项目级参数与 C++ 文件并运行。",
+          "why_written": "与硬件编译 ixcom 解耦成独立阶段，支持单独执行 kemu build --act xrun 快速重编软件 TB/AVIP。"
+        }
+      ],
+      "stage": "L4.5 · M3 构建编排 (build.py)",
+      "depth": 1,
+      "calls": [
+        "build-helpers",
+        "render-build_env_header",
+        "render-render_to_file",
+        "runner-run_script"
+      ]
+    },
+    {
+      "id": "build-run_worklib_groups",
+      "file": "kemu_src/build.py",
+      "symbol": "_run_worklib_groups()",
+      "start_line": 97,
+      "end_line": 194,
+      "tags": [
+        "M3",
+        "ThreadPoolExecutor",
+        "worklib 组并发/组内串行"
+      ],
+      "summary": "按工作库分组调度：不同 worklib 之间用线程池并发执行，同一 worklib 内任务严格串行并在首错时短路停止。",
+      "chunks": [
+        {
+          "lines": "97-129",
+          "title": "校验 max_workers、空组短路与 --gen-only 顺序记录",
+          "what_written": "拒绝 bool/非 int/<1 的 max_workers；空列表直接返回 []；gen_only=True 时按组与组内顺序逐一调用 run_script(..., gen_only=True) 仅记账跳过执行。",
+          "what_does": "保证 --gen-only 模式下零子进程启动，同时返回完整且有序的 RunResult 清单。",
+          "why_written": "同一 worklib 可能同时有多个编译单元，gen_only 需要透明反馈每个任务脚本信息而不能因分组吞掉结果。"
+        },
+        {
+          "lines": "130-194",
+          "title": "组内串行 _run_group（遇错 break）与组间 ThreadPoolExecutor 并发汇总",
+          "what_written": "_run_group 顺序执行组内每个 RunTask（check=False），捕获 RunError 或非零 returncode 后记录失败并立即 break 终止同组后续任务；外层线程池收集所有分组结果，只要有失败就统一抛 RunError。",
+          "what_does": "同一 worklib 内前一步失败时，跳过该库后续任务；不同 worklib 线程彼此隔离，会跑完各自工作再统一汇报所有失败点。",
+          "why_written": "兼顾同库增量编译顺序安全（避免损坏 WORK/<lib>）与跨库独立模块的错误隔离，一次运行暴露尽可能完整的错误清单。"
+        }
+      ],
+      "stage": "L4.5 · M3 构建编排 (build.py)",
+      "depth": 2,
+      "calls": [
+        "runner-run_script",
+        "runner-dataclasses",
+        "runner-error"
+      ]
+    },
+    {
+      "id": "build-render_vlan_task",
+      "file": "kemu_src/build.py",
+      "symbol": "_render_vlan_task()",
+      "start_line": 197,
+      "end_line": 235,
+      "tags": [
+        "M3",
+        "辅助函数",
+        "vlan"
+      ],
+      "summary": "复用助手：渲染单个 Verilog/SV `vlan` 分析脚本并封装对应 `RunTask`。",
+      "chunks": [
+        {
+          "lines": "197-235",
+          "title": "统一渲染普通模块与时钟库 ixcom_clks 的 vlan 脚本",
+          "what_written": "接收 module_name、worklib、define_list、opts、filelists、extra_sources，构建上下文并渲染 analysis_<module_name>_vlan.csh，返回 (脚本路径, RunTask)。",
+          "what_does": "把普通业务 Verilog 模块与独立时钟模块 ixcom_clks 的脚本生成逻辑收敛到唯一函数。",
+          "why_written": "消除 run_analysis_stage 中的重复模板渲染代码，避免两边字段漏传或命名漂移。"
+        }
+      ],
+      "stage": "L4.5 · M3 构建编排 (build.py)",
+      "depth": 2,
+      "calls": [
+        "render-build_env_header",
+        "render-render_to_file",
+        "runner-dataclasses"
+      ]
+    },
+    {
+      "id": "build-resolve_build_workdir",
+      "file": "kemu_src/build.py",
+      "symbol": "resolve_build_workdir()",
+      "start_line": 47,
+      "end_line": 58,
+      "tags": [
+        "M3",
+        "路径解析",
+        "变量展开"
+      ],
+      "summary": "将 CLI `--comdir` 展开 `${VAR}` 并基于 `emu_root` 解析后，统一拼接 `/<database.name>`。",
+      "chunks": [
+        {
+          "lines": "47-58",
+          "title": "展开 ${VAR} 校验非空并拼接 <comdir>/<database.name>",
+          "what_written": "校验 comdir 类型和原始非空后调用 _expand_vars(raw_comdir, cfg.env_table(), '--comdir').strip()，再次校验展开后非空，最后经 cfg.resolve_path(...) 拼接 / cfg.database.name。",
+          "what_does": "无论是相对 com、${OUT_SUB} 还是绝对路径 /tmp/com，最终工作目录一律规范化为 <comdir>/<database.name>。",
+          "why_written": "如果某个 env 变量是纯空白导致展开后变成空串，直接交给 resolve_path 会静默回退成 emu_root 本身；提前二次判空可 fail-closed 拦截。"
+        }
+      ],
+      "stage": "L4.5 · M3 构建编排 (build.py)",
+      "depth": 2,
+      "calls": [
+        "dbc-expand_vars",
+        "dbc-env_table",
+        "dbc-resolve_path"
+      ]
+    },
+    {
+      "id": "build-helpers",
+      "file": "kemu_src/build.py",
+      "symbol": "_ensure_workdir / _remove_stale_file / _collect_worklibs",
+      "start_line": 61,
+      "end_line": 94,
+      "tags": [
+        "M3",
+        "安全写目录",
+        "libmap 去重"
+      ],
+      "summary": "提供 fail-closed 建目录、陈旧 QEL 清理以及按首次出现顺序去重的 `libmap.rc` worklib 收集助手。",
+      "chunks": [
+        {
+          "lines": "61-77",
+          "title": "安全建目录与陈旧文件删除（OSError 转 BuildError）",
+          "what_written": "_ensure_workdir 捕获 OSError 转为 BuildError；_remove_stale_file 仅吞 FileNotFoundError，权限/目录等 OSError 一律转 BuildError 上抛。",
+          "what_does": "把底层操作系统目录或删盘异常收敛成统一的构建异常。",
+          "why_written": "绝不允许 unlink 失败悄悄忽略导致旧 QEL 残留，真正做到 fail-closed。"
+        },
+        {
+          "lines": "79-94",
+          "title": "按首次出现顺序收集去重 worklibs（含可选 ixcom_clks）",
+          "what_written": "遍历 modules 用 seen 集合按首次出现顺序收集 {name, path: './WORK/' + worklib}；当 include_clocks_lib=True 时追加 ixcom_clks => ./WORK/ixcom_clks。",
+          "what_does": "多个模块共享同一个 worklib（如 shared_lib）时在 libmap.rc 只写一次，同时按需附带时钟独立库映射。",
+          "why_written": "使用 seen + list 而非 set 直接输出，保证 libmap.rc 中的映射行顺序稳定可测、零重复声明。"
+        }
+      ],
+      "stage": "L4.5 · M3 构建编排 (build.py)",
+      "depth": 2,
+      "calls": []
+    },
+    {
+      "id": "build-header",
+      "file": "kemu_src/build.py",
+      "symbol": "模块头 / BuildError / BuildSummary",
+      "start_line": 1,
+      "end_line": 45,
+      "tags": [
+        "M3",
+        "数据结构",
+        "固定约定"
+      ],
+      "summary": "定义时钟模块/libmap 固定常量、构建异常 `BuildError` 与只读执行摘要 `BuildSummary`。",
+      "chunks": [
+        {
+          "lines": "1-45",
+          "title": "常量约定与 BuildError / BuildSummary 数据类",
+          "what_written": "定义 LIBMAPRC_FILENAME='libmap.rc'、CLK_MODULE_NAME='ixcom_clks'、CLK_TIMESCALE='1ps/1ps'、CLK_SOURCE_FILE='./ixcom_clks.sv'、VALID_BUILD_ACTIONS；声明 BuildError 与 @dataclass(frozen=True) 的 BuildSummary。",
+          "what_does": "集中锁定时钟模块名称与精度等固定契约常量，并为构建返回值提供强类型结构。",
+          "why_written": "把 ixcom_clks 与 libmap.rc 等硬性约定抽成模块常量，避免在 gen_clk、vlan、libmaprc、ixcom 各阶段硬编码拼错。"
+        }
+      ],
+      "stage": "L4.5 · M3 构建编排 (build.py)",
       "depth": 2,
       "calls": []
     },
@@ -2587,7 +2894,7 @@
         {
           "lines": "188-312",
           "title": "验证 ixcom_build、xrun_comp、sim.csh 与 run.tcl 双分支",
-          "what_written": "渲染 ixcom_build（分别覆盖 et3confg 优先覆盖 XE_HOST 与无 et3confg 回退 setenv XE_HOST）、xrun_comp、sim.csh（校验 db_path 前置检查、xeDebug -xmlibdirname hw_lib、-sv_lib 透传与 --input run.tcl）以及 run.tcl（分别验证含/不含 option 与 tdf_file、tcl_file，且固定先输出参数化的 debug <db_path> -session <session_name> / host <emu_host> 会话上下文，option 在 host 之后、tdf/tcl 之前渲染）。",
+          "what_written": "渲染 ixcom_build（分别覆盖 et3confg 优先覆盖 XE_HOST 与无 et3confg 回退 setenv XE_HOST）、xrun_comp、sim.csh（校验 db_path 前置检查、xeDebug -xmlibdirname hw_lib、-sv_lib 透传与 --input run.tcl）以及 run.tcl（分别验证含/不含 runtime_options 与 tdf_file、tcl_file，且固定先输出参数化的 debug <db_path> -session <session_name> / host <emu_host> 会话上下文，runtime_options 在 host 之后、tdf/tcl 之前渲染）。",
           "what_does": "确保所有编译与仿真脚本在完整配置和极简配置两种场景下都不含多余语法或遗漏参数。",
           "why_written": "覆盖每个关键 {% if %} / {% elif %} 模板分支，保证零死角。"
         }
@@ -2731,6 +3038,83 @@
           "what_written": "Barrier(3) 验证真并发，覆盖 0/True/'4'/2.5/None 非法 max_workers；混合相对路径缺失脚本与 build_exec_command 失败验证 failures 保留解析后 script_path/log_path/command；对比验证 batch bsub 传入 capture_log=None 而 -Is 传入文件路径。",
           "what_does": "从并发性、入参严格校验、异常元数据完整性和批处理日志零竞争四个维度守住调度器质量。",
           "why_written": "避免相对路径任务在 run_parallel 失败汇总时退化回原始相对路径与空命令。"
+        }
+      ]
+    },
+    {
+      "id": "test_build-header",
+      "file": "tests/test_build.py",
+      "symbol": "test_build 模块头与 _make_cfg() 测试构造助手",
+      "start_line": 1,
+      "end_line": 92,
+      "stage": "L6 · 单元测试代码解析 (tests/)",
+      "depth": 0,
+      "calls": [
+        "build-run_build",
+        "build-run_analysis_stage",
+        "build-run_ixcom_stage",
+        "build-resolve_build_workdir",
+        "cli-main"
+      ],
+      "tags": [
+        "M3 测试",
+        "build.py 测试",
+        "脚手架"
+      ],
+      "summary": "导入 ThreadPool 屏障、BuildError、cli_main 与构建编排接口，提供最小内存 DbConfig 工厂 `_make_cfg()`。",
+      "chunks": [
+        {
+          "lines": "1-92",
+          "title": "导入测试依赖并构造可定制 DbConfig 测试桩",
+          "what_written": "导入 io/os/tempfile/threading/unittest 及 build/cli/db_config 模块；定义 _make_cfg() 支持按参数覆写 modules、clocks_qel、QEL/stub 列表、max_workers 与 vars_dict。",
+          "what_does": "让后续各 M3 单元测试无需重复编写大段 TOML 文本即可聚焦检验工作目录、时钟库、并发与清理行为。",
+          "why_written": "只在端到端 CLI 测试写入真实 TOML 文件，单元级用 _make_cfg() 可精准隔离测试每个编排分支。"
+        }
+      ]
+    },
+    {
+      "id": "test_build-cases",
+      "file": "tests/test_build.py",
+      "symbol": "TestBuild 全量 M3 编排、时钟独立库与 CLI 端到端测试",
+      "start_line": 94,
+      "end_line": 407,
+      "stage": "L6 · 单元测试代码解析 (tests/)",
+      "depth": 1,
+      "calls": [
+        "build-resolve_build_workdir",
+        "build-run_analysis_stage",
+        "build-run_ixcom_stage",
+        "build-run_build",
+        "cli-main"
+      ],
+      "tags": [
+        "M3 测试",
+        "ixcom_clks",
+        "并发屏障",
+        "CLI 集成"
+      ],
+      "summary": "完整验证 `<comdir>/<name>` 路径解析、独立 `ixcom_clks` 库与保留名冲突拒绝、跨 worklib 并发与同库串行故障隔离、陈旧 QEL 清理、`--act all` 与 CLI 退出码。",
+      "chunks": [
+        {
+          "lines": "94-214",
+          "title": "工作目录解析与 ixcom_clks 独立时钟库映射/保留名校验",
+          "what_written": "验证相对/变量/绝对 --comdir 解析及空白/空展开拒绝；验证共享 worklib 在 libmap.rc 去重且追加 ixcom_clks => ./WORK/ixcom_clks，业务 vlan 不含 ./ixcom_clks.sv；测试纯 VHDL 项目下时钟库生效，以及模块名/库名撞名 ixcom_clks 抛 BuildError。",
+          "what_does": "守住 M3 工作目录去 intermediate 规范与时钟独立库编译契约。",
+          "why_written": "确保纯 VHDL 设计也能正常编译生成的 SystemVerilog 时钟模块，并防止业务模块意外覆写时钟库。"
+        },
+        {
+          "lines": "215-280",
+          "title": "Barrier 真并发（跨 worklib）与同库串行/错误隔离测试",
+          "what_written": "用 threading.Barrier(2) 验证 lib_a 与 lib_b 真并发同时 mod_a2 严格等 mod_a1 结束；模拟 mod_a1 失败返回 4，断言同库 mod_a2 被跳过而跨库 mod_b1 正常完成。",
+          "what_does": "证明并行调度的线程安全与故障隔离均准确按 design 预期工作。",
+          "why_written": "防止未来改动把同库任务错改成并发或因一个 worklib 报错提前漏跑其他无依赖库。"
+        },
+        {
+          "lines": "281-407",
+          "title": "陈旧 QEL/stub 清理、all 顺序短路、--gen-only 与 CLI 端到端闭环",
+          "what_written": "先后两次运行 run_ixcom_stage 确认清空配置后旧 tieNet/keepNet/compilerOptions/stubConfig 自动删除；验证 run_build --act all 按 analysis->ixcom->xrun 执行且 ixcom 失败不跑 xrun；最后通过 cli_main 实跑 --gen-only 校验产出文件、+x 权限及错误退出码 2。",
+          "what_does": "覆盖从 Python API 到 ./kemu build 命令行的完整 M3 闭环。",
+          "why_written": "端到端验证确保 cli.py 与 build.py 的接缝、退出码和磁盘权限与计划零偏差。"
         }
       ]
     },
@@ -2920,8 +3304,8 @@
       "suite": "tests/test_db_config.py",
       "name": "test_load_example_ixcom_database_toml",
       "lines": "27-54",
-      "scenario": "加载真实示例 examples/ixcom_database（无 .toml 后缀）并通过 build/sim/release 三项按需校验，同时断言 [sim].option 固定 Runtime 配置行",
-      "expected": "8 段全部解析准确，路径、默认值与 [sim].option 配置行符合预期且 3 条命令校验全通过"
+      "scenario": "加载真实示例 examples/ixcom_database（无 .toml 后缀）并通过 build/sim/release 三项按需校验，同时断言 [sim].runtime_options 固定 Runtime 配置行",
+      "expected": "8 段全部解析准确，路径、默认值与 [sim].runtime_options 配置行符合预期且 3 条命令校验全通过"
     },
     {
       "suite": "tests/test_db_config.py",
@@ -3032,8 +3416,8 @@
       "suite": "tests/test_render.py",
       "name": "test_render_all_13_templates_success",
       "lines": "",
-      "scenario": "逐一渲染全部 13 个模板（含 default(..., true) 空串回退、et3confg 覆写 XE_HOST、run.tcl 参数化 debug <db_path> -session <session_name>/host <emu_host>、[sim].option 固定配置与可选段）",
-      "expected": "全部渲染成功且生成的 tcsh/QEL/Tcl/stubConfig 关键字完全符合 WXE 25.08 规范，run.tcl 先输出 debug/host 并随后渲染 option 固定配置行"
+      "scenario": "逐一渲染全部 13 个模板（含 default(..., true) 空串回退、et3confg 覆写 XE_HOST、run.tcl 参数化 debug <db_path> -session <session_name>/host <emu_host>、[sim].runtime_options 固定配置与可选段）",
+      "expected": "全部渲染成功且生成的 tcsh/QEL/Tcl/stubConfig 关键字完全符合 WXE 25.08 规范，run.tcl 先输出 debug/host 并随后渲染 runtime_options 固定配置行"
     },
     {
       "suite": "tests/test_render.py",
@@ -3279,6 +3663,55 @@
       "lines": "",
       "scenario": "通过 subprocess 直接执行可执行文件 ./tools/emu_gen_computefarm --help 与示例配置",
       "expected": "帮助页与 bsub=false 跳过均返回 0 且输出符合预期"
+    },
+    {
+      "suite": "tests/test_build.py",
+      "name": "test_resolve_build_workdir_and_invalid_comdir",
+      "lines": "",
+      "scenario": "传入相对路径、${OUT_SUB}、绝对路径以及空/纯空白/--comdir 展开后为空串",
+      "expected": "合法路径解析为 <comdir>/<database.name>，空白与空展开抛出 ConfigError"
+    },
+    {
+      "suite": "tests/test_build.py",
+      "name": "test_analysis_stage_libmap_dedup_gen_clk_and_dedicated_clocks_lib",
+      "lines": "",
+      "scenario": "多模块共享 worklib 且配置 clocks_qel 时运行 run_analysis_stage",
+      "expected": "gen_clk.csh 优先执行；libmap.rc 去重并包含 ixcom_clks；业务 vlan 不含 ixcom_clks.sv 而由 analysis_ixcom_clks_vlan.csh 独立编译"
+    },
+    {
+      "suite": "tests/test_build.py",
+      "name": "test_analysis_stage_clocks_qel_supports_vhdl_only_and_rejects_reserved_name",
+      "lines": "",
+      "scenario": "纯 VHDL 项目配置 clocks_qel，以及业务模块 name/worklib 取保留名 ixcom_clks",
+      "expected": "纯 VHDL 项目仍能生成并运行 analysis_ixcom_clks_vlan.csh；保留名冲突直接抛出 BuildError"
+    },
+    {
+      "suite": "tests/test_build.py",
+      "name": "test_analysis_stage_parallel_across_worklibs_serial_within_worklib_and_failure_isolation",
+      "lines": "",
+      "scenario": "使用 threading.Barrier(2) 测试跨 worklib 并发与同 worklib 串行，以及首任务失败后的隔离行为",
+      "expected": "跨库真正并发执行；某库首个任务失败仅跳过同库后续任务，其它库仍完成并汇总 RunError"
+    },
+    {
+      "suite": "tests/test_build.py",
+      "name": "test_ixcom_stage_renders_optional_artifacts_and_cleans_stale_files",
+      "lines": "",
+      "scenario": "先全量渲染 tieNet/keepNet/compilerOptions/stubConfig，再清空可选列表重新渲染 ixcom 阶段",
+      "expected": "清空后旧版残留 QEL 与 stubConfig 被自动删除，仅保留 ixcom_build.csh"
+    },
+    {
+      "suite": "tests/test_build.py",
+      "name": "test_xrun_and_all_stage_ordering_gen_only_and_stop_on_failure",
+      "lines": "",
+      "scenario": "执行 --act all、--gen-only、ixcom 中途失败及非法 --act 参数",
+      "expected": "严格按 analysis->ixcom->xrun 顺序执行，gen_only 零执行，ixcom 失败中断后续 xrun，非法 act 抛 BuildError"
+    },
+    {
+      "suite": "tests/test_build.py",
+      "name": "test_cli_build_end_to_end_gen_only_and_error_exit_codes",
+      "lines": "",
+      "scenario": "通过 cli.main 执行 build --act all --gen-only 及非法空白 --comdir",
+      "expected": "正常生成可执行构建脚本与 libmap.rc 返回 0，空白 --comdir 返回退出码 2"
     }
   ],
   "glossary": [

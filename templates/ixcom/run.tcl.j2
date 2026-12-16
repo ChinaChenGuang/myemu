@@ -11,10 +11,10 @@
 # Establish SA debug session and emulator host context (xeDebug does not imply these)
 debug {{ db_path }} -session {{ session_name }}
 host {{ emu_host }}
-{% if option %}
+{% if runtime_options %}
 
-# Fixed runtime options from [sim].option (rendered verbatim)
-{% for line in option %}
+# Fixed runtime options from [sim].runtime_options (rendered verbatim)
+{% for line in runtime_options %}
 {{ line }}
 {% endfor %}
 {% endif %}

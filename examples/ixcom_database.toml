@@ -11,7 +11,7 @@
 # [1/8] [database] — 数据库身份标识与唯一顶层模块（全局必填段）
 # ------------------------------------------------------------------------------
 [database]
-# [必填] 仅允许 [A-Za-z0-9_-]+；须与本 .toml 文件名主干完全相同，决定 <comdir>/database/<name>/
+# [必填] 仅允许 [A-Za-z0-9_-]+；须与本 .toml 文件名主干完全相同，决定 <comdir>/<name>/
 name = 'ixcom_database'
 # [build 时必填 | 默认 ''] 唯一顶层模块名（design 例化在 TB 内）；渲染为 ixcom +dut+<top>、-top <top>、+targetTop+<top>
 top = 'tb_dut_top'
@@ -139,9 +139,9 @@ tcl_file = 'sim/run_sa.tcl'
 # opts = []
 # [可选 | 默认 []] 写入 run.tcl 的固定 Runtime XEL 配置行（host 之后、tdf_file/tcl_file 之前，逐行原样渲染）
 # SA 模式固定配置示例（DebuggingDesigns.pdf P49/P53/P57、xecmdref.pdf P798/P801/P892/P919/P1215）
-option = [
+runtime_options = [
   'xeset allowExtraForcing warn',
-  'xeset mtHost',
+  'xeset mtHost {host1 host2}',
   'xc on -xt0 -zt0 -tbrun',
   'run -swap',
 ]

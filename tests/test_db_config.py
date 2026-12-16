@@ -41,10 +41,10 @@ class TestDbConfig(unittest.TestCase):
         self.assertEqual(cfg.ixcom.boards, "0-11")
         self.assertEqual(cfg.sim.tcl_file, "/proj/soc/emu/sim/run_sa.tcl")
         self.assertEqual(
-            cfg.sim.option,
+            cfg.sim.runtime_options,
             [
                 "xeset allowExtraForcing warn",
-                "xeset mtHost",
+                "xeset mtHost {host1 host2}",
                 "xc on -xt0 -zt0 -tbrun",
                 "run -swap",
             ],

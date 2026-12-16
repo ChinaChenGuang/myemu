@@ -66,7 +66,7 @@ TEMPLATE_OWN_VARS: dict[str, frozenset[str]] = {
             "db_path",
             "emu_host",
             "session_name",
-            "option",
+            "runtime_options",
             "tdf_file",
             "tcl_file",
         }

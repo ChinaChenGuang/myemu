@@ -5,7 +5,10 @@ from __future__ import annotations
 import argparse
 import sys
 
+from kemu_src.build import BuildError, run_build
 from kemu_src.db_config import ConfigError, DbConfig, load_db_config, validate_for_command, validate_name
+from kemu_src.render import RenderError
+from kemu_src.runner import RunError
 
 BUILD_ACTIONS = ("analysis", "ixcom", "xrun", "all")
 RELEASE_TYPES = ("tar", "DB")
@@ -22,7 +25,7 @@ def format_help_text() -> str:
         "  release  Package database into tar.gz or timestamped DB directory\n\n"
         "Examples:\n"
         "  kemu build --db examples/ixcom_database --comdir com --act all [--gen-only]\n"
-        "  kemu sim --db examples/ixcom_database --db-path com/database/ixcom_database --simdir sim --session s1 [--gen-only]\n"
+        "  kemu sim --db examples/ixcom_database --db-path com/ixcom_database --simdir sim --session s1 [--gen-only]\n"
         "  kemu release --db examples/ixcom_database --comdir com --type tar\n"
     )
 
@@ -68,7 +71,23 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _dispatch(args: argparse.Namespace, cfg: DbConfig) -> int:
     """Dispatch validated CLI arguments to command handlers."""
-    # Execution handlers will be wired in M3 (build), M4 (sim), and M5 (release).
+    if args.command == "build":
+        try:
+            summary = run_build(cfg, args.comdir, args.act, gen_only=args.gen_only)
+        except ConfigError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 2
+        except (BuildError, RenderError, RunError) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+        mode = "gen-only" if summary.gen_only else "executed"
+        print(
+            f"OK ({mode}): build --act {summary.action} in {summary.workdir} "
+            f"({len(summary.generated_files)} file(s), {len(summary.run_results)} step(s))"
+        )
+        return 0
+
+    # Execution handlers will be wired in M4 (sim) and M5 (release).
     print(
         f"ERROR: 'kemu {args.command}' execution backend is not implemented yet "
         f"(validated config for '{cfg.database.name}').",

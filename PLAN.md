@@ -107,20 +107,20 @@ KEMU/
 ### 5.2 `kemu build`
 - `kemu build --db <db_name> --comdir <path> --act <analysis|ixcom|xrun|all> [--gen-only]`
   - **唯一参数规范**：仅支持 `--db`（无 `-db` 别名）；`--comdir` 绝对路径直接使用，相对路径以 `[env].emu_root` 为基准解析。
-  - **工作目录**：`<comdir>/database/<database.name>/`
+  - **工作目录**：`<comdir>/<database.name>/`
   - **`--act` 支持的动作**：
-    - `analysis`：生成 `libmap.rc`、按需执行 `ixclkgen`（消费 `clocks.qel`）、并发执行 `vlan` / `vhan`。
+    - `analysis`：生成 `libmap.rc`、按需执行 `ixclkgen`（消费 `clocks.qel` 并独立编译到 `ixcom_clks` 库），并按 `worklib` 分组执行 `vlan` / `vhan`（同一 `worklib` 内串行且首错跳过同库后续任务，不同 `worklib` 之间并发）。
     - `ixcom`：按需生成 `compilerOptions.qel` / `tieNet.qel` / `keepNet.qel` / `stubConfig`，单次执行 `ixcom` 编译（支持 `[ixcom].wipe_modules` -> `-bbcell`、`-vaelabargs`、硬件环境变量 `XE_HOST` / `XE_HOST_FILE` / `XE_BOARDS`）。
     - `xrun`：通过 `xrun_comp.csh.j2` 渲染并执行 SA 软件部分编译链接（基础骨架 `xrun -64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib`，项目级参数经 `[xrun].opts` 透传），与硬件编译 `ixcom` 解耦。
     - `all`：顺序执行 `analysis` -> `ixcom` -> `xrun`。
 
 ### 5.3 `kemu sim`
 - `kemu sim --db <db_name> --db-path <path> --simdir <path> --session <session_name> [--gen-only]`
-  - 渲染 `run.tcl`（按 `--db-path`、`--session` 与激活机台 `emu_host` 固定以 `debug <db_path> -session <session_name>` / `host <emu_host>` 建立 SA 调试会话与主机上下文；`session_name` 约定为 `<username>_session_<MMDDHHMMSS>`，M4 用 `pwd.getpwuid(os.getuid()).pw_name` 获取用户名，不读外部 `os.environ`；`debug -session` 会创建 `<session_name>.session/` 并切换当前目录，在 `host` 之后按需原样渲染 `[sim].option` 固定 Runtime 配置行，再按需加载绝对路径的 `[sim].tdf_file` 与 `[sim].tcl_file`）与 `sim.csh`（注入 `XE_HOST` / `XE_HOST_FILE` 与可选 `DBE_HOST`，运行 `xeDebug -xmlibdirname hw_lib <[sim].opts> --input run.tcl`；`--db-path` 用于前置检查 `<db_path>/hw_lib` 并传给 `run.tcl`，运行目录需自行提供 `hw_lib`）。
+  - 渲染 `run.tcl`（按 `--db-path`、`--session` 与激活机台 `emu_host` 固定以 `debug <db_path> -session <session_name>` / `host <emu_host>` 建立 SA 调试会话与主机上下文；`session_name` 约定为 `<username>_session_<MMDDHHMMSS>`，M4 用 `pwd.getpwuid(os.getuid()).pw_name` 获取用户名，不读外部 `os.environ`；`debug -session` 会创建 `<session_name>.session/` 并切换当前目录，在 `host` 之后按需原样渲染 `[sim].runtime_options` 固定 Runtime 配置行，再按需加载绝对路径的 `[sim].tdf_file` 与 `[sim].tcl_file`）与 `sim.csh`（注入 `XE_HOST` / `XE_HOST_FILE` 与可选 `DBE_HOST`，运行 `xeDebug -xmlibdirname hw_lib <[sim].opts> --input run.tcl`；`--db-path` 用于前置检查 `<db_path>/hw_lib` 并传给 `run.tcl`，运行目录需自行提供 `hw_lib`）。
 
 ### 5.4 `kemu release`
 - `kemu release --db <db_name> --comdir <path> --type <tar|DB>`
-  - 从 `<comdir>/database/<database.name>/` 收集 `[release].include`（缺失即报错中止）：
+  - 从 `<comdir>/<database.name>/` 收集 `[release].include`（缺失即报错中止）：
     - `--type tar`：打包为 `<dest_dir>/<db_prefix>_<name>_<yymmddhhmm>.tar.gz`；
     - `--type DB`：拷贝到单层时间戳目录 `<dest_dir>/<db_prefix>_<name>_<yymmddhhmm>/`。
 

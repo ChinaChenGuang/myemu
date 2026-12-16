@@ -33,7 +33,7 @@
 | `emu_root` | `str` | 是 | `''` 时跳过 `setenv EMU_ROOT` | `[env].emu_root`（绝对路径） |
 | `env_vars` | `dict[str, str]` | 是 | `{}`（循环为空） | `[env.vars]`（排除 `EMU_ROOT`） |
 | `setup_scripts` | `list[str]` | 是 | `[]`（循环为空） | `[env].setup_scripts`（已展开并按 `emu_root` 解析路径） |
-| `workdir` | `str` | 是 | `''` 时跳过 `cd` | 执行目录（build 为 `<comdir>/database/<name>`；sim 为 `<simdir>/<session>`） |
+| `workdir` | `str` | 是 | `''` 时跳过 `cd` | 执行目录（build 为 `<comdir>/<name>`；sim 为 `<simdir>/<session>`） |
 
 > 注：所有 `{% include 'shared/_env_header.csh.j2' %}` 的 `.csh.j2` 模板，渲染时除下表列出的一级自有变量外，都必须一并传入上述 6 个公共头部变量。
 
@@ -54,13 +54,13 @@
 | `ixcom/ixcom_build.csh.j2` | `ixcom_build.csh` | `build --act ixcom\|all` | `emu_host`, `et3confg`, `boards`, `libmaprc`, `top`, `clk_module`, `clk_timescale`, `vaelab_opts`, `wipe_modules`, `instance_stubs`, `opts` | `compileIXCOM.pdf` P19/P40–41/P45–46/P163, `emulator.pdf` P13–15 |
 | `ixcom/xrun_comp.csh.j2` | `xrun_comp.csh` | `build --act xrun\|all` | `opts`, `cpp_files` | `compileIXCOM.pdf` P85–88, P92, P155 |
 | `ixcom/sim.csh.j2` | `sim.csh` | `kemu sim` | `emu_host`, `et3confg`, `db_path`, `opts`, `run_tcl` | `xecmdref.pdf` P243–249, `DebuggingDesigns.pdf` P15/P26–28/P49–50, `compileIXCOM.pdf` P92, `emulator.pdf` P13–15 |
-| `ixcom/run.tcl.j2` | `run.tcl` | `kemu sim` | `db_name`, `db_path`, `emu_host`, `session_name`, `option`, `tdf_file`, `tcl_file` | `DebuggingDesigns.pdf` P49/P52/P31, `xecmdref.pdf` P246/P614–P615/P673/P798/P801/P821/P830/P836/P892/P919/P1215, `emulator.pdf` P14–15 |
+| `ixcom/run.tcl.j2` | `run.tcl` | `kemu sim` | `db_name`, `db_path`, `emu_host`, `session_name`, `runtime_options`, `tdf_file`, `tcl_file` | `DebuggingDesigns.pdf` P49/P52/P31, `xecmdref.pdf` P246/P614–P615/P673/P798/P801/P821/P830/P836/P892/P919/P1215, `emulator.pdf` P14–15 |
 
 #### 逐模板字段类型与来源说明
 
 1. **`ixcom/libmaprc.j2`**
    - `default_libmaprc` (`str`): 来自 `[analysis].default_libmaprc`（为空则不输出 `include` 行）。
-   - `worklibs` (`list[dict[str, str]]`): 由 `[[analysis.module]]` 推导 `[{'name': worklib, 'path': './WORK/' + worklib}, ...]`。
+   - `worklibs` (`list[dict[str, str]]`): 由 `[[analysis.module]]` 去重推导 `[{'name': worklib, 'path': './WORK/' + worklib}, ...]`；当 `[ixcom].clocks_qel` 非空时自动追加 `{'name': 'ixcom_clks', 'path': './WORK/ixcom_clks'}`。
 2. **`ixcom/gen_clk.csh.j2`**
    - `clocks_qel` (`str`): 来自 `[ixcom].clocks_qel`（已按 `emu_root` 解析）。
    - `clk_module` (`str`): 固定约定 `'ixcom_clks'`（模板空串兜底 `'ixcom_clks'`）。
@@ -73,7 +73,7 @@
    - `define_list` (`list[str]`): `[analysis].define_list + module.define_list`（纯宏名）。
    - `opts` (`list[str]`): `[analysis].vlog_opts + module.vlog_opts`。
    - `filelists` (`list[str]`): `module.verilog_filelist`。
-   - `extra_sources` (`list[str]`): `[ixcom].clocks_qel` 非空时追加 `['./ixcom_clks.sv']`，否则 `[]`。
+   - `extra_sources` (`list[str]`): 业务模块传 `[]`；当 `[ixcom].clocks_qel` 非空时由独立时钟库脚本 `analysis_ixcom_clks_vlan.csh`（`worklib='ixcom_clks'`, `filelists=[]`）传入 `['./ixcom_clks.sv']`。
 4. **`ixcom/analysis_vhan.csh.j2`**
    - `module_name` (`str`), `worklib` (`str`), `libmaprc` (`str`): 同 `analysis_vlan.csh.j2`。
    - `opts` (`list[str]`): `[analysis].vhdl_opts + module.vhdl_opts`。
@@ -107,7 +107,7 @@
    - `db_path` (`str`): CLI `--db-path` 解析后的绝对路径，传给 `debug` 作为 `<dbPath>`。
    - `emu_host` (`str`): 来自 `[emulator.machines][active].host`，传给 `host` 作为目标机台 `<hostname>`。
    - `session_name` (`str`): CLI `--session` 的会话名，按 `<username>_session_<timestamp>` 生成，其中 `<timestamp>` 为 `MMDDHHMMSS`（如 `chen_session_1216190342`；M4 `sim.py` 用 `pwd.getpwuid(os.getuid()).pw_name` 获取 `<username>`，不读外部 `os.environ`）。`debug -session` 会在运行目录创建 `<session_name>.session/` 并切换为当前目录以归集 `xe.msg`、波形等产物；`tdf_file` 与 `tcl_file` 为基于 `emu_root` 解析后的绝对路径，因此 `sdl` 与 `source` 不受目录切换影响（`xecmdref.pdf` P615）。
-   - `option` (`list[str]`): `[sim].option`（固定 Runtime XEL 配置行，已展开 `${VAR}`；非空时逐行原样渲染在 `host {{ emu_host }}` 之后、`tdf_file`/`tcl_file` 之前，用于 ICE/SA 模式固定步骤，如 SA 的 `xeset allowExtraForcing warn` / `xeset mtHost` / `xc on -xt0 -zt0 -tbrun` / `run -swap`（`DebuggingDesigns.pdf` P49/P53/P57、`xecmdref.pdf` P798/P801/P892/P919/P1215）或 ICE 的 `download` / `configPM -vd|-stb|-la`（`DebuggingDesigns.pdf` P31））。
+   - `runtime_options` (`list[str]`): `[sim].runtime_options`（固定 Runtime XEL 配置行，已展开 `${VAR}`；非空时逐行原样渲染在 `host {{ emu_host }}` 之后、`tdf_file`/`tcl_file` 之前，用于 ICE/SA 模式固定步骤，如 SA 的 `xeset allowExtraForcing warn` / `xeset mtHost {host1 host2}`（参数化写法，`xecmdref.pdf` P919） / `xc on -xt0 -zt0 -tbrun` / `run -swap`（`DebuggingDesigns.pdf` P49/P53/P57、`xecmdref.pdf` P798/P801/P892/P919/P1215）或 ICE 的 `download` / `configPM -vd|-stb|-la`（`DebuggingDesigns.pdf` P31））。
    - `tdf_file` (`str`): `[sim].tdf_file`（已解析路径；空串则不渲染 `sdl` 段）。
    - `tcl_file` (`str`): `[sim].tcl_file`（已解析路径；空串则不渲染 `source` 段）。
 
