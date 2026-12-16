@@ -301,7 +301,7 @@ def resolve_output_path(
     raw = comdir.strip()
     if not raw:
         raise ConfigError("--comdir must not be empty")
-    expanded = _expand_vars(raw, env_table or {"EMU_ROOT": str(emu_root)}, "--comdir")
+    expanded = _expand_vars(raw, env_table or {"EMU_ROOT": str(emu_root)}, "--comdir").strip()
     if not expanded:
         raise ConfigError("--comdir must not expand to empty string")
     if os.path.isabs(expanded):

@@ -579,6 +579,24 @@ h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  400G
                     self.assertEqual(rc, 2)
                     self.assertRegex(err.getvalue(), pattern)
 
+    def test_comdir_post_expansion_whitespace_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            p = self._write_toml(
+                Path(tmp),
+                (
+                    f"[database]\nname='comdir_ws'\n[env]\nemu_root='{tmp}'\n"
+                    "[env.vars]\nSPACE='   '\nEMPTY=''\n"
+                ),
+                "comdir_ws.toml",
+            )
+            for comdir_arg in ("${SPACE}", "${EMPTY}"):
+                with self.subTest(comdir=comdir_arg):
+                    err = io.StringIO()
+                    with redirect_stderr(err):
+                        rc = tool.main(["--db", str(p), "--comdir", comdir_arg])
+                    self.assertEqual(rc, 2)
+                    self.assertIn("--comdir must not expand to empty string", err.getvalue())
+
     def test_executable_smoke_help_and_example_bsub_false(self) -> None:
         res_help = subprocess.run(
             [sys.executable, str(_TOOL_PATH), "--help"],
