@@ -349,6 +349,8 @@ def _run_lsf_cmd(cmd: list[str]) -> str:
         raise ConfigError(
             f"LSF command '{cmd[0]}' not found in PATH while [env].bsub = true"
         ) from exc
+    except OSError as exc:
+        raise ConfigError(f"Failed to execute LSF command '{cmd[0]}': {exc}") from exc
     except subprocess.TimeoutExpired as exc:
         raise ConfigError(f"LSF command timed out: {' '.join(cmd)}") from exc
 

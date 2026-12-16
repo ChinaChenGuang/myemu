@@ -597,6 +597,22 @@ h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  400G
                     self.assertEqual(rc, 2)
                     self.assertIn("--comdir must not expand to empty string", err.getvalue())
 
+    def test_lsf_command_oserror_wrapped_as_config_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            p = self._write_toml(
+                Path(tmp),
+                f"[database]\nname='lsf_err'\n[env]\nemu_root='{tmp}'\nbsub=true\nqueues=['q1']\n",
+                "lsf_err.toml",
+            )
+            for exc in (PermissionError("permission denied"), OSError("exec format error")):
+                with self.subTest(exc=type(exc).__name__):
+                    err = io.StringIO()
+                    with mock.patch.object(tool.subprocess, "run", side_effect=exc):
+                        with redirect_stderr(err):
+                            rc = tool.main(["--db", str(p), "--comdir", "com"])
+                    self.assertEqual(rc, 2)
+                    self.assertIn("Failed to execute LSF command 'bqueues'", err.getvalue())
+
     def test_executable_smoke_help_and_example_bsub_false(self) -> None:
         res_help = subprocess.run(
             [sys.executable, str(_TOOL_PATH), "--help"],
