@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """LSF resource-aware generator for Palladium `computeFarm.json`.
 
-Verified against WXE 24.05 official manuals:
-- `emulator.pdf` P117-P119 (`farmName`, `memoryRequests`, `farmOptions`, `maxCumulativeThreads`)
-- `ModCompileW.pdf` P11, P13 (`memoryRequests: "auto"`, `remotePDBServers`, `-R` forbidden in `Buckets`)
-- `DisCompICE.pdf` P34, P36 (`set PPC(computeFarm) "auto"`)
-- `FullVision.pdf` P25 (`computeFarm.json` lookup in work directory)
+Verified against WXE 25.08 official manuals:
+- `emulator.pdf` P110-P113 (`farmName`, `memoryRequests`, `farmOptions`, `maxCumulativeThreads`)
+- `ModCompileW.pdf` P11-P13 (`memoryRequests: "auto"`, `remotePDBServers`, `-R` forbidden in `Buckets`)
+- `DisCompICE.pdf` P29 (`set PPC(computeFarm) "auto"`)
+- `FullVision.pdf` P20-P21 (`computeFarm.json` lookup in work directory)
 
 When `[env].bsub = true`, probes live LSF queues (`bqueues`, `bmgroup`, `bhosts`, `lshosts`,
 `lsload`) for `[env].queues`, assigns high-RAM queues to heavy phases and high-free-slot
@@ -759,7 +759,7 @@ def build_computefarm_payload(
     phase_extras: dict[str, str],
     max_threads: int,
 ) -> dict[str, Any]:
-    """Assemble official WXE 24.05 `computeFarm.json` (`emulator.pdf` P117-P119)."""
+    """Assemble official WXE 25.08 `computeFarm.json` (`emulator.pdf` P110-P113)."""
     buckets_extra = phase_extras.get("Buckets", "").strip()
     if buckets_extra and BUCKETS_R_FLAG_RE.search(buckets_extra):
         raise ConfigError(
@@ -811,7 +811,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--remote-pdb",
         default="",
-        help="Extra LSF options for remotePDBServers jobs (ModCompileW.pdf P13)",
+        help="Extra LSF options for remotePDBServers jobs (ModCompileW.pdf P12-P13)",
     )
     return parser
 
