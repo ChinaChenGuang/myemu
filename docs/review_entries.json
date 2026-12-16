@@ -1639,7 +1639,7 @@
       "file": "kemu_src/runner.py",
       "symbol": "run_parallel()",
       "start_line": 202,
-      "end_line": 281,
+      "end_line": 296,
       "tags": [
         "M2",
         "ThreadPoolExecutor",
@@ -1649,21 +1649,21 @@
       "summary": "使用 ThreadPoolExecutor 并发执行多个独立 tcsh 任务（如多模块 vlan/vhan 分析），严格保持输入顺序并汇总全部失败任务。",
       "chunks": [
         {
-          "lines": "202-231",
-          "title": "并发数校验、空任务短路与 --gen-only 顺序跳过",
-          "what_written": "校验 max_workers 不能是布尔值或小于 1；任务列表为空直接返回 []；若 gen_only=True，直接循环调用 run_script(..., gen_only=True) 返回全部标记 skipped=True 的结果。",
-          "what_does": "把非法并发参数和“只生成不执行”场景提前拦截处理，不在 --gen-only 时白白创建线程池。",
-          "why_written": "Python 中 isinstance(True, int) 为 True（True==1），显式排除 bool 是严谨边界防御；--gen-only 不涉及任何子进程 IO，顺序返回又快又安全。"
+          "lines": "202-246",
+          "title": "并发数校验、前置任务名/日志路径唯一性防冲突及 --gen-only 短路",
+          "what_written": "校验 max_workers 不能为布尔值或 < 1；空任务直接返回 []；第 216-230 行按 _resolve_run_path() 提前解析每个任务的 resolved_cwd / task_name / resolved_log 并检查任务名和日志路径不能重复；若 gen_only=True 则顺序跳过执行。",
+          "what_does": "在启动任何线程池或 LSF 提交前，率先拒绝重复任务名和指向同一路径的冲突 log_path（含相对与绝对路径隐式撞车），确保并发线程和集群作业不会互相写坏日志文件。",
+          "why_written": "并发执行多个脚本时若共用同一 log_path，本地会互相覆盖、LSF -oo 会写入损坏且排查困难；在提交前 fail-closed 拦截成本最低，同时显式排除 isinstance(True, int)。"
         },
         {
-          "lines": "232-256",
+          "lines": "247-271",
           "title": "工作线程包装器 _run_one（隔离单任务异常）",
           "what_written": "内部嵌套函数 _run_one 调用 run_script(..., check=False) 返回 (RunResult, None)；若中途因脚本缺失等抛出 RunError，捕获并返回一个 returncode=-1 的占位 RunResult 与错误文本。",
           "what_does": "保证线程池里的每个任务要么正常结束拿到返回码，要么被安静记录下错误详情而不立刻炸飞整个池子。",
           "why_written": "如果某个模块脚本缺失直接把异常抛到外层，其余正在运行的 vlan 编译线程会被中途抛弃，工程师一次只能看到一个报错；兜住后可一次性收集所有失败模块。"
         },
         {
-          "lines": "257-281",
+          "lines": "272-296",
           "title": "提交线程池、按原顺序回收并汇总报错",
           "what_written": "取 min(max_workers, len(tasks)) 创建 ThreadPoolExecutor；用列表按 submit 顺序收集 futures，逐个调用 fut.result()；只要 failed_results 非空就抛出附带 failures 元组的 RunError。",
           "what_does": "最多同时跑 max_workers 个子进程，等待所有任务结束后，按传入顺序返回 results；若有失败，一次性列出全部失败模块名称与退出状态码。",
@@ -2359,7 +2359,7 @@
       "file": "tests/test_runner.py",
       "symbol": "真实 tcsh 执行、并发屏障、多失败汇总与 LSF 日志防竞争测试",
       "start_line": 153,
-      "end_line": 340,
+      "end_line": 365,
       "stage": "L5 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -2383,7 +2383,7 @@
           "why_written": "光用 mock 测subprocess 可能漏掉文件描述符关闭或 stderr 合并问题，实跑两个最小 tcsh 脚本最有说服力。"
         },
         {
-          "lines": "235-340",
+          "lines": "235-365",
           "title": "Threading Barrier 真并发验证、多失败有序汇总与 LSF 日志防竞争",
           "what_written": "L177-200 用 3 线程 Barrier(3) 验证三个任务必须同时抵达才算通过；L202-233 混合正常、exit 3、缺失脚本、exit 9 断言一次抛出包含全部 3 个有序失败项的 RunError；L235-259 对比验证 batch bsub 传入 capture_log=None 而 -Is 传入文件路径。",
           "what_does": "从并发性（非假并发顺序跑）、异常完整性、以及批处理日志零竞争三个维度守住调度器质量。",

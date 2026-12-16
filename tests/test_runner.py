@@ -257,6 +257,31 @@ class TestRunner(unittest.TestCase):
             with self.assertRaisesRegex(RunError, "max_workers"):
                 run_parallel(tasks, _env(), max_workers=True)  # type: ignore[arg-type]
 
+            invoked_before_reject: list[list[str]] = []
+
+            def never_exec(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
+                invoked_before_reject.append(cmd)
+                return 0
+
+            dup_log_tasks = [
+                RunTask(name="d1", script_path=root / "t0.csh", cwd=root, log_path=Path("logs/dup.log")),
+                RunTask(name="d2", script_path=root / "t1.csh", log_path=root / "logs" / "dup.log"),
+            ]
+            for gen_flag in (False, True):
+                with self.subTest(gen_only=gen_flag):
+                    with self.assertRaisesRegex(RunError, "Duplicate log_path in run_parallel"):
+                        run_parallel(
+                            dup_log_tasks, _env(), gen_only=gen_flag, executor=never_exec
+                        )
+
+            dup_name_tasks = [
+                RunTask(name="dup_task", script_path=root / "t0.csh"),
+                RunTask(name="dup_task", script_path=root / "t1.csh"),
+            ]
+            with self.assertRaisesRegex(RunError, "Duplicate task name in run_parallel"):
+                run_parallel(dup_name_tasks, _env(), executor=never_exec)
+            self.assertEqual(invoked_before_reject, [])
+
     def test_run_parallel_collects_multiple_failures(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

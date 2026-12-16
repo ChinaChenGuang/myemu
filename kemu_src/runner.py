@@ -213,6 +213,21 @@ def run_parallel(
     if not tasks:
         return []
 
+    seen_names: set[str] = set()
+    seen_logs: set[Path] = set()
+    for task in tasks:
+        resolved_cwd = _resolve_run_path(task.cwd, None) if task.cwd is not None else None
+        resolved_script = _resolve_run_path(task.script_path, resolved_cwd)
+        task_name = task.name or resolved_script.stem
+        if task_name in seen_names:
+            raise RunError(f"Duplicate task name in run_parallel: '{task_name}'")
+        seen_names.add(task_name)
+        if task.log_path is not None:
+            resolved_log = _resolve_run_path(task.log_path, resolved_cwd)
+            if resolved_log in seen_logs:
+                raise RunError(f"Duplicate log_path in run_parallel: '{resolved_log}'")
+            seen_logs.add(resolved_log)
+
     if gen_only:
         return [
             run_script(
