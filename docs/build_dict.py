@@ -193,7 +193,7 @@ def markdown_to_html(md_text: str) -> str:
 
 
 def _load_and_validate_reviews(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Validate file existence & line bounds, and attach live source slices."""
+    """Validate file existence, line bounds, call-graph hierarchy, and attach live source slices."""
     file_cache: dict[str, list[str]] = {}
     enriched: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
@@ -203,6 +203,18 @@ def _load_and_validate_reviews(entries: list[dict[str, Any]]) -> list[dict[str, 
         if entry_id in seen_ids:
             raise ValueError(f"Duplicate review entry id: {entry_id}")
         seen_ids.add(entry_id)
+
+        stage = entry.get("stage", "")
+        if not isinstance(stage, str) or not stage.strip():
+            raise ValueError(f"Missing or empty 'stage' for review '{entry_id}'")
+
+        depth = entry.get("depth")
+        if isinstance(depth, bool) or not isinstance(depth, int) or depth < 0:
+            raise ValueError(f"Invalid 'depth' ({depth!r}) for review '{entry_id}'")
+
+        calls = entry.get("calls")
+        if not isinstance(calls, list) or not all(isinstance(c, str) for c in calls):
+            raise ValueError(f"Invalid 'calls' list for review '{entry_id}'")
 
         rel_file = entry["file"]
         if rel_file not in file_cache:
@@ -223,15 +235,29 @@ def _load_and_validate_reviews(entries: list[dict[str, Any]]) -> list[dict[str, 
         numbered_slice = [{"line": ln, "text": lines[ln - 1]} for ln in range(start, end + 1)]
         enriched.append({**entry, "code_lines": numbered_slice})
 
+    called_by: dict[str, list[str]] = {entry["id"]: [] for entry in enriched}
+    for entry in enriched:
+        caller_id = entry["id"]
+        for callee_id in entry["calls"]:
+            if callee_id not in seen_ids:
+                raise ValueError(
+                    f"Dangling call reference '{callee_id}' in review '{caller_id}'"
+                )
+            if caller_id not in called_by[callee_id]:
+                called_by[callee_id].append(caller_id)
+
+    for entry in enriched:
+        entry["called_by"] = called_by[entry["id"]]
+
     return enriched
 
 
-def _collect_live_test_spans() -> dict[tuple[str, str], str]:
-    """Parse `tests/test_*.py` via AST and return `{(suite_path, test_name): 'start-end'}`."""
+def _collect_live_test_spans(tests_dir: Path | None = None) -> dict[tuple[str, str], str]:
+    """Parse all `tests/test_*.py` files via AST and return `{(suite_path, test_name): 'start-end'}`."""
     spans: dict[tuple[str, str], str] = {}
-    tests_dir = REPO_ROOT / "tests"
-    for test_file in sorted(tests_dir.glob("test_*.py")):
-        rel_suite = str(test_file.relative_to(REPO_ROOT))
+    target_dir = REPO_ROOT / "tests" if tests_dir is None else tests_dir
+    for test_file in sorted(target_dir.glob("test_*.py")):
+        rel_suite = f"tests/{test_file.name}"
         tree = ast.parse(test_file.read_text(encoding="utf-8"), filename=rel_suite)
         for node in tree.body:
             if isinstance(node, ast.ClassDef):
@@ -242,9 +268,12 @@ def _collect_live_test_spans() -> dict[tuple[str, str], str]:
     return spans
 
 
-def _sync_and_validate_test_cases(test_cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Verify `test_cases` matches live `tests/test_*.py` AST and inject exact line spans."""
-    live_spans = _collect_live_test_spans()
+def _sync_and_validate_test_cases(
+    test_cases: list[dict[str, Any]],
+    tests_dir: Path | None = None,
+) -> list[dict[str, Any]]:
+    """Verify `test_cases` matches all `tests/test_*.py` ASTs and inject exact line spans."""
+    live_spans = _collect_live_test_spans(tests_dir)
     seen: set[tuple[str, str]] = set()
     synced: list[dict[str, Any]] = []
 
@@ -397,9 +426,23 @@ def render_html(payload: dict[str, Any]) -> str:
   .btn-primary:hover {{ opacity: 0.92; color: #fff; }}
   .workspace {{ display: flex; flex: 1; min-height: 0; }}
   .sidebar {{
-    width: 310px; min-width: 260px; background: var(--surface);
+    width: 340px; min-width: 280px; background: var(--surface);
     border-right: 1px solid var(--border); overflow-y: auto; padding: 12px 10px;
   }}
+  .nav-tree-prefix {{ color: var(--muted); font-family: ui-monospace, monospace; font-size: 11px; margin-right: 4px; }}
+  .nav-label-wrap {{ display: flex; align-items: center; min-width: 0; overflow: hidden; }}
+  .nav-symbol {{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
+  .call-panel {{
+    margin-top: 12px; padding: 10px 12px; border-radius: 8px;
+    background: var(--surface-2); border: 1px solid var(--border);
+    display: flex; flex-direction: column; gap: 8px;
+  }}
+  .call-row {{ display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }}
+  .call-label {{ font-size: 12px; font-weight: 700; color: var(--muted); min-width: 145px; }}
+  .pipeline-flow {{
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px;
+  }}
+  .pipeline-arrow {{ color: var(--muted); font-weight: 700; }}
   .nav-group {{ margin-bottom: 10px; }}
   .nav-group-hdr {{
     display: flex; align-items: center; justify-content: space-between;
@@ -500,14 +543,15 @@ const KB = {safe_json};
 const reviewMap = Object.fromEntries(KB.code_reviews.map(r => [r.id, r]));
 const docMap = Object.fromEntries(KB.docs.map(d => [d.id, d]));
 
-const fileOrder = [];
-const byFile = {{}};
+const stageOrder = [];
+const byStage = {{}};
 for (const r of KB.code_reviews) {{
-  if (!byFile[r.file]) {{
-    byFile[r.file] = [];
-    fileOrder.push(r.file);
+  const stageName = r.stage || r.file;
+  if (!byStage[stageName]) {{
+    byStage[stageName] = [];
+    stageOrder.push(stageName);
   }}
-  byFile[r.file].push(r);
+  byStage[stageName].push(r);
 }}
 
 const navPages = [
@@ -540,18 +584,23 @@ function renderSidebar() {{
   const q = searchQuery.trim().toLowerCase();
   const sb = document.getElementById("sidebar");
 
-  const codeItemsHtml = fileOrder.map(fname => {{
-    const matched = byFile[fname].filter(r =>
-      !q || (`${{r.file}} ${{r.symbol}} ${{r.summary}} ${{r.tags.join(" ")}}`).toLowerCase().includes(q)
+  const codeItemsHtml = stageOrder.map(stageName => {{
+    const matched = byStage[stageName].filter(r =>
+      !q || (`${{r.stage}} ${{r.file}} ${{r.symbol}} ${{r.summary}} ${{r.tags.join(" ")}}`).toLowerCase().includes(q)
     );
     if (!matched.length) return "";
-    const links = matched.map(r => `
-      <div class="nav-item ${{currentView === r.id ? "active" : ""}}" onclick="navigate('${{r.id}}')">
-        <span>${{esc(r.symbol)}}</span>
+    const links = matched.map(r => {{
+      const depth = Number(r.depth || 0);
+      const padLeft = 10 + depth * 14;
+      const prefix = depth === 0 ? "•" : "└─";
+      return `
+      <div class="nav-item ${{currentView === r.id ? "active" : ""}}" style="padding-left:${{padLeft}}px;" onclick="navigate('${{r.id}}')" title="${{esc(r.file)}} L${{r.start_line}}-${{r.end_line}}">
+        <span class="nav-label-wrap"><span class="nav-tree-prefix">${{prefix}}</span><span class="nav-symbol">${{esc(r.symbol)}}</span></span>
         <span class="nav-lines">L${{r.start_line}}-${{r.end_line}}</span>
       </div>
-    `).join("");
-    return `<div class="nav-subgroup-title">${{esc(fname)}}</div>${{links}}`;
+    `;
+    }}).join("");
+    return `<div class="nav-subgroup-title">${{esc(stageName)}}</div>${{links}}`;
   }}).join("");
 
   const docsHtml = KB.docs.filter(d =>
@@ -669,7 +718,25 @@ function renderExamplePage() {{
     `;
   }}).join("");
 
+  const pipelineNodes = [
+    {{ id: "kemu-entrypoint", label: "L0 ./kemu 入口" }},
+    {{ id: "cli-main", label: "L1 cli.main() 调度" }},
+    {{ id: "dbc-load_db_config", label: "L2 db_config.load_db_config()" }},
+    {{ id: "render-render_to_file", label: "L3 TemplateRenderer.render_to_file()" }},
+    {{ id: "runner-run_parallel", label: "L4 runner.run_parallel() / run_script()" }},
+    {{ id: "test_cli-header", label: "L5 tests/ 单元测试解析" }},
+  ];
+  const pipelineHtml = pipelineNodes.map((n, idx) => {{
+    const pill = `<button class="badge-link" onclick="navigate('${{n.id}}')">${{esc(n.label)}}</button>`;
+    return idx === 0 ? pill : `<span class="pipeline-arrow">→</span>${{pill}}`;
+  }}).join("");
+
   return `
+    <div class="card">
+      <h2 style="margin:0 0 4px;">🧭 代码调用链路全景（入口 → 调用层级）</h2>
+      <p class="subtitle">左侧「代码逐行字典」已按运行阶段与调用层级（<code>L0 → L5</code>）自上而下排布，点击任意阶段直达入口源码：</p>
+      <div class="pipeline-flow">${{pipelineHtml}}</div>
+    </div>
     <div class="card">
       <div class="header-row">
         <div>
@@ -685,6 +752,14 @@ function renderExamplePage() {{
   `;
 }}
 
+function renderCallLinks(ids) {{
+  return ids.map(cid => {{
+    const target = reviewMap[cid];
+    if (!target) return `<code>${{esc(cid)}}</code>`;
+    return `<button class="badge-link" onclick="navigate('${{target.id}}')">${{esc(target.symbol)}}</button>`;
+  }}).join("");
+}}
+
 function renderReviewPage(r) {{
   const chunksHtml = r.chunks.map(c => `
     <div class="chunk-card">
@@ -698,16 +773,27 @@ function renderReviewPage(r) {{
     </div>
   `).join("");
 
+  const callers = r.called_by || [];
+  const callees = r.calls || [];
+  const callPanelHtml = (callers.length || callees.length) ? `
+    <div class="call-panel">
+      ${{callers.length ? `<div class="call-row"><span class="call-label">⬆️ 被谁调用（上游入口）</span>${{renderCallLinks(callers)}}</div>` : ""}}
+      ${{callees.length ? `<div class="call-row"><span class="call-label">⬇️ 调用了谁（下游依赖）</span>${{renderCallLinks(callees)}}</div>` : ""}}
+    </div>
+  ` : "";
+
   return `
     <div class="card">
       <div class="header-row">
         <div>
+          <div class="subtitle" style="margin-bottom:4px;"><span class="tag">${{esc(r.stage || "")}}</span></div>
           <h1 class="title">${{esc(r.symbol)}}</h1>
           <p class="subtitle"><code>${{esc(r.file)}}</code> · 第 ${{r.start_line}}–${{r.end_line}} 行</p>
         </div>
       </div>
       <p style="margin:10px 0 0;">${{esc(r.summary)}}</p>
       <div class="tags">${{r.tags.map(t => `<span class="tag">${{esc(t)}}</span>`).join("")}}</div>
+      ${{callPanelHtml}}
       ${{renderCodeLines(r.code_lines)}}
     </div>
     ${{chunksHtml}}
@@ -719,6 +805,8 @@ function renderTestsPage() {{
   const suiteTitles = {{
     "tests/test_cli.py": "tests/test_cli.py — 命令行参数与退出码测试",
     "tests/test_db_config.py": "tests/test_db_config.py — 8-Section TOML 解析与隔离校验测试",
+    "tests/test_render.py": "tests/test_render.py — M2 Jinja2 契约校验与严格渲染测试",
+    "tests/test_runner.py": "tests/test_runner.py — M2 tcsh 执行、并发与 LSF 调度测试",
     "tests/test_build_dict.py": "tests/test_build_dict.py — 离线知识字典构建与边界测试",
   }};
   const suiteOrder = [];
@@ -753,7 +841,7 @@ function renderTestsPage() {{
   const tablesHtml = suiteOrder.map(s => makeTable(suiteTitles[s] || s, bySuite[s])).join("");
   return `
     <div class="card">
-      <h1 class="title">🧪 M1 单元测试场景清单</h1>
+      <h1 class="title">🧪 单元测试场景清单</h1>
       <p class="subtitle">运行命令：<code>python3 -m unittest discover -s tests -v</code>（共 ${{KB.test_cases.length}} 个测试方法，零第三方测试依赖）。</p>
     </div>
     ${{tablesHtml}}
