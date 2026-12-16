@@ -16,7 +16,7 @@
 | `[analysis]` / `[[analysis.module]]` | RTL/TB 库映射与前端分析 | `max_workers`、`default_libmaprc`、`vlog_opts`、`vhdl_opts`、`define_list`、`module` |
 | `[ixcom]` | `ixcom` 编译、裁剪、QEL 与时钟 | `boards`、`vaelab_opts`、`wipe_modules`、`instance_stubs`、`compiler_options`、`tie_nets`、`keep_nets`、`clocks_qel`、`opts` |
 | `[xrun]` | HVL/软件侧编译链接（`xrun -elaborate`） | `opts`、`cpp_files` |
-| `[sim]` | 运行期仿真（`xeDebug`） | `tcl_file`、`tdf_file`、`opts` |
+| `[sim]` | 运行期仿真（`xeDebug`） | `tcl_file`、`tdf_file`、`option`、`opts` |
 | `[release]` | 交付打包规则 | `dest_dir`、`db_prefix`、`include`、`exclude` |
 
 2. **严格接口与路径规则**：
@@ -123,6 +123,7 @@
 |---|---|---|---|---|
 | `tcl_file` | string | 否 | `''` | 在 `run.tcl` 中 `source` 的用户仿真 Tcl 脚本（波形 dump、跑控等统一在其中维护）；`run.tcl` 固定先执行 `debug <db_path> -session <session_name>` 与 `host <emu_host>` 建立 SA 调试会话与主机上下文（分别来自 `--db-path`、`--session` 与 `[emulator.machines][active].host`；`tdf_file`/`tcl_file` 均为基于 `emu_root` 解析的绝对路径，不受 `debug -session` 切换工作目录影响；`xeDebug` 不像 `xrun -R` 那样隐式执行 `debug .` / `host .`，`DebuggingDesigns.pdf` P49/P52、`xecmdref.pdf` P614–P615/P673、`emulator.pdf` P14–P15） |
 | `tdf_file` | string | 否 | `''` | 可选，引用手工编写的 SDL `.tdf` 触发文件（渲染 `sdl -setFile` / `sdl -load` / `sdl -enable`） |
+| `option` | list[str] | 否 | `[]` | 可选，写入 `run.tcl` 的固定 Runtime XEL 配置行（逐行原样渲染在 `host <emu_host>` 之后、`tdf_file`/`tcl_file` 之前，支持 `${VAR}` 展开）；用于按模式设置固定步骤，例如 SA 的 `xeset allowExtraForcing warn`、`xeset mtHost`、`xc on -xt0 -zt0 -tbrun`、`run -swap`（`DebuggingDesigns.pdf` P49/P53/P57、`xecmdref.pdf` P798/P801/P892/P919/P1215）或 ICE 的 `download` / `configPM -vd|-stb|-la`（`DebuggingDesigns.pdf` P31） |
 | `opts` | list[str] | 否 | `[]` | 透传给 `xeDebug` 的运行期选项，如 `-fsdb`（Novas/Verdi 波形，`-shm` 为默认 SimVision，启动后不可切换，`xecmdref.pdf` P244–P246）、`-gui`、`--ncsim`、`-xmfatal NOTEXP`、`+AUTOTERM`、`'-sv_lib <so>'`（SA 模式 AVIP 所需的 `.so`，ICE 模式不需要；路径相对运行目录或绝对路径）。其中 `--ncsim` / `+AUTOTERM` / `-xmlibdirname` 未收录于本地手册的 `xeDebug` 选项集，属工程实测参数 |
 
 ---

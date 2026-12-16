@@ -3,13 +3,21 @@
 {## Reference: DebuggingDesigns.pdf P49/P52 (xeDebug needs explicit debug/host), ##}
 {##            xecmdref.pdf P614-P615/P673 (debug <dbPath> -session / host),      ##}
 {##            emulator.pdf P14-P15 (XE_HOST vs xeDebug host),                  ##}
-{##            xecmdref.pdf P821/P830/P836 (SDL trigger), WXE 25.08             ##}
+{##            xecmdref.pdf P798/P801/P821/P830/P836/P892/P919/P1215           ##}
+{##            (fixed runtime options & SDL trigger), WXE 25.08                 ##}
 {## =========================================================================== ##}
 # Auto-generated IXCOM (SA) simulation script for {{ db_name }}
 
 # Establish SA debug session and emulator host context (xeDebug does not imply these)
 debug {{ db_path }} -session {{ session_name }}
 host {{ emu_host }}
+{% if option %}
+
+# Fixed runtime options from [sim].option (rendered verbatim)
+{% for line in option %}
+{{ line }}
+{% endfor %}
+{% endif %}
 {% if tdf_file %}
 
 # Load & enable SDL trigger definition (.tdf, xecmdref.pdf P821/P830/P836)

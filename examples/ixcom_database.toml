@@ -137,6 +137,15 @@ tcl_file = 'sim/run_sa.tcl'
 # [可选 | 默认 []] 透传给 xeDebug 的运行期选项（-fsdb / -gui / --ncsim / -xmfatal NOTEXP /
 # +AUTOTERM / -sv_lib <so>（SA 模式 AVIP 才需要，ICE 模式不需要））
 # opts = []
+# [可选 | 默认 []] 写入 run.tcl 的固定 Runtime XEL 配置行（host 之后、tdf_file/tcl_file 之前，逐行原样渲染）
+# SA 模式固定配置示例（DebuggingDesigns.pdf P49/P53/P57、xecmdref.pdf P798/P801/P892/P919/P1215）
+option = [
+  'xeset allowExtraForcing warn',
+  'xeset mtHost',
+  'xc on -xt0 -zt0 -tbrun',
+  'run -swap',
+]
+# ICE 模式固定配置由项目按手册步骤（DebuggingDesigns.pdf P31：download / configPM -vd|-stb|-la）在此配置
 
 # ------------------------------------------------------------------------------
 # [8/8] [release] — 数据库发布打包（kemu release --type <tar|DB>）

@@ -116,7 +116,7 @@ KEMU/
 
 ### 5.3 `kemu sim`
 - `kemu sim --db <db_name> --db-path <path> --simdir <path> --session <session_name> [--gen-only]`
-  - 渲染 `run.tcl`（按 `--db-path`、`--session` 与激活机台 `emu_host` 固定以 `debug <db_path> -session <session_name>` / `host <emu_host>` 建立 SA 调试会话与主机上下文；`session_name` 约定为 `<username>_session_<MMDDHHMMSS>`，M4 用 `pwd.getpwuid(os.getuid()).pw_name` 获取用户名，不读外部 `os.environ`；`debug -session` 会创建 `<session_name>.session/` 并切换当前目录，再按需加载绝对路径的 `[sim].tdf_file` 与 `[sim].tcl_file`）与 `sim.csh`（注入 `XE_HOST` / `XE_HOST_FILE` 与可选 `DBE_HOST`，运行 `xeDebug -xmlibdirname hw_lib <[sim].opts> --input run.tcl`；`--db-path` 用于前置检查 `<db_path>/hw_lib` 并传给 `run.tcl`，运行目录需自行提供 `hw_lib`）。
+  - 渲染 `run.tcl`（按 `--db-path`、`--session` 与激活机台 `emu_host` 固定以 `debug <db_path> -session <session_name>` / `host <emu_host>` 建立 SA 调试会话与主机上下文；`session_name` 约定为 `<username>_session_<MMDDHHMMSS>`，M4 用 `pwd.getpwuid(os.getuid()).pw_name` 获取用户名，不读外部 `os.environ`；`debug -session` 会创建 `<session_name>.session/` 并切换当前目录，在 `host` 之后按需原样渲染 `[sim].option` 固定 Runtime 配置行，再按需加载绝对路径的 `[sim].tdf_file` 与 `[sim].tcl_file`）与 `sim.csh`（注入 `XE_HOST` / `XE_HOST_FILE` 与可选 `DBE_HOST`，运行 `xeDebug -xmlibdirname hw_lib <[sim].opts> --input run.tcl`；`--db-path` 用于前置检查 `<db_path>/hw_lib` 并传给 `run.tcl`，运行目录需自行提供 `hw_lib`）。
 
 ### 5.4 `kemu release`
 - `kemu release --db <db_name> --comdir <path> --type <tar|DB>`

@@ -272,6 +272,7 @@ class TestRender(unittest.TestCase):
                 "db_path": "/emu/com/database/db1",
                 "emu_host": "horizon_z2",
                 "session_name": "chen_session_1216190342",
+                "option": ["xeset allowExtraForcing warn", "xc on -xt0 -zt0 -tbrun", "run -swap"],
                 "tdf_file": "/emu/trig.tdf",
                 "tcl_file": "/emu/sim.tcl",
             },
@@ -283,7 +284,11 @@ class TestRender(unittest.TestCase):
             run_tcl_full,
         )
         self.assertLess(
-            run_tcl_full.index("host horizon_z2"), run_tcl_full.index("sdl -setFile")
+            run_tcl_full.index("host horizon_z2"),
+            run_tcl_full.index("xeset allowExtraForcing warn"),
+        )
+        self.assertLess(
+            run_tcl_full.index("xc on -xt0 -zt0 -tbrun"), run_tcl_full.index("sdl -setFile")
         )
 
         run_tcl_empty = renderer.render_string(
@@ -293,6 +298,7 @@ class TestRender(unittest.TestCase):
                 "db_path": "/emu/com/database/db1",
                 "emu_host": "horizon_z2",
                 "session_name": "chen_session_1216190342",
+                "option": [],
                 "tdf_file": "",
                 "tcl_file": "",
             },
@@ -301,6 +307,7 @@ class TestRender(unittest.TestCase):
             "debug /emu/com/database/db1 -session chen_session_1216190342\nhost horizon_z2\n",
             run_tcl_empty,
         )
+        self.assertNotIn("Fixed runtime options", run_tcl_empty)
         self.assertNotIn("sdl -setFile", run_tcl_empty)
         self.assertNotIn('source "', run_tcl_empty)
 
