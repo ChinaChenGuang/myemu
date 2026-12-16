@@ -116,7 +116,7 @@ KEMU/
 
 ### 5.3 `kemu sim`
 - `kemu sim --db <db_name> --db-path <path> --simdir <path> --session <session_name> [--gen-only]`
-  - 渲染 `run.tcl`（按 `--db-path` 与激活机台 `emu_host` 固定以 `debug <db_path>` / `host <emu_host>` 建立 SA 调试会话与主机上下文，再按需加载 `[sim].tdf_file` 与 `[sim].tcl_file`）与 `sim.csh`（注入 `XE_HOST` / `XE_HOST_FILE` 与可选 `DBE_HOST`，运行 `xeDebug -xmlibdirname hw_lib <[sim].opts> --input run.tcl`；`--db-path` 用于前置检查 `<db_path>/hw_lib` 并传给 `run.tcl`，运行目录需自行提供 `hw_lib`）。
+  - 渲染 `run.tcl`（按 `--db-path`、`--session` 与激活机台 `emu_host` 固定以 `debug <db_path> -session <session_name>` / `host <emu_host>` 建立 SA 调试会话与主机上下文；`session_name` 约定为 `<username>_session_<MMDDHHMMSS>`，M4 用 `pwd.getpwuid(os.getuid()).pw_name` 获取用户名，不读外部 `os.environ`；`debug -session` 会创建 `<session_name>.session/` 并切换当前目录，再按需加载绝对路径的 `[sim].tdf_file` 与 `[sim].tcl_file`）与 `sim.csh`（注入 `XE_HOST` / `XE_HOST_FILE` 与可选 `DBE_HOST`，运行 `xeDebug -xmlibdirname hw_lib <[sim].opts> --input run.tcl`；`--db-path` 用于前置检查 `<db_path>/hw_lib` 并传给 `run.tcl`，运行目录需自行提供 `hw_lib`）。
 
 ### 5.4 `kemu release`
 - `kemu release --db <db_name> --comdir <path> --type <tar|DB>`
@@ -134,7 +134,7 @@ KEMU/
 | **M1（下一阶段）** | 重建精简骨架、`cli.py`（仅 `help` / `build` / `sim` / `release`，无二级模式，仅 `--db`）与 `db_config.py`（8-Section IXCOM 基线与严格校验） | 运行 `kemu help`、单元测试覆盖全部配置校验规则 |
 | **M2**         | 实现 `render.py`（Jinja2 `StrictUndefined`，100% 对齐 `TEMPLATE_SPEC.md` 契约与 AST 校验）与 `runner.py`（`tcsh`、并发、全局 `[env]` LSF 调度、`--gen-only`） | 单元测试 AST 契约、并发执行、LSF 命令拼接、失败捕获与 `--gen-only` 模式 |
 | **M3**         | 实现 `build.py`（`libmap.rc`、`ixclkgen`、`vlan`/`vhan`、`compilerOptions`/`tieNet`/`keepNet`/`stubConfig`、`ixcom` 单次编译与 `xrun_comp.csh.j2`） | 在临时 `EMU_ROOT` 下验证 `analysis` / `ixcom` / `xrun` / `all` 渲染与执行 |
-| **M4**         | 实现 `sim.py`（`--db-path`/`--simdir`/`--session`、`run.tcl`、`sim.csh`、`xeDebug -xmlibdirname hw_lib --input run.tcl`，并按 `--db-path` 在运行目录准备 `hw_lib` 等软链） | 验证多编译目录切换仿真、日志归集与 `run.tcl` / `sim.csh` 生成 |
+| **M4**         | 实现 `sim.py`（`--db-path`/`--simdir`/`--session`、`run.tcl`、`sim.csh`、`xeDebug -xmlibdirname hw_lib --input run.tcl`，按 `<username>_session_<MMDDHHMMSS>` 生成 `session_name`，并按 `--db-path` 在运行目录准备 `hw_lib` 等软链） | 验证多编译目录切换仿真、日志归集与 `run.tcl` / `sim.csh` 生成 |
 | **M5**         | 实现 `release.py`（`tar` 与 `DB` 单层时间戳目录） | 验证 tar 包内容完整性、DB 目录命名与缺失文件校验 |
 | **M6**         | 编写完整单元测试 `tests/`、维护 IXCOM 示例配置与精简 `README.md` | 运行 `unittest` 全量通过 |
 | **M7**         | 实现 `tools/` 下的三个独立专属脚本工具（`tools/emu_gen_computefarm`、`tools/emu_gen_clocks`、`tools/emu_gen_verdi_lib`）及单元测试 | 在临时 `EMU_ROOT` 下验证 `computeFarm.json`、`clocks.qel` 及 `verdi_lib` 生成结果 |

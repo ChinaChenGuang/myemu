@@ -271,13 +271,17 @@ class TestRender(unittest.TestCase):
                 "db_name": "db1",
                 "db_path": "/emu/com/database/db1",
                 "emu_host": "horizon_z2",
+                "session_name": "chen_session_1216190342",
                 "tdf_file": "/emu/trig.tdf",
                 "tcl_file": "/emu/sim.tcl",
             },
         )
         self.assertIn('sdl -setFile "/emu/trig.tdf"', run_tcl_full)
         self.assertIn('source "/emu/sim.tcl"', run_tcl_full)
-        self.assertIn("debug /emu/com/database/db1\nhost horizon_z2\n", run_tcl_full)
+        self.assertIn(
+            "debug /emu/com/database/db1 -session chen_session_1216190342\nhost horizon_z2\n",
+            run_tcl_full,
+        )
         self.assertLess(
             run_tcl_full.index("host horizon_z2"), run_tcl_full.index("sdl -setFile")
         )
@@ -288,11 +292,15 @@ class TestRender(unittest.TestCase):
                 "db_name": "db1",
                 "db_path": "/emu/com/database/db1",
                 "emu_host": "horizon_z2",
+                "session_name": "chen_session_1216190342",
                 "tdf_file": "",
                 "tcl_file": "",
             },
         )
-        self.assertIn("debug /emu/com/database/db1\nhost horizon_z2\n", run_tcl_empty)
+        self.assertIn(
+            "debug /emu/com/database/db1 -session chen_session_1216190342\nhost horizon_z2\n",
+            run_tcl_empty,
+        )
         self.assertNotIn("sdl -setFile", run_tcl_empty)
         self.assertNotIn('source "', run_tcl_empty)
 

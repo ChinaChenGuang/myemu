@@ -130,7 +130,7 @@ boards = '0-11'
 # ------------------------------------------------------------------------------
 [sim]
 # [可选 | 默认 ''] run.tcl 末尾通过 source 引入的用户自定义 Tcl 调试脚本
-# （run.tcl 已固定按 --db-path 与激活机台 host 执行 debug <db_path> / host <emu_host>，用户脚本无需重复设置会话与主机上下文）
+# （run.tcl 已固定按 --db-path、--session 与激活机台 host 执行 debug <db_path> -session <session_name> / host <emu_host>，用户脚本无需重复设置会话与主机上下文）
 tcl_file = 'sim/run_sa.tcl'
 # [可选 | 默认 ''] 触发器/波形采集定义文件（TDF）路径
 # tdf_file = 'sim/trigger.tdf'
