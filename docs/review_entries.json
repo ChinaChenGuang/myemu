@@ -12,7 +12,7 @@
           "required": "必填",
           "default": "-",
           "example": "'ixcom_database'",
-          "desc": "仅允许 [A-Za-z0-9_-]+；须与 .toml 文件名主干完全一致，决定 <comdir>/database/<name>/ 目录与发布命名。"
+          "desc": "仅允许 [A-Za-z0-9_-]+；须与 .toml 文件名主干完全一致，决定 <comdir>/<name>/ 目录与发布命名。"
         },
         {
           "name": "top",
