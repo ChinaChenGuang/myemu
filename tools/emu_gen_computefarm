@@ -606,13 +606,21 @@ def _collect_host_info(runner: LsfRunner) -> dict[str, HostInfo]:
     hosts: dict[str, HostInfo] = {}
     for row in bhosts_rows:
         name = row["HOST_NAME"]
-        lsh = lshost_map.get(name, {})
-        lsl = lsload_map.get(name, {})
-        ncpus = _parse_int_token(lsh.get("ncpus", "-"), 0)
+        if name not in lshost_map:
+            raise ConfigError(
+                f"Host '{name}' returned by 'bhosts -w' is missing from 'lshosts -w'"
+            )
+        if name not in lsload_map:
+            raise ConfigError(
+                f"Host '{name}' returned by 'bhosts -w' is missing from 'lsload -w'"
+            )
+        lsh = lshost_map[name]
+        lsl = lsload_map[name]
+        ncpus = _parse_int_token(lsh["ncpus"], 0)
         max_slots = _parse_int_token(row["MAX"], ncpus)
         used_slots = _parse_int_token(row["NJOBS"], 0)
-        max_mem_gb = _parse_mem_gb(lsh.get("maxmem", "0"))
-        avail_mem_gb = _parse_mem_gb(lsl.get("mem", "0"))
+        max_mem_gb = _parse_mem_gb(lsh["maxmem"])
+        avail_mem_gb = _parse_mem_gb(lsl["mem"])
         hosts[name] = HostInfo(
             name=name,
             status=row["STATUS"],

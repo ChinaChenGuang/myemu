@@ -710,6 +710,57 @@ HOSTS:
         self.assertEqual(tool._resolve_queue_hosts(["all"], {}, {"h1", "h2"}), {"h1", "h2"})
         self.assertEqual(tool._resolve_queue_hosts(["none"], {}, {"h1", "h2"}), set())
 
+    def test_collect_host_info_rejects_missing_host_in_lshosts_or_lsload(self) -> None:
+        bhosts_two = """
+HOST_NAME          STATUS          JL/U    MAX  NJOBS    RUN  SSUSP  USUSP    RSV
+h1                 ok              -       32      4      4      0      0      0
+h2                 ok              -       64      8      8      0      0      0
+"""
+        lshosts_full = """
+HOST_NAME      type    model  cpuf ncpus maxmem maxswp server RESOURCES
+h1             X86_64  Intel  10.0    32   256G    16G    Yes   ()
+h2             X86_64  Intel  10.0    64   512G    16G    Yes   ()
+"""
+        lshosts_missing_h2 = """
+HOST_NAME      type    model  cpuf ncpus maxmem maxswp server RESOURCES
+h1             X86_64  Intel  10.0    32   256G    16G    Yes   ()
+"""
+        lsload_full = """
+HOST_NAME       status  r15s   r1m  r15m   ut    pg  ls    it   tmp   swp   mem
+h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  200G
+h2                  ok   0.2   0.2   0.2   2%   0.0   1     0  100G   16G  400G
+"""
+        lsload_missing_h2 = """
+HOST_NAME       status  r15s   r1m  r15m   ut    pg  ls    it   tmp   swp   mem
+h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  200G
+"""
+        runner_missing_lshosts = _make_fake_lsf_runner(
+            bqueues_out="",
+            bhosts_out=bhosts_two,
+            lshosts_out=lshosts_missing_h2,
+            lsload_out=lsload_full,
+        )
+        with self.assertRaisesRegex(tool.ConfigError, r"h2.*lshosts -w"):
+            tool._collect_host_info(runner_missing_lshosts)
+
+        runner_missing_lsload = _make_fake_lsf_runner(
+            bqueues_out="",
+            bhosts_out=bhosts_two,
+            lshosts_out=lshosts_full,
+            lsload_out=lsload_missing_h2,
+        )
+        with self.assertRaisesRegex(tool.ConfigError, r"h2.*lsload -w"):
+            tool._collect_host_info(runner_missing_lsload)
+
+        runner_ok = _make_fake_lsf_runner(
+            bqueues_out="",
+            bhosts_out=bhosts_two,
+            lshosts_out=lshosts_full,
+            lsload_out=lsload_full,
+        )
+        hosts = tool._collect_host_info(runner_ok)
+        self.assertEqual(set(hosts.keys()), {"h1", "h2"})
+
     def test_executable_smoke_help_and_example_bsub_false(self) -> None:
         res_help = subprocess.run(
             [sys.executable, str(_TOOL_PATH), "--help"],
