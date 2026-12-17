@@ -83,6 +83,7 @@
 
 `[[analysis.module]]` 单项字段（`build --act analysis|all` 时至少配置 1 项）：
 - `name`（必填，模块间唯一）、`worklib`（默认同 `name`，写入 `libmap.rc`）、`verilog_filelist` / `vhdl_filelist`（至少填一项；直接消费 DE 交付的干净可编译 filelist，`kemu` 不做 filelist 清洗）、模块级 `define_list` / `vlog_opts` / `vhdl_opts`（追加在全局之后）。
+- **VHDL 单库约束（`xecmdref.pdf` P950–P951, P955–P957）**：单次 `vhan` 调用仅能通过 `-work <library>` 编译到单一逻辑库，因此每个 `[[analysis.module]]` 的 `vhdl_filelist` **最多只能配置 1 项**；若存在多个独立 VHDL 逻辑库（如 `gdc_lib`、`isp_lib`、`linflex3_lib`），必须分别声明为多个 `[[analysis.module]]`，以便全部自动注册到 `libmap.rc` 并按 `max_workers` 并发执行各自独立的 `analysis_<mod>_vhan.csh`。
 - **调度与保留名约束**：`analysis` 阶段按 `worklib` 分组执行——同一 `worklib` 内任务严格串行（首错即跳过同库后续任务，避免并行写库冲突），不同 `worklib` 之间按 `max_workers` 并发执行；当 `[ixcom].clocks_qel` 非空时，`[[analysis.module]]` 的 `name` 与 `worklib` 均不得使用保留名 `ixcom_clks`。
 
 ---

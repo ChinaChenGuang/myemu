@@ -36,8 +36,10 @@ class TestDbConfig(unittest.TestCase):
             cfg.emulator.machines["emu_z2"].et3confg,
             "/proj/soc/emu/match3/scd.et3confg.emu_z2",
         )
-        self.assertEqual(len(cfg.analysis.modules), 2)
+        self.assertEqual(len(cfg.analysis.modules), 3)
         self.assertEqual(cfg.analysis.modules[0].worklib, "dut_lib")
+        self.assertEqual(cfg.analysis.modules[1].worklib, "gdc_lib")
+        self.assertEqual(cfg.analysis.modules[2].worklib, "tb_lib")
         self.assertEqual(cfg.ixcom.boards, "0-11")
         self.assertEqual(cfg.sim.tcl_file, "/proj/soc/emu/sim/run_sa.tcl")
         self.assertEqual(
@@ -255,6 +257,14 @@ cpp_files = ['tb/${SUB}/avip.cpp']
                         "[[analysis.module]]\nname='dut'\nverilog_filelist=['b.f']\n"
                     ),
                     "Duplicate \\[\\[analysis\\.module\\]\\] name: 'dut'",
+                ),
+                (
+                    "multi_vhdl_flist.toml",
+                    (
+                        f"[database]\nname='x'\n[env]\nemu_root='/proj/emu'\n{_MIN_EMULATOR}"
+                        "[[analysis.module]]\nname='dut'\nvhdl_filelist=['gdc_lib.f', 'isp_lib.f']\n"
+                    ),
+                    "at most 1 filelist per \\[\\[analysis\\.module\\]\\]",
                 ),
             ]
             for fname, body, pattern in cases:

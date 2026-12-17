@@ -161,12 +161,33 @@ class TestRender(unittest.TestCase):
                 "module_name": "ip_vhdl",
                 "worklib": "ip_lib",
                 "libmaprc": "libmap.rc",
-                "opts": ["-v93"],
+                "opts": ["-93"],
                 "filelists": ["/emu/vhdl.f"],
             },
         )
         self.assertIn("vhan \\", vhan)
+        self.assertIn("-work ip_lib \\", vhan)
+        self.assertIn("-l analysis_ip_vhdl_vhan.log \\", vhan)
+        self.assertNotIn("-append_log", vhan)
         self.assertIn("-f /emu/vhdl.f", vhan)
+
+        vhan_multi = renderer.render_string(
+            "ixcom/analysis_vhan.csh.j2",
+            {
+                **_sample_header("analysis_vhan"),
+                "module_name": "ip_vhdl",
+                "worklib": "ip_lib",
+                "libmaprc": "libmap.rc",
+                "opts": [],
+                "filelists": ["/emu/a.f", "/emu/b.f"],
+            },
+        )
+        self.assertEqual(vhan_multi.count("vhan \\\n"), 2)
+        self.assertEqual(vhan_multi.count("-work ip_lib \\"), 2)
+        self.assertEqual(vhan_multi.count("if ( $rc != 0 ) exit $rc"), 2)
+        self.assertIn("-append_log", vhan_multi)
+        self.assertIn("-f /emu/a.f", vhan_multi)
+        self.assertIn("-f /emu/b.f", vhan_multi)
 
         # 6. ixcom/compilerOptions.qel.j2
         comp_opts = renderer.render_string(

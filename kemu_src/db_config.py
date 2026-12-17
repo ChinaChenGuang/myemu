@@ -489,6 +489,12 @@ def _parse_analysis(
             raise ConfigError(
                 f"[{sec}] ('{name}') must specify at least one of verilog_filelist or vhdl_filelist"
             )
+        if len(vhdl_flists) > 1:
+            raise ConfigError(
+                f"[{sec}] ('{name}').vhdl_filelist accepts at most 1 filelist per [[analysis.module]] "
+                "(each vhan invocation compiles into a single -work library; define one "
+                "[[analysis.module]] per VHDL worklib)"
+            )
 
         mod_defines = [
             _expand_vars(d, env_table, f"[{sec}].define_list")
