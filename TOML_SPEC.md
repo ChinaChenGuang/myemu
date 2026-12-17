@@ -16,7 +16,7 @@
 | `[analysis]` / `[[analysis.module]]` | RTL/TB 库映射与前端分析 | `max_workers`、`default_libmaprc`、`vlog_opts`、`vhdl_opts`、`define_list`、`module` |
 | `[ixcom]` | `ixcom` 编译、裁剪、QEL 与时钟 | `boards`、`vaelab_opts`、`wipe_modules`、`instance_stubs`、`compiler_options`、`tie_nets`、`keep_nets`、`clocks_qel`、`opts` |
 | `[xrun]` | HVL/软件侧编译链接（`xrun -elaborate`） | `opts`、`cpp_files` |
-| `[sim]` | 运行期仿真（`xrun -R -xeDebug`） | `tcl_file`、`tdf_file`、`opts` |
+| `[sim]` | 运行期仿真（`xeDebug`） | `tcl_file`、`tdf_file`、`runtime_options`、`opts` |
 | `[release]` | 交付打包规则 | `dest_dir`、`db_prefix`、`include`、`exclude` |
 
 2. **严格接口与路径规则**：
@@ -83,6 +83,7 @@
 
 `[[analysis.module]]` 单项字段（`build --act analysis|all` 时至少配置 1 项）：
 - `name`（必填，模块间唯一）、`worklib`（默认同 `name`，写入 `libmap.rc`）、`verilog_filelist` / `vhdl_filelist`（至少填一项；直接消费 DE 交付的干净可编译 filelist，`kemu` 不做 filelist 清洗）、模块级 `define_list` / `vlog_opts` / `vhdl_opts`（追加在全局之后）。
+- **VHDL 单库约束（`xecmdref.pdf` P950–P951, P955–P957）**：单次 `vhan` 调用仅能通过 `-work <library>` 编译到单一逻辑库，因此每个 `[[analysis.module]]` 的 `vhdl_filelist` **最多只能配置 1 项**；若存在多个独立 VHDL 逻辑库（如 `gdc_lib`、`isp_lib`、`linflex3_lib`），必须分别声明为多个 `[[analysis.module]]`，以便全部自动注册到 `libmap.rc` 并按 `max_workers` 并发执行各自独立的 `analysis_<mod>_vhan.csh`。
 - **调度与保留名约束**：`analysis` 阶段按 `worklib` 分组执行——同一 `worklib` 内任务严格串行（首错即跳过同库后续任务，避免并行写库冲突），不同 `worklib` 之间按 `max_workers` 并发执行；当 `[ixcom].clocks_qel` 非空时，`[[analysis.module]]` 的 `name` 与 `worklib` 均不得使用保留名 `ixcom_clks`。
 
 ---
@@ -116,15 +117,16 @@
 
 ---
 
-### 2.7 `[sim]` — 运行期仿真（`xrun -R -xeDebug`）
+### 2.7 `[sim]` — 运行期仿真（`xeDebug`）
 
-对应 `kemu sim --db <db_name> --db-path <path> --simdir <path> --session <name> [--gen-only]`，固定以 `xrun -R -xeDebug -xmlibdirpath <db_path> -xmlibdirname hw_lib` 启动（`xceliumIXCOM.pdf` P22–P23、`DebuggingDesigns.pdf` P14, P51–P52, P181、`xecmdref.pdf` P821/P830/P836；`-xmlibdirname` 仅接收目录名不可含 `/` 且与 `-xmlibdirpath` 成对使用，二者属 Xcelium `xrun` 选项，WXE 25.08 手册未单独收录 `-xmlibdirname`）。
+对应 `kemu sim --db <db_name> --db-path <path> --simdir <path> --session <name> [--gen-only]`，固定以 `xeDebug -xmlibdirname hw_lib ... --input run.tcl` 启动（`xeDebug` 语法与选项见 `xecmdref.pdf` P243–P249；SA 模式运行步骤见 `DebuggingDesigns.pdf` P15, P26–P28, P49–P50；`xeDebug <input_tcl>` 与 `xrun -R -input <input_tcl>` 为同一快照的两个可选运行入口，见 `compileIXCOM.pdf` P92）。`--db-path` 用于前置检查 `<db_path>/hw_lib` 是否存在，并作为 `run.tcl` 中 `debug <db_path> -session <session_name>` 的 `<dbPath>`；`--session` 作为 `<session_name>` 传入，约定格式 `<username>_session_<MMDDHHMMSS>`（如 `chen_session_1216190342`，M4 `sim.py` 用 `pwd.getpwuid(os.getuid()).pw_name` 获取 `<username>`，不读外部 `os.environ`），`debug -session` 会在运行目录创建 `<session_name>.session/` 并切换为当前目录以归集 `xe.msg`、波形等产物（`xecmdref.pdf` P614–P615）。`sim.csh` 命令行仍通过 `-xmlibdirname hw_lib` 定位快照，运行目录需自行提供 `hw_lib`。日志由 `xeDebug` 默认写入 `xeDebug.log`（`xecmdref.pdf` P248）。
 
 | 字段 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|
-| `tcl_file` | string | 否 | `''` | 在 `run.tcl` 中 `source` 的用户仿真 Tcl 脚本（波形 dump、跑控等统一在其中维护） |
+| `tcl_file` | string | 否 | `''` | 在 `run.tcl` 中 `source` 的用户仿真 Tcl 脚本（波形 dump、跑控等统一在其中维护）；`run.tcl` 固定先执行 `debug <db_path> -session <session_name>` 与 `host <emu_host>` 建立 SA 调试会话与主机上下文（分别来自 `--db-path`、`--session` 与 `[emulator.machines][active].host`；`tdf_file`/`tcl_file` 均为基于 `emu_root` 解析的绝对路径，不受 `debug -session` 切换工作目录影响；`xeDebug` 不像 `xrun -R` 那样隐式执行 `debug .` / `host .`，`DebuggingDesigns.pdf` P49/P52、`xecmdref.pdf` P614–P615/P673、`emulator.pdf` P14–P15） |
 | `tdf_file` | string | 否 | `''` | 可选，引用手工编写的 SDL `.tdf` 触发文件（渲染 `sdl -setFile` / `sdl -load` / `sdl -enable`） |
-| `opts` | list[str] | 否 | `[]` | 透传给 `xrun -R` 的额外命令行参数 |
+| `runtime_options` | list[str] | 否 | `[]` | 可选，写入 `run.tcl` 的固定 Runtime XEL 配置行（逐行原样渲染在 `host <emu_host>` 之后、`tdf_file`/`tcl_file` 之前，支持 `${VAR}` 展开）；用于按模式设置固定步骤，例如 SA 的 `xeset allowExtraForcing warn`、`xeset mtHost {host1 host2}`（或 `xeset mtHost "LSF 10 bsub -q dpaq"`，`xecmdref.pdf` P919 要求带参数；裸 `xeset mtHost` 仅查询不启用）、`xc on -xt0 -zt0 -tbrun`、`run -swap`（`DebuggingDesigns.pdf` P49/P53/P57、`xecmdref.pdf` P798/P801/P892/P919/P1215）或 ICE 的 `download` / `configPM -vd|-stb|-la`（`DebuggingDesigns.pdf` P31） |
+| `opts` | list[str] | 否 | `[]` | 透传给 `xeDebug` 的运行期选项，如 `-fsdb`（Novas/Verdi 波形，`-shm` 为默认 SimVision，启动后不可切换，`xecmdref.pdf` P244–P246）、`-gui`、`--ncsim`、`-xmfatal NOTEXP`、`+AUTOTERM`、`'-sv_lib <so>'`（SA 模式 AVIP 所需的 `.so`，ICE 模式不需要；路径相对运行目录或绝对路径）。其中 `--ncsim` / `+AUTOTERM` / `-xmlibdirname` 未收录于本地手册的 `xeDebug` 选项集，属工程实测参数 |
 
 ---
 

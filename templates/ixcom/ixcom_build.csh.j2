@@ -11,6 +11,7 @@ if ( $status != 0 ) exit $status
 unsetenv XE_HOST
 setenv XE_HOST_FILE '{{ et3confg }}'
 {% elif emu_host %}
+unsetenv XE_HOST_FILE
 setenv XE_HOST '{{ emu_host }}'
 {% endif %}
 {% if boards %}

@@ -64,10 +64,12 @@ define_list = ['PALLADIUM']
 # [可选 | 默认 []] 所有 Verilog/SV 模块共享的 vlan 附加选项（模板已内置 -sv 与 -libmaprc）
 vlog_opts = ['-timescale 1ns/1ps']
 # [可选 | 默认 []] 所有 VHDL 模块共享的 vhan 附加选项（模板已内置 -libmaprc）
-# vhdl_opts = ['-v93']
+# vhdl_opts = ['-93']
 
 # [[analysis.module]] — 可重复定义多个编译单元（kemu build --act analysis|all 时至少配置 1 项）
 # [规则] name 仅允许 [A-Za-z0-9_-]+ 且模块间唯一；worklib 默认同 name；verilog_filelist / vhdl_filelist 至少填一项（直接消费干净 filelist）
+#        单次 vhan 只能编译到单一 -work 逻辑库，因此每个 module 的 vhdl_filelist 最多 1 项；
+#        多个 VHDL 库（如 gdc_lib / isp_lib / linflex3_lib）须拆成多个 [[analysis.module]]，以便自动写入 libmap.rc 并由 max_workers 并发编译
 [[analysis.module]]
 name = 'dut_top'
 worklib = 'dut_lib'
@@ -76,6 +78,11 @@ vhdl_filelist = ['rtl/flist/dut_vhdl_flat.f']
 # define_list = ['DUT_EMU_ONLY']     # [可选] 仅本模块追加的宏定义
 # vlog_opts = ['+libext+.v+.sv']     # [可选] 仅本模块追加的 vlan 选项
 # vhdl_opts = ['-relax']             # [可选] 仅本模块追加的 vhan 选项
+
+[[analysis.module]]
+name = 'gdc_lib'
+worklib = 'gdc_lib'
+vhdl_filelist = ['rtl/flist/gdc_lib.f']
 
 [[analysis.module]]
 name = 'tb_top'
@@ -126,15 +133,26 @@ boards = '0-11'
 # cpp_files = ['tb/avip/test.cpp']
 
 # ------------------------------------------------------------------------------
-# [7/8] [sim] — 仿真运行与调试入口（sim.csh / run.tcl，执行 xrun -R -xeDebug）
+# [7/8] [sim] — 仿真运行与调试入口（sim.csh / run.tcl，执行 xeDebug）
 # ------------------------------------------------------------------------------
 [sim]
 # [可选 | 默认 ''] run.tcl 末尾通过 source 引入的用户自定义 Tcl 调试脚本
+# （run.tcl 已固定按 --db-path、--session 与激活机台 host 执行 debug <db_path> -session <session_name> / host <emu_host>，用户脚本无需重复设置会话与主机上下文）
 tcl_file = 'sim/run_sa.tcl'
 # [可选 | 默认 ''] 触发器/波形采集定义文件（TDF）路径
 # tdf_file = 'sim/trigger.tdf'
-# [可选 | 默认 []] 透传给 xrun -R -xeDebug 的额外运行时选项
+# [可选 | 默认 []] 透传给 xeDebug 的运行期选项（-fsdb / -gui / --ncsim / -xmfatal NOTEXP /
+# +AUTOTERM / -sv_lib <so>（SA 模式 AVIP 才需要，ICE 模式不需要））
 # opts = []
+# [可选 | 默认 []] 写入 run.tcl 的固定 Runtime XEL 配置行（host 之后、tdf_file/tcl_file 之前，逐行原样渲染）
+# SA 模式固定配置示例（DebuggingDesigns.pdf P49/P53/P57、xecmdref.pdf P798/P801/P892/P919/P1215）
+runtime_options = [
+  'xeset allowExtraForcing warn',
+  'xeset mtHost {host1 host2}',
+  'xc on -xt0 -zt0 -tbrun',
+  'run -swap',
+]
+# ICE 模式固定配置由项目按手册步骤（DebuggingDesigns.pdf P31：download / configPM -vd|-stb|-la）在此配置
 
 # ------------------------------------------------------------------------------
 # [8/8] [release] — 数据库发布打包（kemu release --type <tar|DB>）
