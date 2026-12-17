@@ -278,6 +278,79 @@ class TestBuild(unittest.TestCase):
             self.assertIn("analysis_mod_b1_vlan.csh", seen_on_fail)
             self.assertNotIn("analysis_mod_a2_vlan.csh", seen_on_fail)
 
+    def test_analysis_stage_compiles_multiple_vhdl_worklibs_in_separate_modules(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = _make_cfg(
+                root,
+                max_workers=3,
+                modules=[
+                    AnalysisModule(
+                        name="gdc_lib",
+                        worklib="gdc_lib",
+                        vhdl_filelist=[str(root / "gdc_lib.f")],
+                    ),
+                    AnalysisModule(
+                        name="isp_lib",
+                        worklib="isp_lib",
+                        vhdl_filelist=[str(root / "isp_lib.f")],
+                    ),
+                    AnalysisModule(
+                        name="linflex3_lib",
+                        worklib="linflex3_lib",
+                        vhdl_filelist=[str(root / "linflex3_lib.f")],
+                    ),
+                ],
+            )
+            workdir = root / "com" / cfg.database.name
+            renderer = TemplateRenderer(DEFAULT_TEMPLATES_DIR)
+            barrier = threading.Barrier(3, timeout=5.0)
+            executed: list[str] = []
+            lock = threading.Lock()
+
+            def parallel_exec(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
+                barrier.wait()
+                with lock:
+                    executed.append(Path(cmd[-1]).name)
+                return 0
+
+            _, results = run_analysis_stage(cfg, workdir, renderer, executor=parallel_exec)
+            self.assertEqual(len(results), 3)
+            self.assertEqual(
+                set(executed),
+                {
+                    "analysis_gdc_lib_vhan.csh",
+                    "analysis_isp_lib_vhan.csh",
+                    "analysis_linflex3_lib_vhan.csh",
+                },
+            )
+            libmap = (workdir / "libmap.rc").read_text(encoding="utf-8")
+            for lib in ("gdc_lib", "isp_lib", "linflex3_lib"):
+                self.assertIn(f"{lib} => ./WORK/{lib}", libmap)
+                script_text = (workdir / f"analysis_{lib}_vhan.csh").read_text(encoding="utf-8")
+                self.assertEqual(script_text.count("vhan \\\n"), 1)
+                self.assertIn(f"-work {lib} \\", script_text)
+                self.assertIn(f"-l analysis_{lib}_vhan.log \\", script_text)
+                self.assertIn(f"-f {root / f'{lib}.f'}", script_text)
+
+    def test_analysis_stage_rejects_multiple_vhdl_filelists_in_single_module(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = _make_cfg(
+                root,
+                modules=[
+                    AnalysisModule(
+                        name="dut",
+                        worklib="dut_lib",
+                        vhdl_filelist=[str(root / "gdc_lib.f"), str(root / "isp_lib.f")],
+                    )
+                ],
+            )
+            workdir = root / "com" / cfg.database.name
+            renderer = TemplateRenderer(DEFAULT_TEMPLATES_DIR)
+            with self.assertRaisesRegex(BuildError, "single -work library"):
+                run_analysis_stage(cfg, workdir, renderer, gen_only=True)
+
     def test_ixcom_stage_renders_optional_artifacts_and_cleans_stale_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

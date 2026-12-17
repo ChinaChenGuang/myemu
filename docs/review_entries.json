@@ -607,8 +607,8 @@
       "id": "dbc-load_db_config",
       "file": "kemu_src/db_config.py",
       "symbol": "load_db_config()",
-      "start_line": 654,
-      "end_line": 693,
+      "start_line": 660,
+      "end_line": 699,
       "tags": [
         "公开入口",
         "流水线总控",
@@ -617,14 +617,14 @@
       "summary": "配置加载主入口：解析 TOML -> 检查顶层 8 段白名单 -> 先 env 后 database 校验文件名一致 -> 组装 8 段返回 DbConfig。",
       "chunks": [
         {
-          "lines": "654-667",
+          "lines": "660-673",
           "title": "读文件解析 TOML，捕获语法错误，并检查顶层段名白名单",
           "what_written": "先 resolve_db_file 定位；try/except tomllib.TOMLDecodeError 转换为 ConfigError(...) from exc；再用 set(raw_root.keys()) - ALLOWED_SECTIONS 拦截未知顶层段。",
           "what_does": "把底层文件读取与 TOML 语法报错包装成友好 ConfigError，并在进入具体解析前拦住任何旧段名/错别字段名。",
           "why_written": "cli.py 只捕获 ConfigError 返回退出码 2，统一转换异常类型能避免终端打印一大段 Python 堆栈。"
         },
         {
-          "lines": "669-693",
+          "lines": "675-699",
           "title": "按依赖顺序解析 8 个段，并强制文件名主干 == [database].name",
           "what_written": "先元组解包 env, env_table = _parse_env(raw_root)；再解析 database 并检查 database.name != db_path.stem（PR #17 规则）；随后依次解析剩余 6 段并组装返回只读 DbConfig。",
           "what_does": "保证所有段共享同一份干净 env_table 与 emu_root，并防止复制 TOML 后忘改 name 覆盖错数据库目录。",
@@ -790,13 +790,13 @@
       "file": "kemu_src/db_config.py",
       "symbol": "_parse_analysis()",
       "start_line": 432,
-      "end_line": 524,
+      "end_line": 530,
       "tags": [
         "段解析",
         "[analysis]",
         "Code Review 改进"
       ],
-      "summary": "解析 [analysis] 全局参数与 [[analysis.module]] 表数组，包含 Review 中新增的模块名唯一性检查。",
+      "summary": "解析 [analysis] 全局参数与 [[analysis.module]] 表数组，包含模块名唯一性与 VHDL 单库约束检查。",
       "chunks": [
         {
           "lines": "432-460",
@@ -806,14 +806,14 @@
           "why_written": "max_workers < 1 会在后续并发池创建时崩溃，需提前拦截；严格区分路径字段与命令行参数字符串。"
         },
         {
-          "lines": "462-491",
-          "title": "提取表数组 [[analysis.module]]、检查重名与 filelist 必填",
-          "what_written": "校验 module 必须是列表（防少写中括号写成单表）；用 seen_names 集合拦截重复 module.name（Review 新增改进）；worklib 缺省回落为 name；要求 verilog_filelist 与 vhdl_filelist 至少填一项。",
-          "what_does": "防范 TOML 漏写双括号，防止同名模块后续互相覆盖脚本/日志，并拦截无任何源码 filelist 的空模块。",
-          "why_written": "worklib 默认同 name 可大幅减少重复配置；而 module.name 作为模块标识和产物脚本命名依据必须全局唯一（已在 Review 中新增校验与单测）。"
+          "lines": "462-497",
+          "title": "提取表数组 [[analysis.module]]、检查重名、filelist 必填与 VHDL 单库上限",
+          "what_written": "校验 module 必须是列表（防少写中括号写成单表）；用 seen_names 集合拦截重复 module.name；worklib 缺省回落为 name；要求 verilog_filelist 与 vhdl_filelist 至少填一项，且对 len(vhdl_flists) > 1 抛出 ConfigError。",
+          "what_does": "防范 TOML 漏写双括号，防止同名模块覆盖脚本/日志，并在配置阶段拦截将多个不同 -work 的 VHDL filelist 混填在同一个模块里。",
+          "why_written": "单次 vhan 调用只能编译到单一 -work 逻辑库；强制 1 个 [[analysis.module]] 最多 1 个 vhdl_filelist，才能让多 VHDL 库自动写入 libmap.rc 并按 max_workers 并发编译。"
         },
         {
-          "lines": "493-524",
+          "lines": "499-530",
           "title": "收集模块专属选项并保持与全局分离存储",
           "what_written": "展开模块专属 define_list/vlog_opts/vhdl_opts，追加进 modules 列表，最终返回 AnalysisSection。",
           "what_does": "完整保留每个模块各自的附加参数和文件清单。",
@@ -838,8 +838,8 @@
       "id": "dbc-parse_ixcom",
       "file": "kemu_src/db_config.py",
       "symbol": "_parse_ixcom()",
-      "start_line": 527,
-      "end_line": 592,
+      "start_line": 533,
+      "end_line": 598,
       "tags": [
         "段解析",
         "[ixcom]",
@@ -848,21 +848,21 @@
       "summary": "解析 [ixcom] 的 9 个字段，区分模块名、RTL 层次路径、二维 tie_nets 对和 clocks_qel 文件路径。",
       "chunks": [
         {
-          "lines": "527-550",
+          "lines": "533-556",
           "title": "解析可选段 [ixcom]、boards/vaelab_opts/wipe_modules/instance_stubs/compiler_options",
           "what_written": "用 _as_table 和 _check_keys 检查可选段；wipe_modules 经展开后再套 validate_name；instance_stubs 与 compiler_options 只做 _expand_vars。",
           "what_does": "精准校验黑盒裁剪模块名，同时允许点分 RTL 层次（a.b.c）和 QEL 指令行原样保留点号/空格。",
           "why_written": "wipe_modules 是模块定义名（给 -bbcell 用）不能含点号；而 instance_stubs 是层次路径且写进纯文本 stubConfig，必须允许点号。"
         },
         {
-          "lines": "552-569",
+          "lines": "558-575",
           "title": "严格检查二维列表 tie_nets ([net, value])",
           "what_written": "确认外层是 list，先检查 pair 是 2 元字符串列表，随后先调用 _expand_vars 展开为 expanded_pair，最后对展开结果检查 all(x.strip() for x in expanded_pair)。",
           "what_does": "防止写出残缺、多余元素或纯空格的 tie_nets 规则，报错精确到下标 tie_nets[idx]。",
           "why_written": "_as_str_list 只支持一维列表；先展开再判空可防止 [env.vars] 中定义 EMPTY='' 或 SPACE='   ' 经由 ${EMPTY} 绕过非空校验。"
         },
         {
-          "lines": "571-592",
+          "lines": "577-598",
           "title": "解析 keep_nets / clocks_qel / opts 并打包返回",
           "what_written": "keep_nets 和 opts 只做变量展开；clocks_qel 作为磁盘文件路径走 _resolve_optional_path；打包返回 IxcomSection。",
           "what_does": "全段中只有 clocks_qel 会基于 emu_root 规范化为绝对路径，其余命令行参数与信号名保留原意。",
@@ -885,8 +885,8 @@
       "id": "dbc-parse_xrun",
       "file": "kemu_src/db_config.py",
       "symbol": "_parse_xrun()",
-      "start_line": 595,
-      "end_line": 606,
+      "start_line": 601,
+      "end_line": 612,
       "tags": [
         "段解析",
         "[xrun]"
@@ -894,7 +894,7 @@
       "summary": "解析精简后的 [xrun] 段：区分命令行选项 opts 与真实 C/C++ 源文件路径列表 cpp_files。",
       "chunks": [
         {
-          "lines": "595-606",
+          "lines": "601-612",
           "title": "可选段白名单检查，分别展开 opts 与解析 cpp_files 路径",
           "what_written": "允许省略 [xrun]；opts 逐项用 _expand_vars；cpp_files 用 enumerate 逐项走 _resolve_path_str 展开并转为绝对路径，最后返回 XrunSection。",
           "what_does": "确保 xrun_comp.csh 在任何编译目录执行时，都能准确找到列表里的每一个 .c/.cpp 文件且禁止空路径条目。",
@@ -915,8 +915,8 @@
       "id": "dbc-parse_sim",
       "file": "kemu_src/db_config.py",
       "symbol": "_parse_sim()",
-      "start_line": 609,
-      "end_line": 628,
+      "start_line": 615,
+      "end_line": 634,
       "tags": [
         "段解析",
         "[sim]"
@@ -924,7 +924,7 @@
       "summary": "解析 [sim] 段：解析可选调试脚本 tcl_file、触发文件 tdf_file、固定 Runtime 配置行 runtime_options 与 xeDebug 命令行选项 opts。",
       "chunks": [
         {
-          "lines": "609-628",
+          "lines": "615-634",
           "title": "解析可选文件路径、固定 Runtime 配置行与命令行参数",
           "what_written": "允许省略 [sim]；tcl_file 与 tdf_file 均走 _resolve_optional_path，runtime_options 与 opts 走 _expand_vars，最后返回 SimSection。",
           "what_does": "将仿真用到的外部调试/触发文件提前转成绝对路径，并保留为空时走交互默认流程的灵活性。",
@@ -946,8 +946,8 @@
       "id": "dbc-parse_release",
       "file": "kemu_src/db_config.py",
       "symbol": "_parse_release()",
-      "start_line": 631,
-      "end_line": 651,
+      "start_line": 637,
+      "end_line": 657,
       "tags": [
         "段解析",
         "[release]"
@@ -955,7 +955,7 @@
       "summary": "解析 [release] 段：规范化目标发布目录 dest_dir、前缀 db_prefix 与相对包含/排除通配符列表。",
       "chunks": [
         {
-          "lines": "631-651",
+          "lines": "637-657",
           "title": "路径 vs 标识符 vs 相对通配符模式分流处理",
           "what_written": "dest_dir 走 _resolve_optional_path；db_prefix 用 _as_str(..., default='database') 套 validate_name；include 与 exclude 仅做 _expand_vars；返回 ReleaseSection。",
           "what_does": "准备好发布归档目录、安全包名前缀，以及针对构建目录内部文件的包含/排除匹配模式。",
@@ -1238,8 +1238,8 @@
       "id": "dbc-validate_for_command",
       "file": "kemu_src/db_config.py",
       "symbol": "validate_for_command()",
-      "start_line": 696,
-      "end_line": 718,
+      "start_line": 702,
+      "end_line": 724,
       "tags": [
         "公开入口",
         "按需校验",
@@ -1248,14 +1248,14 @@
       "summary": "按当前调用的 CLI 子命令（build / sim / release）执行命令级按需必填检查，并兜底拦截未知命令。",
       "chunks": [
         {
-          "lines": "696-716",
+          "lines": "702-722",
           "title": "分流校验 build / sim / release 各自真正依赖的必填项",
           "what_written": "返回类型为 None；build 要求 database.top（若 act 为 analysis/all 则还要求 analysis.modules 非空，ixcom/all 再查 active_machine）；sim 查 active_machine；release 只要求 dest_dir 与 include 非空。",
           "what_does": "让不同命令互不干扰——跑 release 不需要写 top/module，跑 build 不必先配 [release]。",
           "why_written": "把“通用静态合法性”与“命令按需必填性”分两层校验，兼顾严格性与日常配置便利；保留 cfg.active_machine() 调用也对手工构造 DbConfig 的单元测试形成双保险。"
         },
         {
-          "lines": "718-718",
+          "lines": "724-724",
           "title": "未知子命令兜底报错",
           "what_written": "若三个 if 均未命中，抛出 ConfigError(f\"Unsupported command for validation: '{command}'\")。",
           "what_does": "防止未来新增子命令却忘补校验规则时被静默放行。",
@@ -1919,8 +1919,8 @@
       "id": "build-run_build",
       "file": "kemu_src/build.py",
       "symbol": "run_build()",
-      "start_line": 523,
-      "end_line": 568,
+      "start_line": 529,
+      "end_line": 574,
       "tags": [
         "M3",
         "构建编排",
@@ -1929,14 +1929,14 @@
       "summary": "M3 构建总入口：校验 `--act` 与前置配置、解析 `<comdir>/<database.name>` 工作目录，并顺序执行对应构建阶段。",
       "chunks": [
         {
-          "lines": "523-544",
+          "lines": "529-550",
           "title": "动作白名单、命令前置校验与工作目录/渲染器初始化",
           "what_written": "先判断 act in VALID_BUILD_ACTIONS，不合法抛 BuildError；调用 validate_for_command(cfg, 'build', act=act)；调用 resolve_build_workdir(cfg, comdir) 得 workdir；构造 TemplateRenderer；若 act=='all' 展开为 ('analysis', 'ixcom', 'xrun')。",
           "what_does": "即使外部 Python 调用绕过了 CLI 直接调 run_build()，依然能拿到严格的前置校验与唯一工作目录 <comdir>/<name>。",
           "why_written": "把顺序阶段写成元组循环 ('analysis', 'ixcom', 'xrun') if act == 'all' else (act,)，前序任意阶段失败即异常中断，避免 ixcom 失败后继续跑 xrun。"
         },
         {
-          "lines": "546-568",
+          "lines": "552-574",
           "title": "分阶段调度并汇总 BuildSummary",
           "what_written": "按 stages 依次分派 run_analysis_stage / run_ixcom_stage / run_xrun_stage，收集 generated_files 与 run_results，最终返回只读 BuildSummary。",
           "what_does": "串联完整构建流水线，把产出的全部脚本/QEL/libmap.rc 路径和脚本运行记录结构化返回给 CLI 或单测。",
@@ -1958,14 +1958,14 @@
       "file": "kemu_src/build.py",
       "symbol": "run_analysis_stage()",
       "start_line": 238,
-      "end_line": 376,
+      "end_line": 382,
       "tags": [
         "M3",
         "analysis",
         "ixcom_clks 独立库",
         "并发调度"
       ],
-      "summary": "渲染 `libmap.rc`、按需执行 `gen_clk.csh`、并将各模块 `vhan`/`vlan` 及独立 `ixcom_clks` 时钟库按 worklib 组并发调度。",
+      "summary": "渲染 `libmap.rc`、按需执行 `gen_clk.csh`、校验 VHDL 单库上限并将各模块 `vhan`/`vlan` 及独立 `ixcom_clks` 时钟库按 worklib 组并发调度。",
       "chunks": [
         {
           "lines": "238-274",
@@ -1982,11 +1982,11 @@
           "why_written": "后续 analysis_ixcom_clks_vlan.csh 需要读取 gen_clk.csh 生成的 ./ixcom_clks.sv，因此时钟生成必须在 worklib 并发分析组启动前串行完成。"
         },
         {
-          "lines": "305-376",
-          "title": "按 worklib 分组构建 vhan/vlan 任务与独立时钟 vlan 任务并并发执行",
-          "what_written": "遍历 modules 按 mod.worklib 分桶生成 vhan 和 vlan（extra_sources=[]）脚本；若 has_clocks 则额外通过 _render_vlan_task 渲染 analysis_ixcom_clks_vlan.csh（worklib='ixcom_clks'，extra_sources=['./ixcom_clks.sv']）放入独立分组；最后交由 _run_worklib_groups 执行。",
-          "what_does": "实现跨 worklib 并发、同 worklib 内先 vhan 后 vlan 串行，且让 ixcom_clks.sv 独立落入 WORK/ixcom_clks 库。",
-          "why_written": "Cadence vlan/vhan 同库并发写入 WORK/<lib> 会锁库或损坏中间文件；按 worklib 分组加独立时钟库可兼顾安全与并发效率。"
+          "lines": "305-382",
+          "title": "校验单库 vhan 约束并按 worklib 分组并发执行 vhan/vlan 与独立时钟任务",
+          "what_written": "遍历 modules 按 mod.worklib 分桶：先防御性检查 len(mod.vhdl_filelist) <= 1（超限抛 BuildError），再生成 vhan 和 vlan（extra_sources=[]）脚本；若 has_clocks 则额外通过 _render_vlan_task 渲染 analysis_ixcom_clks_vlan.csh（worklib='ixcom_clks'，extra_sources=['./ixcom_clks.sv']）放入独立分组；最后交由 _run_worklib_groups 执行。",
+          "what_does": "确保每条 vhan 脚本只编译到唯一 -work 逻辑库，并实现跨 worklib 并发、同 worklib 内先 vhan 后 vlan 串行，且让 ixcom_clks.sv 独立落入 WORK/ixcom_clks 库。",
+          "why_written": "单次 vhan 只能指定一个 -work；且同库并发写入 WORK/<lib> 会锁库或损坏中间文件；按模块拆分 VHDL 库、按 worklib 分组并发可兼顾语义正确性与效率。"
         }
       ],
       "stage": "L4.5 · M3 构建编排 (build.py)",
@@ -2004,8 +2004,8 @@
       "id": "build-run_ixcom_stage",
       "file": "kemu_src/build.py",
       "symbol": "run_ixcom_stage()",
-      "start_line": 379,
-      "end_line": 483,
+      "start_line": 385,
+      "end_line": 489,
       "tags": [
         "M3",
         "ixcom",
@@ -2014,14 +2014,14 @@
       "summary": "渲染可选 QEL（`tieNet`/`keepNet`/`compilerOptions`）与 `stubConfig` 并清理陈旧残留文件，最后渲染执行 `ixcom_build.csh`。",
       "chunks": [
         {
-          "lines": "379-447",
+          "lines": "385-453",
           "title": "按需生成 QEL / stubConfig，配置清空时主动删除旧文件",
           "what_written": "依次判断 tie_nets、keep_nets、（compiler_options|tie_nets|keep_nets）和 instance_stubs 是否非空：非空则渲染对应 QEL/stubConfig 文件，为空则调用 _remove_stale_file() 删掉工作目录里的旧文件。",
           "what_does": "确保同一编译目录复用时，删掉 TOML 里的 QEL 或 stub 配置后，目录下不会残存上次的 compilerOptions.qel 导致 ixcom 误读。",
           "why_written": "ixcom 会自动检测当前目录 ./compilerOptions.qel，残留文件会造成极隐蔽的配置漂移（stale artifact bug），必须在为空时显式清理。"
         },
         {
-          "lines": "448-483",
+          "lines": "454-489",
           "title": "组装硬件编译上下文并执行 ixcom_build.csh",
           "what_written": "读取 active_machine() 的 host 与 et3confg，构造 ixcom_build 上下文（含 clk_module / clk_timescale、vaelab_opts、wipe_modules、instance_stubs、opts），渲染 ixcom_build.csh 并由 run_script(..., check=True) 执行。",
           "what_does": "把硬件网表编译所需全部开关、环境变量与裁剪规则渲染为清晰 tcsh 脚本并执行或按 --gen-only 跳过。",
@@ -2042,8 +2042,8 @@
       "id": "build-run_xrun_stage",
       "file": "kemu_src/build.py",
       "symbol": "run_xrun_stage()",
-      "start_line": 486,
-      "end_line": 520,
+      "start_line": 492,
+      "end_line": 526,
       "tags": [
         "M3",
         "xrun",
@@ -2052,7 +2052,7 @@
       "summary": "渲染 SA 软件/AVIP Elaboration 脚本 `xrun_comp.csh` 并执行。",
       "chunks": [
         {
-          "lines": "486-520",
+          "lines": "492-526",
           "title": "渲染并调度 xrun_comp.csh",
           "what_written": "确保 workdir 存在，基于 build_env_header_context 注入 opts 与 cpp_files，渲染 ixcom/xrun_comp.csh.j2 到 xrun_comp.csh 并调用 run_script(..., check=True)。",
           "what_does": "生成固定骨架包含 xrun -64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib 的软件侧编译脚本，透传项目级参数与 C++ 文件并运行。",
@@ -3085,7 +3085,7 @@
       "file": "tests/test_db_config.py",
       "symbol": "字段约束、按需校验与换行符尾注防御测试",
       "start_line": 181,
-      "end_line": 344,
+      "end_line": 354,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3100,17 +3100,17 @@
         "按需校验",
         "\\A...\\Z 边界"
       ],
-      "summary": "批量验证路径/键名/布尔型整数防误判/tie_nets 展开后判空/重名模块/按需校验与 \\n 尾字符拦截。",
+      "summary": "批量验证路径/键名/布尔型整数防误判/tie_nets 展开后判空/重名模块/VHDL 单库上限/按需校验与 \\n 尾字符拦截。",
       "chunks": [
         {
-          "lines": "181-265",
-          "title": "13 种典型非法配置参数表驱动测试",
-          "what_written": "用一个 cases 元组列表一次性覆盖：相对 emu_root、[env.vars] 禁止 EMU_ROOT、XE_HOST 与 XE_HOST_FILE 互斥、[env.vars] 非法键名、max_workers=true、tie_nets 展开后为空或纯空格、wipe_modules 非法字符、模块缺 filelist 及重复模块名。",
+          "lines": "181-275",
+          "title": "14 种典型非法配置参数表驱动测试",
+          "what_written": "用一个 cases 元组列表一次性覆盖：相对 emu_root、[env.vars] 禁止 EMU_ROOT、XE_HOST 与 XE_HOST_FILE 互斥、[env.vars] 非法键名、max_workers=true、tie_nets 展开后为空或纯空格、wipe_modules 非法字符、模块缺 filelist、重复模块名及单模块多 vhdl_filelist。",
           "what_does": "表驱动循环逐一写入临时 TOML 并断言精确的 ConfigError 正则。",
           "why_written": "表驱动测试结构紧凑，新增一种非法场景只需追加一行元组。"
         },
         {
-          "lines": "267-344",
+          "lines": "277-354",
           "title": "按命令分阶段按需校验与尾部 \\n 拦截",
           "what_written": "test_on_demand_validation 检验 release 不强求 [database].top、build --act ixcom 不强求 [[analysis.module]]；test_trailing_newline_in_name_rejected 验证 'dut\\n' 被 NAME_RE(\\A...\\Z) 拒绝。",
           "what_does": "确保不同阶段互不卡死（按需校验），同时防止正则 $ 放过尾部换行符导致生成带换行的非法目录名。",
@@ -3180,7 +3180,7 @@
       "file": "tests/test_render.py",
       "symbol": "test_render_all_13_templates_success()",
       "start_line": 90,
-      "end_line": 315,
+      "end_line": 336,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3194,14 +3194,14 @@
       "summary": "逐一用真实数据渲染全部 13 个 Jinja2 模板，覆盖条件分支、default(..., true) 空串回退与硬件主机互斥开关。",
       "chunks": [
         {
-          "lines": "90-186",
+          "lines": "90-207",
           "title": "验证 _env_header、libmap.rc、gen_clk、vlan/vhan 与 4 个 QEL/stub 模板",
-          "what_written": "依次渲染 _env_header（含 XE_HOST_FILE 触发 unsetenv XE_HOST 分支）、libmaprc、gen_clk（传空串验证 ixcom_clks 与 1ps/1ps 回退）、analysis_vlan（含 extra_sources 续行符）、analysis_vhan、compilerOptions、tieNet、keepNet、stubConfig。",
+          "what_written": "依次渲染 _env_header（含 XE_HOST_FILE 触发 unsetenv XE_HOST 分支）、libmaprc、gen_clk（传空串验证 ixcom_clks 与 1ps/1ps 回退）、analysis_vlan（含 extra_sources 续行符）、analysis_vhan（含单/多 filelist 拆分为独立 vhan 与 -append_log 调用）、compilerOptions、tieNet、keepNet、stubConfig。",
           "what_does": "确认前端分析与 QEL 配置全链路渲染产物文本与 WXE 25.08 语法丝毫不差。",
           "why_written": "特别传入空字符串 '' 触发 {{ var | default('...', true) }} 分支，验证不会写出 '-module .sv' 这类残缺命令。"
         },
         {
-          "lines": "188-315",
+          "lines": "209-336",
           "title": "验证 ixcom_build、xrun_comp、sim.csh 与 run.tcl 双分支",
           "what_written": "渲染 ixcom_build（分别覆盖 et3confg 优先覆盖 XE_HOST 与无 et3confg 回退 setenv XE_HOST 并 unsetenv XE_HOST_FILE）、xrun_comp、sim.csh（校验 db_path 前置检查、xeDebug -xmlibdirname hw_lib、-sv_lib 透传、--input run.tcl 与 unsetenv XE_HOST_FILE）以及 run.tcl（分别验证含/不含 runtime_options 与 tdf_file、tcl_file，且固定先输出参数化的 debug <db_path> -session <session_name> / host <emu_host> 会话上下文，runtime_options 在 host 之后、tdf/tcl 之前渲染）。",
           "what_does": "确保所有编译与仿真脚本在完整配置和极简配置两种场景下都不含多余语法或遗漏参数。",
@@ -3213,8 +3213,8 @@
       "id": "test_render-strict_file_isolation",
       "file": "tests/test_render.py",
       "symbol": "严格契约、StrictUndefined、文件落盘与环境隔离测试",
-      "start_line": 314,
-      "end_line": 448,
+      "start_line": 335,
+      "end_line": 469,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3231,14 +3231,14 @@
       "summary": "验证缺/多键与未知模板拦截、Nested StrictUndefined、render_to_file 权限与错误零残留，以及 build_env_header_context 隔离。",
       "chunks": [
         {
-          "lines": "314-331",
+          "lines": "335-352",
           "title": "双向契约检查 + 关闭契约后的 StrictUndefined 兜底",
           "what_written": "测试缺字段 missing=、多字段 unexpected= 和未知模板报错；再令 strict_contracts=False，验证缺变量与 worklibs 元素缺 path 键依然被 StrictUndefined 拦住。",
           "what_does": "证明两层防线（键名契约 + Jinja2 StrictUndefined）各自独立生效。",
           "why_written": "防止未来某处临时跳过契约模式时退化成静默空值渲染。"
         },
         {
-          "lines": "333-448",
+          "lines": "354-469",
           "title": "render_to_file() 权限/换行检查及环境变量隔离测试",
           "what_written": "验证 executable=True 赋 0o111 可执行位（0o755）、文件不含 \\r\\n、executable=False 不可执行、报错路径连父目录都不创建；最后在 os.environ 注入虚假 EMU_ROOT 校验 build_env_header_context 不受影响且拒绝空白 stage_name。",
           "what_does": "锁定落盘原子性、脚本跨系统换行安全和彻底的环境变量隔离。",
@@ -3386,7 +3386,7 @@
       "file": "tests/test_build.py",
       "symbol": "TestBuild 全量 M3 编排、时钟独立库与 CLI 端到端测试",
       "start_line": 94,
-      "end_line": 407,
+      "end_line": 480,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3419,7 +3419,14 @@
           "why_written": "防止未来改动把同库任务错改成并发或因一个 worklib 报错提前漏跑其他无依赖库。"
         },
         {
-          "lines": "281-407",
+          "lines": "281-352",
+          "title": "多 VHDL worklib 独立模块并发与单模块多 filelist 拒绝测试",
+          "what_written": "用 gdc_lib/isp_lib/linflex3_lib 验证 libmap.rc 全注册、各自生成单 `-work` 的独立 vhan 脚本并用 Barrier(3) 并发执行；另测手工传入 2 个 vhdl_filelist 时抛 BuildError。",
+          "what_does": "确保多 VHDL 库严格按 1 module = 1 worklib 拆分、并发编译并防御单条 vhan 拼接多 -f 的错误。",
+          "why_written": "对应 Issue #30 修复 `vhan` 单库编译语义。"
+        },
+        {
+          "lines": "354-480",
           "title": "陈旧 QEL/stub 清理、all 顺序短路、--gen-only 与 CLI 端到端闭环",
           "what_written": "先后两次运行 run_ixcom_stage 确认清空配置后旧 tieNet/keepNet/compilerOptions/stubConfig 自动删除；验证 run_build --act all 按 analysis->ixcom->xrun 执行且 ixcom 失败不跑 xrun；最后通过 cli_main 实跑 --gen-only 校验产出文件、+x 权限及错误退出码 2。",
           "what_does": "覆盖从 Python API 到 ./kemu build 命令行的完整 M3 闭环。",
@@ -4131,6 +4138,20 @@
       "lines": "",
       "scenario": "使用 threading.Barrier(2) 测试跨 worklib 并发与同 worklib 串行，以及首任务失败后的隔离行为",
       "expected": "跨库真正并发执行；某库首个任务失败仅跳过同库后续任务，其它库仍完成并汇总 RunError"
+    },
+    {
+      "suite": "tests/test_build.py",
+      "name": "test_analysis_stage_compiles_multiple_vhdl_worklibs_in_separate_modules",
+      "lines": "",
+      "scenario": "为 gdc_lib / isp_lib / linflex3_lib 分别配置独立 [[analysis.module]]，并按 max_workers=3 运行 run_analysis_stage",
+      "expected": "libmap.rc 注册全部 3 个库；生成 3 份各自只带单一 -work 的 vhan 脚本并用 Barrier(3) 真并发完成"
+    },
+    {
+      "suite": "tests/test_build.py",
+      "name": "test_analysis_stage_rejects_multiple_vhdl_filelists_in_single_module",
+      "lines": "",
+      "scenario": "直接向 run_analysis_stage 传入包含 2 项 vhdl_filelist 的 AnalysisModule",
+      "expected": "触发编排期防御护栏并抛出包含 single -work library 的 BuildError"
     },
     {
       "suite": "tests/test_build.py",
