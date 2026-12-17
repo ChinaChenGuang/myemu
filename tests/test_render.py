@@ -236,7 +236,8 @@ class TestRender(unittest.TestCase):
             },
         )
         self.assertIn("setenv XE_HOST 'emu_z2'", ixcom_build_host)
-        self.assertNotIn("XE_HOST_FILE", ixcom_build_host)
+        self.assertIn("unsetenv XE_HOST_FILE", ixcom_build_host)
+        self.assertNotIn("setenv XE_HOST_FILE '", ixcom_build_host)
 
         # 11. ixcom/xrun_comp.csh.j2
         xrun_comp = renderer.render_string(
@@ -260,6 +261,8 @@ class TestRender(unittest.TestCase):
         )
         self.assertIn('-xmlibdirpath /emu/com/database/db1 -xmlibdirname hw_lib', sim_csh)
         self.assertIn("-input run.tcl", sim_csh)
+        self.assertIn("unsetenv XE_HOST_FILE", sim_csh)
+        self.assertNotIn("setenv XE_HOST_FILE '", sim_csh)
 
         # 13. ixcom/run.tcl.j2 (with & without optional files)
         run_tcl_full = renderer.render_string(
