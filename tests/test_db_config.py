@@ -40,6 +40,15 @@ class TestDbConfig(unittest.TestCase):
         self.assertEqual(cfg.analysis.modules[0].worklib, "dut_lib")
         self.assertEqual(cfg.ixcom.boards, "0-11")
         self.assertEqual(cfg.sim.tcl_file, "/proj/soc/emu/sim/run_sa.tcl")
+        self.assertEqual(
+            cfg.sim.runtime_options,
+            [
+                "xeset allowExtraForcing warn",
+                "xeset mtHost {host1 host2}",
+                "xc on -xt0 -zt0 -tbrun",
+                "run -swap",
+            ],
+        )
         self.assertEqual(cfg.release.dest_dir, "/proj/soc/emu/release")
         for cmd, act in [("build", "all"), ("sim", ""), ("release", "")]:
             validate_for_command(cfg, cmd, act=act)

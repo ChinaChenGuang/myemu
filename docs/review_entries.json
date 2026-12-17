@@ -100,7 +100,7 @@
           "required": "必填",
           "default": "-",
           "example": "'horizon_z2'",
-          "desc": "硬件主机名；当 et3confg 为空时导出 setenv XE_HOST <host>。"
+          "desc": "硬件主机名；当 et3confg 为空时导出 setenv XE_HOST <host>，并在 run.tcl 中渲染 host <emu_host>（与 debug <db_path> -session <session_name> 组成会话前缀）。"
         },
         {
           "name": "machines.<alias>.et3confg",
@@ -291,7 +291,7 @@
     {
       "section": "[sim]",
       "title": "[7/8] 仿真运行与 xeDebug 调试",
-      "summary": "对应 sim.csh 与 run.tcl（通过 xrun -R -xeDebug -xmlibdirpath <db_path> -xmlibdirname hw_lib 启动仿真）。",
+      "summary": "对应 sim.csh 与 run.tcl（通过 xeDebug -xmlibdirname hw_lib ... --input run.tcl 启动仿真）。",
       "parser_id": "dbc-parse_sim",
       "fields": [
         {
@@ -300,7 +300,7 @@
           "required": "可选",
           "default": "''",
           "example": "'sim/run_sa.tcl'",
-          "desc": "用户自定义 Tcl 调试脚本，在 run.tcl 中被 source。"
+          "desc": "用户自定义 Tcl 调试脚本，在 run.tcl 中被 source；run.tcl 已固定先执行 debug <db_path> -session <session_name> 与 host <emu_host> 建立会话与主机上下文（分别来自 --db-path、--session 与激活机台 host；session_name 约定为 <username>_session_<MMDDHHMMSS>，debug -session 会创建 <session_name>.session/ 并切换目录，绝对路径的 tdf_file/tcl_file 不受影响），用户脚本无需重复设置。"
         },
         {
           "name": "tdf_file",
@@ -311,12 +311,20 @@
           "desc": "触发/抓波定义文件（TDF）路径。"
         },
         {
+          "name": "runtime_options",
+          "type": "list[str]",
+          "required": "可选",
+          "default": "[]",
+          "example": "['xeset allowExtraForcing warn', 'xeset mtHost {host1 host2}', 'xc on -xt0 -zt0 -tbrun', 'run -swap']",
+          "desc": "写入 run.tcl 的固定 Runtime XEL 配置行（host 之后、tdf_file/tcl_file 之前逐行原样渲染，支持 ${VAR} 展开），用于按模式设置固定步骤，如 SA 与 ICE 的固定配置。"
+        },
+        {
           "name": "opts",
           "type": "list[str]",
           "required": "可选",
           "default": "[]",
-          "example": "['+UVM_VERBOSITY=UVM_LOW']",
-          "desc": "透传给 xrun -R -xeDebug 的额外运行时选项。"
+          "example": "['-fsdb', '-gui', '-sv_lib ./stb/jtag/lib/64bit/libvdserver.so']",
+          "desc": "透传给 xeDebug 的运行期选项（-fsdb / -gui / --ncsim / -xmfatal NOTEXP / +AUTOTERM / -sv_lib <so>，其中 -sv_lib 仅 SA 模式 AVIP 需要）。"
         }
       ]
     },
@@ -590,8 +598,8 @@
       "id": "dbc-load_db_config",
       "file": "kemu_src/db_config.py",
       "symbol": "load_db_config()",
-      "start_line": 647,
-      "end_line": 686,
+      "start_line": 654,
+      "end_line": 693,
       "tags": [
         "公开入口",
         "流水线总控",
@@ -600,14 +608,14 @@
       "summary": "配置加载主入口：解析 TOML -> 检查顶层 8 段白名单 -> 先 env 后 database 校验文件名一致 -> 组装 8 段返回 DbConfig。",
       "chunks": [
         {
-          "lines": "647-660",
+          "lines": "654-667",
           "title": "读文件解析 TOML，捕获语法错误，并检查顶层段名白名单",
           "what_written": "先 resolve_db_file 定位；try/except tomllib.TOMLDecodeError 转换为 ConfigError(...) from exc；再用 set(raw_root.keys()) - ALLOWED_SECTIONS 拦截未知顶层段。",
           "what_does": "把底层文件读取与 TOML 语法报错包装成友好 ConfigError，并在进入具体解析前拦住任何旧段名/错别字段名。",
           "why_written": "cli.py 只捕获 ConfigError 返回退出码 2，统一转换异常类型能避免终端打印一大段 Python 堆栈。"
         },
         {
-          "lines": "662-686",
+          "lines": "669-693",
           "title": "按依赖顺序解析 8 个段，并强制文件名主干 == [database].name",
           "what_written": "先元组解包 env, env_table = _parse_env(raw_root)；再解析 database 并检查 database.name != db_path.stem（PR #17 规则）；随后依次解析剩余 6 段并组装返回只读 DbConfig。",
           "what_does": "保证所有段共享同一份干净 env_table 与 emu_root，并防止复制 TOML 后忘改 name 覆盖错数据库目录。",
@@ -632,8 +640,8 @@
       "id": "dbc-resolve_db_file",
       "file": "kemu_src/db_config.py",
       "symbol": "resolve_db_file()",
-      "start_line": 200,
-      "end_line": 208,
+      "start_line": 201,
+      "end_line": 209,
       "tags": [
         "公开函数",
         "文件路径校验"
@@ -641,7 +649,7 @@
       "summary": "处理 --db 参数：允许省略 .toml 后缀并校验文件真实存在于磁盘。",
       "chunks": [
         {
-          "lines": "200-208",
+          "lines": "201-209",
           "title": "去空白、自动补 .toml 后缀并验证为常规文件",
           "what_written": "先 cleaned = db_arg.strip() 检查非空；通过条件表达式决定是否拼 '.toml'；用 candidate.is_file() 确认存在且不是目录。",
           "what_does": "无论是 --db examples/ixcom_database 还是 --db examples/ixcom_database.toml 都能正确定位到实际文件；找不到或传了目录路径则报 ConfigError。",
@@ -656,8 +664,8 @@
       "id": "dbc-parse_env",
       "file": "kemu_src/db_config.py",
       "symbol": "_parse_env()",
-      "start_line": 324,
-      "end_line": 377,
+      "start_line": 325,
+      "end_line": 378,
       "tags": [
         "段解析",
         "[env]",
@@ -666,21 +674,21 @@
       "summary": "配置解析流水线的地基：校验 [env] 与 [env.vars]，确立绝对路径基准并生成共享变量表 env_table。",
       "chunks": [
         {
-          "lines": "324-338",
+          "lines": "325-339",
           "title": "校验必填 [env] 与字面绝对路径 emu_root",
           "what_written": "取出 [env] 检查非空并用 _check_keys 检查键；读取 emu_root_raw 依次禁止空串、含 '$' 符号、非绝对路径，最后用 normpath 包为 Path。",
           "what_does": "强制确立全配置唯一的静态绝对路径坐标原点。",
           "why_written": "emu_root 是所有变量和相对路径的源头，不允许在自身里引用任何变量，否则会产生先有鸡还是先有蛋的依赖循环或泄漏外部环境变量。"
         },
         {
-          "lines": "340-357",
+          "lines": "341-358",
           "title": "提取 [env.vars]、冲突检测与自上而下顺序展开",
           "what_written": "禁止定义 EMU_ROOT 及同时定义 XE_HOST 与 XE_HOST_FILE；初始化 env_vars={} 与 env_table={\"EMU_ROOT\": str(emu_root)}，按序遍历每条变量，先用 VAR_NAME_RE.fullmatch(key) 校验合法 shell 变量名，再检查值为 str 后展开并同时存入两个字典。",
           "what_does": "支持下面定义的变量引用上面刚定义的变量，并提前拦住重复根路径或互斥 Palladium 主机变量。",
           "why_written": "拆分 env_vars 与 env_table 使模板不会重复 setenv EMU_ROOT；自上而下边展开边入表天然杜绝循环引用死循环。"
         },
         {
-          "lines": "359-377",
+          "lines": "360-378",
           "title": "解析 setup_scripts / bsub / queues / bsub_opts 并返回二元组",
           "what_written": "setup_scripts 走 _resolve_path_str（用 enumerate 标出下标），bsub 走 _as_bool，queues 与 bsub_opts 走 _expand_vars；最后返回 (EnvSection(...), env_table)。",
           "what_does": "区分路径脚本与纯调度参数，打包产出 EnvSection 和供其余 7 段使用的 env_table。",
@@ -703,8 +711,8 @@
       "id": "dbc-parse_database",
       "file": "kemu_src/db_config.py",
       "symbol": "_parse_database()",
-      "start_line": 380,
-      "end_line": 388,
+      "start_line": 381,
+      "end_line": 389,
       "tags": [
         "段解析",
         "[database]"
@@ -712,7 +720,7 @@
       "summary": "解析必填 [database] 段：严格校验静态数据库名称 name，并展开顶层模块名 top。",
       "chunks": [
         {
-          "lines": "380-388",
+          "lines": "381-389",
           "title": "强制段存在、validate_name 校验 name、_expand_vars 展开 top",
           "what_written": "取出 [database] 检查非空及白名单键；name 直接套 validate_name（未调用 _expand_vars）；top 调用 _expand_vars；组装返回 DatabaseSection。",
           "what_does": "确保每个库都有合法且静态的数据库标识名，同时允许 top 先留空（留给 validate_for_command 在 build 时按需必填）。",
@@ -733,8 +741,8 @@
       "id": "dbc-parse_emulator",
       "file": "kemu_src/db_config.py",
       "symbol": "_parse_emulator()",
-      "start_line": 391,
-      "end_line": 428,
+      "start_line": 392,
+      "end_line": 429,
       "tags": [
         "段解析",
         "[emulator]",
@@ -743,14 +751,14 @@
       "summary": "解析 [emulator] 与 [emulator.machines]，加载期即强制 active 必填并核对机台定义（Review 中收紧）。",
       "chunks": [
         {
-          "lines": "391-401",
+          "lines": "392-402",
           "title": "强制 [emulator] 与 [emulator].active 非空",
           "what_written": "取出 [emulator] 检查存在和白名单；读取 active 并展开变量，若为空则立刻 raise ConfigError。",
           "what_does": "确保配置文件加载时就必须指定明确的目标硬件机台别名。",
           "why_written": "在 Review 第 75-76 轮确认后收紧：IXCOM 流程不再支持网表与硬件 DB 分离，加载期强制指定 active 可杜绝漏配直接进入后续流程。"
         },
         {
-          "lines": "403-428",
+          "lines": "404-429",
           "title": "遍历机台字典、检查字段并核对 active 交叉引用",
           "what_written": "遍历 machines_raw 检查别名合法、子项是 dict、白名单键名（host, et3confg）、host 非空展开、et3confg 走 _resolve_optional_path；最后检查 if active not in machines: 报错。",
           "what_does": "逐台验证机台参数完整（注意官方拼写 et3confg 无 i），并保证 active 不会指向未定义机台。",
@@ -772,8 +780,8 @@
       "id": "dbc-parse_analysis",
       "file": "kemu_src/db_config.py",
       "symbol": "_parse_analysis()",
-      "start_line": 431,
-      "end_line": 523,
+      "start_line": 432,
+      "end_line": 524,
       "tags": [
         "段解析",
         "[analysis]",
@@ -782,21 +790,21 @@
       "summary": "解析 [analysis] 全局参数与 [[analysis.module]] 表数组，包含 Review 中新增的模块名唯一性检查。",
       "chunks": [
         {
-          "lines": "431-459",
+          "lines": "432-460",
           "title": "解析可选段 [analysis] 全局设置与线程下限校验",
           "what_written": "允许省略 [analysis]；读取 max_workers（默认 4）并要求 >= 1；default_libmaprc 走可选路径；vlog_opts/vhdl_opts/define_list 逐项展开变量。",
           "what_does": "准备好全局并行度、默认 libmap.rc 与跨模块共享的宏和编译器选项。",
           "why_written": "max_workers < 1 会在后续并发池创建时崩溃，需提前拦截；严格区分路径字段与命令行参数字符串。"
         },
         {
-          "lines": "461-487",
+          "lines": "462-491",
           "title": "提取表数组 [[analysis.module]]、检查重名与 filelist 必填",
           "what_written": "校验 module 必须是列表（防少写中括号写成单表）；用 seen_names 集合拦截重复 module.name（Review 新增改进）；worklib 缺省回落为 name；要求 verilog_filelist 与 vhdl_filelist 至少填一项。",
           "what_does": "防范 TOML 漏写双括号，防止同名模块后续互相覆盖脚本/日志，并拦截无任何源码 filelist 的空模块。",
           "why_written": "worklib 默认同 name 可大幅减少重复配置；而 module.name 作为模块标识和产物脚本命名依据必须全局唯一（已在 Review 中新增校验与单测）。"
         },
         {
-          "lines": "488-523",
+          "lines": "493-524",
           "title": "收集模块专属选项并保持与全局分离存储",
           "what_written": "展开模块专属 define_list/vlog_opts/vhdl_opts，追加进 modules 列表，最终返回 AnalysisSection。",
           "what_does": "完整保留每个模块各自的附加参数和文件清单。",
@@ -821,8 +829,8 @@
       "id": "dbc-parse_ixcom",
       "file": "kemu_src/db_config.py",
       "symbol": "_parse_ixcom()",
-      "start_line": 526,
-      "end_line": 591,
+      "start_line": 527,
+      "end_line": 592,
       "tags": [
         "段解析",
         "[ixcom]",
@@ -831,21 +839,21 @@
       "summary": "解析 [ixcom] 的 9 个字段，区分模块名、RTL 层次路径、二维 tie_nets 对和 clocks_qel 文件路径。",
       "chunks": [
         {
-          "lines": "526-549",
+          "lines": "527-550",
           "title": "解析可选段 [ixcom]、boards/vaelab_opts/wipe_modules/instance_stubs/compiler_options",
           "what_written": "用 _as_table 和 _check_keys 检查可选段；wipe_modules 经展开后再套 validate_name；instance_stubs 与 compiler_options 只做 _expand_vars。",
           "what_does": "精准校验黑盒裁剪模块名，同时允许点分 RTL 层次（a.b.c）和 QEL 指令行原样保留点号/空格。",
           "why_written": "wipe_modules 是模块定义名（给 -bbcell 用）不能含点号；而 instance_stubs 是层次路径且写进纯文本 stubConfig，必须允许点号。"
         },
         {
-          "lines": "551-568",
+          "lines": "552-569",
           "title": "严格检查二维列表 tie_nets ([net, value])",
           "what_written": "确认外层是 list，先检查 pair 是 2 元字符串列表，随后先调用 _expand_vars 展开为 expanded_pair，最后对展开结果检查 all(x.strip() for x in expanded_pair)。",
           "what_does": "防止写出残缺、多余元素或纯空格的 tie_nets 规则，报错精确到下标 tie_nets[idx]。",
           "why_written": "_as_str_list 只支持一维列表；先展开再判空可防止 [env.vars] 中定义 EMPTY='' 或 SPACE='   ' 经由 ${EMPTY} 绕过非空校验。"
         },
         {
-          "lines": "570-591",
+          "lines": "571-592",
           "title": "解析 keep_nets / clocks_qel / opts 并打包返回",
           "what_written": "keep_nets 和 opts 只做变量展开；clocks_qel 作为磁盘文件路径走 _resolve_optional_path；打包返回 IxcomSection。",
           "what_does": "全段中只有 clocks_qel 会基于 emu_root 规范化为绝对路径，其余命令行参数与信号名保留原意。",
@@ -868,8 +876,8 @@
       "id": "dbc-parse_xrun",
       "file": "kemu_src/db_config.py",
       "symbol": "_parse_xrun()",
-      "start_line": 594,
-      "end_line": 605,
+      "start_line": 595,
+      "end_line": 606,
       "tags": [
         "段解析",
         "[xrun]"
@@ -877,7 +885,7 @@
       "summary": "解析精简后的 [xrun] 段：区分命令行选项 opts 与真实 C/C++ 源文件路径列表 cpp_files。",
       "chunks": [
         {
-          "lines": "594-605",
+          "lines": "595-606",
           "title": "可选段白名单检查，分别展开 opts 与解析 cpp_files 路径",
           "what_written": "允许省略 [xrun]；opts 逐项用 _expand_vars；cpp_files 用 enumerate 逐项走 _resolve_path_str 展开并转为绝对路径，最后返回 XrunSection。",
           "what_does": "确保 xrun_comp.csh 在任何编译目录执行时，都能准确找到列表里的每一个 .c/.cpp 文件且禁止空路径条目。",
@@ -898,18 +906,18 @@
       "id": "dbc-parse_sim",
       "file": "kemu_src/db_config.py",
       "symbol": "_parse_sim()",
-      "start_line": 608,
-      "end_line": 621,
+      "start_line": 609,
+      "end_line": 628,
       "tags": [
         "段解析",
         "[sim]"
       ],
-      "summary": "解析 [sim] 段：解析可选调试脚本 tcl_file、触发文件 tdf_file 与运行时选项 opts。",
+      "summary": "解析 [sim] 段：解析可选调试脚本 tcl_file、触发文件 tdf_file、固定 Runtime 配置行 runtime_options 与 xeDebug 命令行选项 opts。",
       "chunks": [
         {
-          "lines": "608-621",
-          "title": "解析两个可选文件路径与一组命令行参数",
-          "what_written": "允许省略 [sim]；tcl_file 与 tdf_file 均走 _resolve_optional_path，opts 走 _expand_vars，最后返回 SimSection。",
+          "lines": "609-628",
+          "title": "解析可选文件路径、固定 Runtime 配置行与命令行参数",
+          "what_written": "允许省略 [sim]；tcl_file 与 tdf_file 均走 _resolve_optional_path，runtime_options 与 opts 走 _expand_vars，最后返回 SimSection。",
           "what_does": "将仿真用到的外部调试/触发文件提前转成绝对路径，并保留为空时走交互默认流程的灵活性。",
           "why_written": "kemu sim 执行时会切换到独立的 sim/<session>/ 目录，提前解析成绝对路径可避免工作目录切换导致的相对路径找不到文件问题。"
         }
@@ -929,8 +937,8 @@
       "id": "dbc-parse_release",
       "file": "kemu_src/db_config.py",
       "symbol": "_parse_release()",
-      "start_line": 624,
-      "end_line": 644,
+      "start_line": 631,
+      "end_line": 651,
       "tags": [
         "段解析",
         "[release]"
@@ -938,7 +946,7 @@
       "summary": "解析 [release] 段：规范化目标发布目录 dest_dir、前缀 db_prefix 与相对包含/排除通配符列表。",
       "chunks": [
         {
-          "lines": "624-644",
+          "lines": "631-651",
           "title": "路径 vs 标识符 vs 相对通配符模式分流处理",
           "what_written": "dest_dir 走 _resolve_optional_path；db_prefix 用 _as_str(..., default='database') 套 validate_name；include 与 exclude 仅做 _expand_vars；返回 ReleaseSection。",
           "what_does": "准备好发布归档目录、安全包名前缀，以及针对构建目录内部文件的包含/排除匹配模式。",
@@ -961,8 +969,8 @@
       "id": "dbc-resolve_optional_path",
       "file": "kemu_src/db_config.py",
       "symbol": "_resolve_optional_path()",
-      "start_line": 315,
-      "end_line": 321,
+      "start_line": 316,
+      "end_line": 322,
       "tags": [
         "路径规范化",
         "早返回"
@@ -970,7 +978,7 @@
       "summary": "可选路径的轻量包装：原始值为空直接放行返回 ''，非空则全权委托 _resolve_path_str()。",
       "chunks": [
         {
-          "lines": "315-321",
+          "lines": "316-322",
           "title": "Guard clause 空串早返回与非空严格解析",
           "what_written": "if not raw: return ''；其余情况直接 return _resolve_path_str(raw, emu_root, env_table, field_name)。",
           "what_does": "允许未配置的可选路径保持 ''，一旦填写了路径（哪怕是 '${EMPTY_VAR}'）就走完整变量与绝对路径检查。",
@@ -987,8 +995,8 @@
       "id": "dbc-resolve_path_str",
       "file": "kemu_src/db_config.py",
       "symbol": "_resolve_path_str()",
-      "start_line": 305,
-      "end_line": 312,
+      "start_line": 306,
+      "end_line": 313,
       "tags": [
         "路径规范化",
         "相对路径",
@@ -997,7 +1005,7 @@
       "summary": "将必填路径字符串展开变量、禁止空串，并基于 emu_root 词法规范化为绝对路径。",
       "chunks": [
         {
-          "lines": "305-312",
+          "lines": "306-313",
           "title": "变量展开 -> 防空 -> 绝对/相对分流 -> normpath",
           "what_written": "先 _expand_vars 展开，再检查 if not expanded 防空；若 os.path.isabs(expanded) 直接 os.path.normpath，否则先 os.path.join(str(emu_root), expanded) 再 normpath。",
           "what_does": "把 'rtl/a.f' 或 '../common/s.csh' 等写法统一转换成干净、可跨工作目录使用的绝对路径字符串。",
@@ -1014,8 +1022,8 @@
       "id": "dbc-expand_vars",
       "file": "kemu_src/db_config.py",
       "symbol": "_expand_vars()",
-      "start_line": 278,
-      "end_line": 302,
+      "start_line": 279,
+      "end_line": 303,
       "tags": [
         "变量展开",
         "环境隔离",
@@ -1025,14 +1033,14 @@
       "summary": "仅基于隔离表 env_table 单遍展开 ${VAR}，严禁裸 $VAR、畸形/未闭合 ${...} 与未定义环境变量。",
       "chunks": [
         {
-          "lines": "278-286",
+          "lines": "279-287",
           "title": "扫描并禁止裸变量 $VAR 与未闭合 ${",
           "what_written": "先用 BARE_VAR_RE.search(text) 拦住裸 $VAR；再检查 if \"${\" in VAR_BRACE_RE.sub(\"\", text): 拦住未闭合的 ${UNCLOSED。",
           "what_does": "拦截如 $EMU_ROOT/s.csh 与 ${UNCLOSED 等不完整写法，强迫写成规范成对的 ${VAR}，同时不误伤 Tcl/QEL 里孤立的 $。",
           "why_written": "贯彻 Strict over flexible，避免残缺变量带入 tcsh 脚本产生不可预期解析。"
         },
         {
-          "lines": "288-302",
+          "lines": "289-303",
           "title": "闭包回调 _replace() 校验变量名并单遍正则替换",
           "what_written": "VAR_BRACE_RE = re.compile(r\"\\$\\{([^}]*)\\}\") 先捕获所有 ${...}；内部闭包 _replace(match) 先用 VAR_NAME_RE.fullmatch(name) 拦住 ${1BAD}/${FOO-BAR}/${} 等畸形名，再查 env_table 防未定义外部变量；最后执行 VAR_BRACE_RE.sub(_replace, text)。",
           "what_does": "让任何畸形写法、非法字符名、嵌套 ${A_${B}} 或外部 os.environ 变量名都立刻报错。",
@@ -1049,8 +1057,8 @@
       "id": "dbc-validate_name",
       "file": "kemu_src/db_config.py",
       "symbol": "validate_name()",
-      "start_line": 211,
-      "end_line": 215,
+      "start_line": 212,
+      "end_line": 216,
       "tags": [
         "公开函数",
         "命名校验"
@@ -1058,7 +1066,7 @@
       "summary": "校验标识符必须是只含 [A-Za-z0-9_-]+ 的非空字符串。",
       "chunks": [
         {
-          "lines": "211-215",
+          "lines": "212-216",
           "title": "类型与 fullmatch 正则双重校验",
           "what_written": "if not isinstance(value, str) or not NAME_RE.fullmatch(value): 任一不满足则抛 ConfigError，否则原样返回 value。",
           "what_does": "拦截空串、尾部换行（如 'dut\\n'）、空格、斜杠 /、点号 .、中文或变量符等非法名称，守护 --session、database.name、module.name、worklib 等标识符。",
@@ -1075,8 +1083,8 @@
       "id": "dbc-check_keys",
       "file": "kemu_src/db_config.py",
       "symbol": "_check_keys()",
-      "start_line": 218,
-      "end_line": 225,
+      "start_line": 219,
+      "end_line": 226,
       "tags": [
         "内部工具",
         "白名单校验"
@@ -1084,7 +1092,7 @@
       "summary": "对单个 TOML 子表执行字段白名单检查，拒绝任何未定义的键名。",
       "chunks": [
         {
-          "lines": "218-225",
+          "lines": "219-226",
           "title": "集合差集计算未知键并按字母序报告",
           "what_written": "unknown = sorted(set(data.keys()) - allowed)；若有未知键，用 ', '.join(...) 拼出未知键与允许键列表并抛出 ConfigError。",
           "what_does": "当配置中多出无效字段或拼错字母（如把 et3confg 拼成 et3config）时，一眼告诉用户错了哪个键以及该段支持哪些合法键。",
@@ -1099,8 +1107,8 @@
       "id": "dbc-as_table",
       "file": "kemu_src/db_config.py",
       "symbol": "_as_table()",
-      "start_line": 228,
-      "end_line": 235,
+      "start_line": 229,
+      "end_line": 236,
       "tags": [
         "类型安检",
         "内部工具"
@@ -1108,7 +1116,7 @@
       "summary": "安全提取可选 TOML 子表：未填写返回 {}，填写了则必须是 dict 映射。",
       "chunks": [
         {
-          "lines": "228-235",
+          "lines": "229-236",
           "title": "区分 None（未配置）与非法非表类型",
           "what_written": "val = parent.get(key)；先判断 if val is None: return {}；再检查 if not isinstance(val, dict): raise ConfigError(...)。",
           "what_does": "让可选段省略时不崩溃，同时把误写为字符串或列表数组（[[...]]）的配置段当场抓出。",
@@ -1123,8 +1131,8 @@
       "id": "dbc-as_str",
       "file": "kemu_src/db_config.py",
       "symbol": "_as_str()",
-      "start_line": 238,
-      "end_line": 245,
+      "start_line": 239,
+      "end_line": 246,
       "tags": [
         "类型安检",
         "内部工具"
@@ -1132,7 +1140,7 @@
       "summary": "严格读取字符串配置项：未填用默认值，填了必须是 str（不做隐式转换）。",
       "chunks": [
         {
-          "lines": "238-245",
+          "lines": "239-246",
           "title": "缺省返回 default，存在则校验 isinstance(val, str)",
           "what_written": "if key not in data: return default；取出 val 后用 isinstance(val, str) 检查类型，非字符串则抛 ConfigError。",
           "what_does": "拦住把字符串错写成数字或布尔值（如 top = 123）的配置错误。",
@@ -1147,8 +1155,8 @@
       "id": "dbc-as_bool",
       "file": "kemu_src/db_config.py",
       "symbol": "_as_bool()",
-      "start_line": 248,
-      "end_line": 255,
+      "start_line": 249,
+      "end_line": 256,
       "tags": [
         "类型安检",
         "内部工具"
@@ -1156,7 +1164,7 @@
       "summary": "严格读取布尔开关字段：杜绝 'false' 被当成 True 的经典陷阱。",
       "chunks": [
         {
-          "lines": "248-255",
+          "lines": "249-256",
           "title": "缺省返回 default（False），存在则严查 isinstance(val, bool)",
           "what_written": "若 key 不在字典中返回 default；否则严格校验 isinstance(val, bool)，非真/假布尔类型则报 ConfigError。",
           "what_does": "强制 TOML 中开关写为原生 true/false，拦截 'false'（带引号字符串）或 0/1 等模糊写法。",
@@ -1171,8 +1179,8 @@
       "id": "dbc-as_int",
       "file": "kemu_src/db_config.py",
       "symbol": "_as_int()",
-      "start_line": 258,
-      "end_line": 265,
+      "start_line": 259,
+      "end_line": 266,
       "tags": [
         "类型安检",
         "Python 细节",
@@ -1181,7 +1189,7 @@
       "summary": "严格读取整数字段，并显式排除 True/False 布尔值冒充整数。",
       "chunks": [
         {
-          "lines": "258-265",
+          "lines": "259-266",
           "title": "显式 default 与排除 bool 子类",
           "what_written": "参数 default: int 不给隐式默认值（强迫调用方显式指定）；类型检查写为 if isinstance(val, bool) or not isinstance(val, int):。",
           "what_does": "确保只有纯整数（如 4）能通过；小数 4.0、字符串 '4' 和布尔 true/false 全都会报错。",
@@ -1196,8 +1204,8 @@
       "id": "dbc-as_str_list",
       "file": "kemu_src/db_config.py",
       "symbol": "_as_str_list()",
-      "start_line": 268,
-      "end_line": 275,
+      "start_line": 269,
+      "end_line": 276,
       "tags": [
         "类型安检",
         "可变默认值陷阱",
@@ -1206,7 +1214,7 @@
       "summary": "严格提取 list[str]：既查外层是列表，又查内部每个元素都是字符串，并返回独立浅拷贝。",
       "chunks": [
         {
-          "lines": "268-275",
+          "lines": "269-276",
           "title": "两层检查与防御性浅拷贝",
           "what_written": "未写时在函数内部 return []；写入时用 if not isinstance(val, list) or not all(isinstance(item, str) for item in val): 双重检查，最后 return list(val)。",
           "what_does": "防止把列表写成单个字符串（会被遍历成单个字母）或混入数字元素；返回新拷贝防止外部误改原始字典内容。",
@@ -1221,8 +1229,8 @@
       "id": "dbc-validate_for_command",
       "file": "kemu_src/db_config.py",
       "symbol": "validate_for_command()",
-      "start_line": 689,
-      "end_line": 711,
+      "start_line": 696,
+      "end_line": 718,
       "tags": [
         "公开入口",
         "按需校验",
@@ -1231,14 +1239,14 @@
       "summary": "按当前调用的 CLI 子命令（build / sim / release）执行命令级按需必填检查，并兜底拦截未知命令。",
       "chunks": [
         {
-          "lines": "689-709",
+          "lines": "696-716",
           "title": "分流校验 build / sim / release 各自真正依赖的必填项",
           "what_written": "返回类型为 None；build 要求 database.top（若 act 为 analysis/all 则还要求 analysis.modules 非空，ixcom/all 再查 active_machine）；sim 查 active_machine；release 只要求 dest_dir 与 include 非空。",
           "what_does": "让不同命令互不干扰——跑 release 不需要写 top/module，跑 build 不必先配 [release]。",
           "why_written": "把“通用静态合法性”与“命令按需必填性”分两层校验，兼顾严格性与日常配置便利；保留 cfg.active_machine() 调用也对手工构造 DbConfig 的单元测试形成双保险。"
         },
         {
-          "lines": "711-711",
+          "lines": "718-718",
           "title": "未知子命令兜底报错",
           "what_written": "若三个 if 均未命中，抛出 ConfigError(f\"Unsupported command for validation: '{command}'\")。",
           "what_does": "防止未来新增子命令却忘补校验规则时被静默放行。",
@@ -1255,8 +1263,8 @@
       "id": "dbc-active_machine",
       "file": "kemu_src/db_config.py",
       "symbol": "DbConfig.active_machine()",
-      "start_line": 188,
-      "end_line": 197,
+      "start_line": 189,
+      "end_line": 198,
       "tags": [
         "DbConfig 方法",
         "机台查找"
@@ -1264,7 +1272,7 @@
       "summary": "根据 [emulator].active 查找并返回对应的 MachineConfig；不存在则抛出 ConfigError。",
       "chunks": [
         {
-          "lines": "188-197",
+          "lines": "189-198",
           "title": "检查 active 非空并从 machines 字典取出机台对象",
           "what_written": "先判断 if not self.emulator.active；再用 self.emulator.machines.get(self.emulator.active) 查找；如果得到 None，抛出明确的 ConfigError。",
           "what_does": "安全返回当前激活机台的 host 和 et3confg 配置，避免直接字典下标访问抛出晦涩的 KeyError。",
@@ -1279,8 +1287,8 @@
       "id": "dbc-resolve_path",
       "file": "kemu_src/db_config.py",
       "symbol": "DbConfig.resolve_path()",
-      "start_line": 184,
-      "end_line": 186,
+      "start_line": 185,
+      "end_line": 187,
       "tags": [
         "DbConfig 方法",
         "路径解析"
@@ -1288,7 +1296,7 @@
       "summary": "基于当前配置的 emu_root 与隔离变量表，对外提供路径展开与规范化接口。",
       "chunks": [
         {
-          "lines": "184-186",
+          "lines": "185-187",
           "title": "委托给内部 _resolve_path_str() 并包装成 Path",
           "what_written": "调用 _resolve_path_str(raw_path, self.env.emu_root, self.env_table(), field_name)，把返回的字符串传给 Path(...) 构造路径对象。",
           "what_does": "让外部模块（如 M3/M4 或工具脚本）拿到 cfg 对象后，直接调用 cfg.resolve_path('../rel/${SUB}') 就能获得规范化后的 Path。",
@@ -1306,8 +1314,8 @@
       "id": "dbc-env_table",
       "file": "kemu_src/db_config.py",
       "symbol": "DbConfig.env_table()",
-      "start_line": 180,
-      "end_line": 182,
+      "start_line": 181,
+      "end_line": 183,
       "tags": [
         "DbConfig 方法",
         "环境隔离"
@@ -1315,7 +1323,7 @@
       "summary": "合成仅包含 EMU_ROOT 与 [env.vars] 的隔离环境变量字典。",
       "chunks": [
         {
-          "lines": "180-182",
+          "lines": "181-183",
           "title": "使用字典解包构造隔离环境表",
           "what_written": "方法 env_table(self) 返回 {\"EMU_ROOT\": str(self.env.emu_root), **self.env.vars}，其中 ** 把字典里的所有键值对展开合入新字典。",
           "what_does": "把基础路径 EMU_ROOT 和用户声明的 [env.vars] 拼成一份干净完整的变量对照表，供路径解析或模板渲染调用。",
@@ -1331,7 +1339,7 @@
       "file": "kemu_src/db_config.py",
       "symbol": "10 个 @dataclass(frozen=True) 数据结构",
       "start_line": 63,
-      "end_line": 178,
+      "end_line": 179,
       "tags": [
         "dataclass",
         "不可变数据模型"
@@ -1339,7 +1347,7 @@
       "summary": "用只读不可变 dataclass 定义 8 个配置段、机台与模块单元以及顶层 DbConfig 容器。",
       "chunks": [
         {
-          "lines": "63-178",
+          "lines": "63-179",
           "title": "所有配置段结构（含 field(default_factory=...)）",
           "what_written": "依次定义 DatabaseSection、EnvSection、MachineConfig、EmulatorSection、AnalysisModule、AnalysisSection、IxcomSection、XrunSection、SimSection、ReleaseSection 和顶层总容器 DbConfig。每个类都带 @dataclass(frozen=True)，列表/字典默认值使用 field(default_factory=list/dict)。",
           "what_does": "将杂乱的嵌套 TOML 原始字典转化为有明确属性名和类型提示的对象树（例如 cfg.ixcom.boards），并且创建后禁止任意字段被外部代码重新赋值修改。",
@@ -1400,8 +1408,8 @@
       "id": "render-render_to_file",
       "file": "kemu_src/render.py",
       "symbol": "TemplateRenderer.render_to_file()",
-      "start_line": 218,
-      "end_line": 251,
+      "start_line": 228,
+      "end_line": 261,
       "tags": [
         "M2",
         "文件写入",
@@ -1411,14 +1419,14 @@
       "summary": "把渲染好的脚本文本写入目标文件；失败时不生成空目录/半成品，成功且 marked executable 时赋予可执行权限。",
       "chunks": [
         {
-          "lines": "218-227",
+          "lines": "228-237",
           "title": "先在内存中完成渲染，失败时不创建任何目录或临时文件",
           "what_written": "方法先调用 self.render_string(template_name, context) 完成契约校验与 Jinja2 StrictUndefined 渲染，并初始化 tmp_path = None。",
           "what_does": "保证若传入变量缺失或模板语法错误，在触碰文件系统前直接抛出 RenderError，不会创建 output_path.parent 空目录。",
           "why_written": "把“内容校验/渲染错误”与“磁盘 IO 错误”严格分层，避免非法调用在构建目录留下垃圾空目录。"
         },
         {
-          "lines": "228-251",
+          "lines": "238-261",
           "title": "同目录临时文件写入 + chmod + os.replace 原子替换与 OSError 清理",
           "what_written": "在 try 块内创建父目录，并在 output_path.parent 下用 tempfile.NamedTemporaryFile(..., encoding='utf-8', newline='\\n', delete=False) 写入完整内容并刷盘关闭；随后对临时文件执行 tmp_path.chmod(0o755 if executable else 0o644) 并调用 os.replace(tmp_path, output_path)；except OSError 块负责清理残余 tmp_path 并统一转抛 RenderError。",
           "what_does": "把写半截、赋权失败与替换失败的风险全部隔离在隐藏临时文件上；只有全部成功才会一次性原子替换目标文件，失败则删除临时文件且保持原有目标文件丝毫不动。",
@@ -1435,8 +1443,8 @@
       "id": "render-render_string",
       "file": "kemu_src/render.py",
       "symbol": "TemplateRenderer.render_string()",
-      "start_line": 192,
-      "end_line": 216,
+      "start_line": 202,
+      "end_line": 226,
       "tags": [
         "M2",
         "契约校验",
@@ -1445,14 +1453,14 @@
       "summary": "渲染单个模板为字符串：在严格契约模式下对比字典键集合，捕捉 Jinja2 未定义/语法异常并统一包装为 RenderError。",
       "chunks": [
         {
-          "lines": "192-201",
+          "lines": "202-220",
           "title": "规范化模板名并校验上下文字典键集合",
           "what_written": "调用 _normalize_template_name 把反斜杠转为正斜杠；当 self.strict_contracts 为 True 时，从 TEMPLATE_REQUIRED_CONTEXT 查出模板所需的完整键集合 expected_keys，若查不到则抛 RenderError。",
           "what_does": "把传入 context 的键集合与模板契约做双向差集：missing = 缺传的键，unexpected = 多传的冗余键。",
           "why_written": "Jinja2 原生的 StrictUndefined 只能抓到“模板实际用到了但没传”的变量，抓不到“开发者拼错键名多传了没用的变量”，双向集合校验能把静默废字段扼杀在渲染前。"
         },
         {
-          "lines": "202-216",
+          "lines": "222-226",
           "title": "渲染并统一包装 Jinja2 底层异常",
           "what_written": "第 185-193 行在缺键或多键时拼装可读报错信息抛 RenderError；第 195-199 行调用 self.env.get_template(normalized).render(dict(context))，并在 except 中捕获 TemplateNotFound、UndefinedError、TemplateError 统一转抛 RenderError。",
           "what_does": "执行真正的 Jinja2 渲染并返回完整文本；哪怕 closed 了契约检查，StrictUndefined 仍能拦住列表元素内嵌套属性缺失（例如 worklibs 里少写 path）。",
@@ -1471,8 +1479,8 @@
       "id": "render-renderer_init",
       "file": "kemu_src/render.py",
       "symbol": "TemplateRenderer.__init__()",
-      "start_line": 173,
-      "end_line": 190,
+      "start_line": 183,
+      "end_line": 200,
       "tags": [
         "M2",
         "Jinja2 Environment",
@@ -1481,7 +1489,7 @@
       "summary": "初始化 Jinja2 Environment：校验模板目录存在性，配置 StrictUndefined、trim_blocks、lstrip_blocks 与 keep_trailing_newline。",
       "chunks": [
         {
-          "lines": "176-190",
+          "lines": "186-200",
           "title": "目录检查与 Jinja2 渲染引擎严格参数配置",
           "what_written": "第 162-163 行检查 templates_dir.is_dir()；第 166-173 行构造 Jinja2 Environment：指定 FileSystemLoader、undefined=StrictUndefined、trim_blocks=True、lstrip_blocks=True、keep_trailing_newline=True、autoescape=False。",
           "what_does": "构建一个专门面向生成 Shell/Tcl/QEL 纯文本脚本的 Jinja2 引擎实例。",
@@ -1499,8 +1507,8 @@
       "id": "render-build_env_header",
       "file": "kemu_src/render.py",
       "symbol": "build_env_header_context()",
-      "start_line": 92,
-      "end_line": 113,
+      "start_line": 102,
+      "end_line": 123,
       "tags": [
         "M2",
         "公共头部",
@@ -1509,7 +1517,7 @@
       "summary": "严格从 DbConfig 对象组装 _env_header.csh.j2 所需的 6 个公共头部变量，绝不读取外部 os.environ。",
       "chunks": [
         {
-          "lines": "92-113",
+          "lines": "102-123",
           "title": "校验 stage_name、显式规范化 workdir 并映射 6 个公共头部变量",
           "what_written": "第 94-95 行检查 stage_name 非空；第 96-103 行分分支处理 workdir（None 映射为 ''，Path('') 因 parts 为空同样映射为 ''，str 做 .strip()，其余类型抛 RenderError）；第 104-111 行返回 6 字段字典。",
           "what_does": "把只读 DbConfig 转换为 6 个 .csh.j2 公共头部变量，并确保传入 None / Path('') / 纯空白串时统一输出 '' 让模板跳过 cd 行。",
@@ -1526,8 +1534,8 @@
       "id": "render-validate_contracts",
       "file": "kemu_src/render.py",
       "symbol": "validate_template_contracts()",
-      "start_line": 116,
-      "end_line": 170,
+      "start_line": 126,
+      "end_line": 180,
       "tags": [
         "M2",
         "AST 静态校验",
@@ -1536,16 +1544,16 @@
       "summary": "扫描 templates/ 下全部 .j2 文件，用 Jinja2 AST 解析校验文件清单、未声明变量集合与 include 引用是否与 TEMPLATE_SPEC.md 完全一致。",
       "chunks": [
         {
-          "lines": "116-136",
+          "lines": "126-146",
           "title": "模板文件全集核对（防漏加/多出未登记模板）",
           "what_written": "用 templates_dir.rglob('*.j2') 扫描并收集所有 .j2 的 POSIX 相对路径集合，再与 TEMPLATE_OWN_VARS.keys() 比较缺失与多余文件。",
           "what_does": "确保磁盘上的 templates/ 目录刚好不多不少只有规格书规定的那 13 个模板。",
           "why_written": "防止新增了 .j2 模板文件却忘记在 TEMPLATE_SPEC.md 和契约表里登记。"
         },
         {
-          "lines": "137-170",
+          "lines": "147-180",
           "title": "逐模板安全读取、AST 变量校验与禁止动态 include",
-          "what_written": "第 138-145 行先捕获 read_text 的 (OSError, UnicodeDecodeError) 与 env.parse 的 TemplateError 统一转抛 RenderError；第 147-155 行用 find_undeclared_variables 检查外部变量；第 157-166 行检查 find_referenced_templates，若包含 None 则直接抛 RenderError，否则核对期望 include 集合。",
+          "what_written": "第 149-157 行先捕获 read_text 的 (OSError, UnicodeDecodeError) 与 env.parse 的 TemplateError 统一转抛 RenderError；第 159-167 行用 find_undeclared_variables 检查外部变量；第 169-178 行检查 find_referenced_templates，若包含 None 则直接抛 RenderError，否则核对期望 include 集合。",
           "what_does": "安全读入 UTF-8 模板文本并在不实际渲染的情况下验证所有静态变量和静态 {% include %} 依赖。",
           "why_written": "把不可读/非 UTF-8 模板异常收口为 RenderError；同时 Jinja2 对动态 include（如 {% include target %}）会返回 None，必须显式拦截 None 防止静态 AST 契约被绕过。"
         }
@@ -1561,8 +1569,8 @@
       "id": "render-normalize",
       "file": "kemu_src/render.py",
       "symbol": "_normalize_template_name()",
-      "start_line": 87,
-      "end_line": 89,
+      "start_line": 97,
+      "end_line": 99,
       "tags": [
         "M2",
         "路径规范化"
@@ -1570,7 +1578,7 @@
       "summary": "将模板相对路径统一转换为正斜杠格式，匹配 Jinja2 FileSystemLoader 与契约表键名。",
       "chunks": [
         {
-          "lines": "87-89",
+          "lines": "97-99",
           "title": "反斜杠转正斜杠",
           "what_written": "单行辅助函数，返回 template_name.replace('\\\\', '/')。",
           "what_does": "把传入模板名中的反斜杠统一替换成 POSIX 正斜杠 '/'。",
@@ -1585,8 +1593,8 @@
       "id": "render-error",
       "file": "kemu_src/render.py",
       "symbol": "RenderError",
-      "start_line": 83,
-      "end_line": 84,
+      "start_line": 93,
+      "end_line": 94,
       "tags": [
         "M2",
         "自定义异常"
@@ -1594,7 +1602,7 @@
       "summary": "模板加载、AST 契约校验或 Jinja2 渲染失败时抛出的专用运行时异常。",
       "chunks": [
         {
-          "lines": "83-84",
+          "lines": "93-94",
           "title": "继承 RuntimeError 的 RenderError",
           "what_written": "定义空类 RenderError(RuntimeError) 附带文档字符串。",
           "what_does": "把渲染模块内部所有错误标记为 RenderError 类型。",
@@ -1610,7 +1618,7 @@
       "file": "kemu_src/render.py",
       "symbol": "模块头 / 13 模板契约常量表",
       "start_line": 1,
-      "end_line": 82,
+      "end_line": 90,
       "tags": [
         "M2",
         "契约常量",
@@ -1626,9 +1634,9 @@
           "why_written": "把模板根目录固定在 kemu_src/render.py 上级目录的 templates/，不依赖当前工作目录（cwd），在任意目录执行 ./kemu 都不会找不到模板。"
         },
         {
-          "lines": "30-80",
+          "lines": "30-90",
           "title": "13 模板自有变量映射与完整上下文推导",
-          "what_written": "TEMPLATE_OWN_VARS 列出全量 13 个模板各自使用的顶层变量；TEMPLATES_WITH_ENV_HEADER 列出通过 include 引入 _env_header 的 6 个 .csh 模板；最后用字典推导式合并生成 TEMPLATE_REQUIRED_CONTEXT。",
+          "what_written": "TEMPLATE_OWN_VARS 列出全量 13 个模板各自使用的顶层变量（run.tcl 含 db_name/db_path/emu_host/session_name/runtime_options/tdf_file/tcl_file）；TEMPLATES_WITH_ENV_HEADER 列出通过 include 引入 _env_header 的 6 个 .csh 模板；最后用字典推导式合并生成 TEMPLATE_REQUIRED_CONTEXT。",
           "what_does": "一次定义即可自动推导出每个模板渲染时应当提供哪些键：.csh 模板 = 自身变量 ∪ 6 个头部变量；.qel/.rc/.tcl/stubConfig = 仅自身变量。",
           "why_written": "把 TEMPLATE_SPEC.md 的表格固化为机器可检查的单一事实来源（Single Source of Truth），避免各处手写复制一份 6 字段导致漂移。"
         }
@@ -2695,7 +2703,7 @@
       "file": "tests/test_db_config.py",
       "symbol": "示例 TOML 加载、文件名一致性与未知字段拦截",
       "start_line": 27,
-      "end_line": 90,
+      "end_line": 99,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -2712,14 +2720,14 @@
       "summary": "测试官方 examples/ixcom_database.toml 全段加载，以及缺失文件、文件名与 name 不匹配、[emulator].active 缺失、未知节/键的严格报错。",
       "chunks": [
         {
-          "lines": "27-45",
+          "lines": "27-54",
           "title": "全字段端到端验证 examples/ixcom_database.toml",
           "what_written": "不带 .toml 后缀传入示例路径调用 load_db_config()，逐个断言 database/env/emulator/analysis/ixcom/sim/release 各段数值，并跑通全部 3 种命令校验。",
           "what_does": "保证仓库里给工程师参考的示例配置永远能被最新代码正确解析和校验通过。",
           "why_written": "防止文档/示例文件年久失修与解析代码脱节。"
         },
         {
-          "lines": "47-90",
+          "lines": "56-99",
           "title": "文件/命名一致性及严格白名单键检查",
           "what_written": "测试不存在路径、expected_db.toml 与 name='different_db' 不一致、缺少 [emulator]/empty active/未定义 active，以及 [bogus] 未知节和 legacy_flag 未知键。",
           "what_does": "确认所有拼写错误或规范外结构全部抛出 ConfigError。",
@@ -2731,8 +2739,8 @@
       "id": "test_dbc-isolation_and_vars",
       "file": "tests/test_db_config.py",
       "symbol": "严格环境隔离、路径解析与畸形变量语法测试",
-      "start_line": 92,
-      "end_line": 170,
+      "start_line": 101,
+      "end_line": 179,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -2748,14 +2756,14 @@
       "summary": "验证 os.environ 隔离屏障、[env.vars] 顺序链式引用与 ../ 归一化，同时拦截裸 $VAR 及各类畸形/未闭合 ${...}。",
       "chunks": [
         {
-          "lines": "92-139",
+          "lines": "101-147",
           "title": "外部 os.environ 隔离与相对路径 ../ 展开测试",
           "what_written": "使用 mock.patch.dict(os.environ, {'UNDECLARED_EXT': 'leak'}) 注入外部环境变量，验证合法内部引用（含 ${TAG} 级联引用与 ../common/setup.csh）正常解析，而引用未在 [env.vars] 声明的 ${UNDECLARED_EXT} 直接抛 ConfigError。",
           "what_does": "证明 db_config 完全屏蔽了当前终端的 shell 环境变量，只认 EMU_ROOT 与 [env.vars]。",
           "why_written": "复现不同工程师终端环境差异导致的构建不一致问题并在单测层面根治。"
         },
         {
-          "lines": "140-170",
+          "lines": "149-179",
           "title": "拒绝裸 $VAR 与畸形/未闭合 ${...} 语法",
           "what_written": "分别测试 $EMU_ROOT/s.csh，以及 ${1BAD}、${FOO-BAR}、${}、${FOO_${EMU_ROOT}}、${UNCLOSED 5 种非法占位符。",
           "what_does": "保证 PR #18 Review 中补齐的正则表达式与未闭合括号校验逻辑有回归护城河。",
@@ -2767,8 +2775,8 @@
       "id": "test_dbc-constraints_and_ondemand",
       "file": "tests/test_db_config.py",
       "symbol": "字段约束、按需校验与换行符尾注防御测试",
-      "start_line": 172,
-      "end_line": 335,
+      "start_line": 181,
+      "end_line": 344,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -2786,14 +2794,14 @@
       "summary": "批量验证路径/键名/布尔型整数防误判/tie_nets 展开后判空/重名模块/按需校验与 \\n 尾字符拦截。",
       "chunks": [
         {
-          "lines": "172-256",
+          "lines": "181-265",
           "title": "13 种典型非法配置参数表驱动测试",
           "what_written": "用一个 cases 元组列表一次性覆盖：相对 emu_root、[env.vars] 禁止 EMU_ROOT、XE_HOST 与 XE_HOST_FILE 互斥、[env.vars] 非法键名、max_workers=true、tie_nets 展开后为空或纯空格、wipe_modules 非法字符、模块缺 filelist 及重复模块名。",
           "what_does": "表驱动循环逐一写入临时 TOML 并断言精确的 ConfigError 正则。",
           "why_written": "表驱动测试结构紧凑，新增一种非法场景只需追加一行元组。"
         },
         {
-          "lines": "258-335",
+          "lines": "267-344",
           "title": "按命令分阶段按需校验与尾部 \\n 拦截",
           "what_written": "test_on_demand_validation 检验 release 不强求 [database].top、build --act ixcom 不强求 [[analysis.module]]；test_trailing_newline_in_name_rejected 验证 'dut\\n' 被 NAME_RE(\\A...\\Z) 拒绝。",
           "what_does": "确保不同阶段互不卡死（按需校验），同时防止正则 $ 放过尾部换行符导致生成带换行的非法目录名。",
@@ -2863,7 +2871,7 @@
       "file": "tests/test_render.py",
       "symbol": "test_render_all_13_templates_success()",
       "start_line": 90,
-      "end_line": 276,
+      "end_line": 312,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -2884,9 +2892,9 @@
           "why_written": "特别传入空字符串 '' 触发 {{ var | default('...', true) }} 分支，验证不会写出 '-module .sv' 这类残缺命令。"
         },
         {
-          "lines": "188-276",
+          "lines": "188-312",
           "title": "验证 ixcom_build、xrun_comp、sim.csh 与 run.tcl 双分支",
-          "what_written": "渲染 ixcom_build（分别覆盖 et3confg 优先覆盖 XE_HOST 与无 et3confg 回退 setenv XE_HOST）、xrun_comp、sim.csh（校验 -xmlibdirpath/-xmlibdirname hw_lib）以及 run.tcl（分别验证含/不含 tdf_file 与 tcl_file）。",
+          "what_written": "渲染 ixcom_build（分别覆盖 et3confg 优先覆盖 XE_HOST 与无 et3confg 回退 setenv XE_HOST）、xrun_comp、sim.csh（校验 db_path 前置检查、xeDebug -xmlibdirname hw_lib、-sv_lib 透传与 --input run.tcl）以及 run.tcl（分别验证含/不含 runtime_options 与 tdf_file、tcl_file，且固定先输出参数化的 debug <db_path> -session <session_name> / host <emu_host> 会话上下文，runtime_options 在 host 之后、tdf/tcl 之前渲染）。",
           "what_does": "确保所有编译与仿真脚本在完整配置和极简配置两种场景下都不含多余语法或遗漏参数。",
           "why_written": "覆盖每个关键 {% if %} / {% elif %} 模板分支，保证零死角。"
         }
@@ -2896,8 +2904,8 @@
       "id": "test_render-strict_file_isolation",
       "file": "tests/test_render.py",
       "symbol": "严格契约、StrictUndefined、文件落盘与环境隔离测试",
-      "start_line": 278,
-      "end_line": 416,
+      "start_line": 314,
+      "end_line": 448,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -2914,14 +2922,14 @@
       "summary": "验证缺/多键与未知模板拦截、Nested StrictUndefined、render_to_file 权限与错误零残留，以及 build_env_header_context 隔离。",
       "chunks": [
         {
-          "lines": "278-295",
+          "lines": "314-331",
           "title": "双向契约检查 + 关闭契约后的 StrictUndefined 兜底",
           "what_written": "测试缺字段 missing=、多字段 unexpected= 和未知模板报错；再令 strict_contracts=False，验证缺变量与 worklibs 元素缺 path 键依然被 StrictUndefined 拦住。",
           "what_does": "证明两层防线（键名契约 + Jinja2 StrictUndefined）各自独立生效。",
           "why_written": "防止未来某处临时跳过契约模式时退化成静默空值渲染。"
         },
         {
-          "lines": "297-416",
+          "lines": "333-448",
           "title": "render_to_file() 权限/换行检查及环境变量隔离测试",
           "what_written": "验证 executable=True 赋 0o111 可执行位（0o755）、文件不含 \\r\\n、executable=False 不可执行、报错路径连父目录都不创建；最后在 os.environ 注入虚假 EMU_ROOT 校验 build_env_header_context 不受影响且拒绝空白 stage_name。",
           "what_does": "锁定落盘原子性、脚本跨系统换行安全和彻底的环境变量隔离。",
@@ -3593,77 +3601,77 @@
     {
       "suite": "tests/test_db_config.py",
       "name": "test_load_example_ixcom_database_toml",
-      "lines": "27-45",
-      "scenario": "加载真实示例 examples/ixcom_database（无 .toml 后缀）并通过 build/sim/release 三项按需校验",
-      "expected": "8 段全部解析准确，路径与默认值符合预期且 3 条命令校验全通过"
+      "lines": "27-54",
+      "scenario": "加载真实示例 examples/ixcom_database（无 .toml 后缀）并通过 build/sim/release 三项按需校验，同时断言 [sim].runtime_options 固定 Runtime 配置行",
+      "expected": "8 段全部解析准确，路径、默认值与 [sim].runtime_options 配置行符合预期且 3 条命令校验全通过"
     },
     {
       "suite": "tests/test_db_config.py",
       "name": "test_missing_toml_file_raises_config_error",
-      "lines": "47-49",
+      "lines": "56-58",
       "scenario": "传入不存在的文件路径",
       "expected": "抛出 ConfigError（含 not found）"
     },
     {
       "suite": "tests/test_db_config.py",
       "name": "test_filename_stem_mismatch_rejected",
-      "lines": "51-59",
+      "lines": "60-68",
       "scenario": "文件名 expected_db.toml 与 [database].name = 'different_db' 不匹配（PR #17 规则）",
       "expected": "抛出 ConfigError（含 does not match）"
     },
     {
       "suite": "tests/test_db_config.py",
       "name": "test_emulator_active_required_on_load",
-      "lines": "61-72",
+      "lines": "70-81",
       "scenario": "加载期机台强校验（3 个子场景：缺 [emulator]、active=''、active 未在 machines 中定义）",
       "expected": "3 个子场景均在 load_db_config 阶段立刻抛出 ConfigError"
     },
     {
       "suite": "tests/test_db_config.py",
       "name": "test_unknown_top_section_and_unknown_key_rejected",
-      "lines": "74-90",
+      "lines": "83-99",
       "scenario": "白名单拦截：未知顶层段 [bogus] 与 [database] 内未知键 legacy_flag",
       "expected": "均抛出 ConfigError 并明确指出多余段名或键名"
     },
     {
       "suite": "tests/test_db_config.py",
       "name": "test_strict_env_isolation_and_var_expansion",
-      "lines": "92-138",
+      "lines": "101-147",
       "scenario": "../ 路径折叠 + [env.vars] 链式引用 + 向 os.environ 注入 UNDECLARED_EXT 验证隔离",
       "expected": "内部变量正常展开规范化；引用未声明外部 os.environ 变量报错 undefined variable"
     },
     {
       "suite": "tests/test_db_config.py",
       "name": "test_bare_dollar_var_rejected",
-      "lines": "140-147",
+      "lines": "149-156",
       "scenario": "配置路径使用裸 $EMU_ROOT/s.csh",
       "expected": "抛出 ConfigError（提示 bare variable syntax）"
     },
     {
       "suite": "tests/test_db_config.py",
       "name": "test_malformed_and_unclosed_brace_var_rejected",
-      "lines": "149-170",
+      "lines": "158-179",
       "scenario": "5 种畸形/未闭合变量语法：${1BAD} / ${FOO-BAR} / ${} / ${FOO_${EMU_ROOT}} / ${UNCLOSED",
       "expected": "全部抛出 ConfigError（malformed/unclosed variable syntax）"
     },
     {
       "suite": "tests/test_db_config.py",
       "name": "test_env_constraints_and_type_checks",
-      "lines": "172-256",
+      "lines": "181-265",
       "scenario": "13 个约束与类型安检子场景：相对 emu_root / vars 重复定义 EMU_ROOT / 同时设 XE_HOST 与 XE_HOST_FILE / [env.vars] 非法键名(1BAD/FOO-BAR/A B) / max_workers=true / tie_nets 缺元素或经 ${EMPTY}/${SPACE} 展开为空 / wipe_modules 含点号 / 模块无 filelist / 模块名重名 dut",
       "expected": "13 个子场景全部精准抛出各自对应的 ConfigError"
     },
     {
       "suite": "tests/test_db_config.py",
       "name": "test_on_demand_validation",
-      "lines": "258-315",
+      "lines": "267-324",
       "scenario": "validate_for_command 按需校验：无 top/module 仅配 release，以及仅有 top 无 module/release",
       "expected": "每条命令只拦截自身真正缺失的字段，无关字段绝不误拦"
     },
     {
       "suite": "tests/test_db_config.py",
       "name": "test_trailing_newline_in_name_rejected",
-      "lines": "317-331",
+      "lines": "326-340",
       "scenario": "标识符含尾部换行符（validate_name('test', 'dut\\n') 及 TOML 中 name='dut\\n'）",
       "expected": "均被 \\A...\\Z + fullmatch 拒绝并抛出 ConfigError"
     },
@@ -3706,8 +3714,8 @@
       "suite": "tests/test_render.py",
       "name": "test_render_all_13_templates_success",
       "lines": "",
-      "scenario": "逐一渲染全部 13 个模板（含 default(..., true) 空串回退、et3confg 覆写 XE_HOST、run.tcl 可选段）",
-      "expected": "全部渲染成功且生成的 tcsh/QEL/Tcl/stubConfig 关键字完全符合 WXE 25.08 规范"
+      "scenario": "逐一渲染全部 13 个模板（含 default(..., true) 空串回退、et3confg 覆写 XE_HOST、run.tcl 参数化 debug <db_path> -session <session_name>/host <emu_host>、[sim].runtime_options 固定配置与可选段）",
+      "expected": "全部渲染成功且生成的 tcsh/QEL/Tcl/stubConfig 关键字完全符合 WXE 25.08 规范，run.tcl 先输出 debug/host 并随后渲染 runtime_options 固定配置行"
     },
     {
       "suite": "tests/test_render.py",
