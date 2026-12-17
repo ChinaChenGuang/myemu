@@ -51,7 +51,7 @@ SECTION_KEYS: dict[str, frozenset[str]] = {
         }
     ),
     "xrun": frozenset({"opts", "cpp_files"}),
-    "sim": frozenset({"tcl_file", "tdf_file", "opts"}),
+    "sim": frozenset({"tcl_file", "tdf_file", "runtime_options", "opts"}),
     "release": frozenset({"dest_dir", "db_prefix", "include", "exclude"}),
 }
 
@@ -150,6 +150,7 @@ class SimSection:
 
     tcl_file: str = ""
     tdf_file: str = ""
+    runtime_options: list[str] = field(default_factory=list)
     opts: list[str] = field(default_factory=list)
 
 
@@ -617,8 +618,14 @@ def _parse_sim(
     tdf_file = _resolve_optional_path(
         _as_str(data, "tdf_file", "sim"), emu_root, env_table, "[sim].tdf_file"
     )
+    runtime_options = [
+        _expand_vars(line, env_table, "[sim].runtime_options")
+        for line in _as_str_list(data, "runtime_options", "sim")
+    ]
     opts = [_expand_vars(opt, env_table, "[sim].opts") for opt in _as_str_list(data, "opts", "sim")]
-    return SimSection(tcl_file=tcl_file, tdf_file=tdf_file, opts=opts)
+    return SimSection(
+        tcl_file=tcl_file, tdf_file=tdf_file, runtime_options=runtime_options, opts=opts
+    )
 
 
 def _parse_release(

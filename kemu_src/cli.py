@@ -21,7 +21,7 @@ def format_help_text() -> str:
         "Commands:\n"
         "  help     Show usage and canonical examples\n"
         "  build    Compile database (analysis / ixcom / xrun / all)\n"
-        "  sim      Run SA simulation via xrun -R -xeDebug\n"
+        "  sim      Run SA simulation via xeDebug\n"
         "  release  Package database into tar.gz or timestamped DB directory\n\n"
         "Examples:\n"
         "  kemu build --db examples/ixcom_database --comdir com --act all [--gen-only]\n"
