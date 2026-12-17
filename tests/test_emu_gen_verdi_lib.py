@@ -413,19 +413,19 @@ class TestEmuGenVerdiLib(unittest.TestCase):
                         "[analysis]",
                         "max_workers = 2",
                         "define_list = ['GLOBAL_DEF']",
-                        "vlog_opts = ['-timescale 1ns/1ps']",
+                        "vlog_opts = ['-timescale 1ns/1ps', '-incdir cfg/global_inc']",
                         "vhdl_opts = ['-v93']",
                         "[[analysis.module]]",
                         "name = 'vhd_only'",
                         "worklib = 'vhd_lib'",
                         "vhdl_filelist = ['rtl/vhd_a.f', 'rtl/vhd_b.f']",
-                        "vhdl_opts = ['-relax']",
+                        "vhdl_opts = ['-relax', '-v2008']",
                         "[[analysis.module]]",
                         "name = 'vlog_only'",
                         "worklib = 'vlog_lib'",
                         "verilog_filelist = ['rtl/vlog_a.f', 'rtl/vlog_b.f']",
                         "define_list = ['MOD_DEF']",
-                        "vlog_opts = ['-incdir ${CFG}/inc', '+max_error_count+1000']",
+                        "vlog_opts = ['-incdir ${CFG}/inc', '-debug_access+all']",
                     ]
                 )
                 + "\n",
@@ -455,7 +455,7 @@ class TestEmuGenVerdiLib(unittest.TestCase):
                 ["verdi_lib_vhd_only_vhdl.csh", "verdi_lib_vlog_only_verilog.csh"],
             )
             for (cmd, cwd, capture_log), result in zip(calls, results):
-                self.assertEqual(cmd[0], "tcsh")
+                self.assertEqual(cmd, ["tcsh", "-f", str(result.job.script_path)])
                 self.assertEqual(cwd, workdir)
                 self.assertEqual(capture_log, result.job.log_path)
                 self.assertEqual(result.returncode, 0)
@@ -475,31 +475,61 @@ class TestEmuGenVerdiLib(unittest.TestCase):
             self.assertIn(f"cd '{workdir}'", vhd)
             self.assertIn("mkdir -p verdi_lib", vhd)
             self.assertIn("vhdlcom \\\n", vhd)
-            self.assertIn("  -work verdi_lib/vhd_lib \\\n", vhd)
-            self.assertIn("  -v93 \\\n", vhd)
-            self.assertIn("  -relax \\\n", vhd)
-            self.assertIn(f"  -f {root / 'rtl' / 'vhd_a.f'} \\\n", vhd)
-            self.assertIn(f"  -f {root / 'rtl' / 'vhd_b.f'}\n", vhd)
+            self.assertIn("  -work 'verdi_lib/vhd_lib' \\\n", vhd)
+            self.assertIn(f"  -f '{root / 'rtl' / 'vhd_a.f'}' \\\n", vhd)
+            self.assertIn(f"  -f '{root / 'rtl' / 'vhd_b.f'}'\n", vhd)
             self.assertNotIn("+define+", vhd)
+            self.assertNotIn("+max_error_count", vhd)
+            for ignored_opt in ("-v93", "-relax", "-v2008"):
+                self.assertNotIn(ignored_opt, vhd)
             self.assertLess(vhd.index("vhd_a.f"), vhd.index("vhd_b.f"))
 
             vlog_script_path = workdir / "verdi_lib_vlog_only_verilog.csh"
             vlog = vlog_script_path.read_text(encoding="utf-8")
             self.assertIn("vericom -sv \\\n", vlog)
-            self.assertIn("  -work verdi_lib/vlog_lib \\\n", vlog)
-            self.assertIn("  +define+GLOBAL_DEF \\\n", vlog)
-            self.assertIn("  +define+MOD_DEF \\\n", vlog)
-            self.assertIn("  -timescale 1ns/1ps \\\n", vlog)
-            self.assertIn("  -incdir cfg/inc \\\n", vlog)
-            self.assertIn("  +max_error_count+1000 \\\n", vlog)
-            self.assertIn(f"  -f {root / 'rtl' / 'vlog_a.f'} \\\n", vlog)
-            self.assertIn(f"  -f {root / 'rtl' / 'vlog_b.f'}\n", vlog)
+            self.assertIn("  -work 'verdi_lib/vlog_lib' \\\n", vlog)
+            self.assertIn("  '+define+GLOBAL_DEF' \\\n", vlog)
+            self.assertIn("  '+define+MOD_DEF' \\\n", vlog)
+            self.assertIn(f"  -f '{root / 'rtl' / 'vlog_a.f'}' \\\n", vlog)
+            self.assertIn(f"  -f '{root / 'rtl' / 'vlog_b.f'}' \\\n", vlog)
+            self.assertIn("  +max_error_count+1000\n", vlog)
+            self.assertEqual(vlog.count("+max_error_count+1000"), 1)
+            for ignored_opt in ("-timescale", "-incdir", "-debug_access"):
+                self.assertNotIn(ignored_opt, vlog)
             self.assertLess(vlog.index("GLOBAL_DEF"), vlog.index("MOD_DEF"))
+            self.assertLess(vlog.index("vlog_b.f"), vlog.index("+max_error_count+1000"))
 
             for script_path in (vhd_script_path, vlog_script_path):
                 mode = stat.S_IMODE(script_path.stat().st_mode)
                 self.assertEqual(mode & 0o111, 0o111)
                 self.assertEqual(script_path.read_bytes().count(b"\r\n"), 0)
+
+            host_toml = root / "host_db.toml"
+            host_toml.write_text(
+                "\n".join(
+                    [
+                        "[database]",
+                        "name = 'host_db'",
+                        "[env]",
+                        f"emu_root = '{root}'",
+                        "[env.vars]",
+                        "XE_HOST = 'emu_z2'",
+                        "[analysis]",
+                        "[[analysis.module]]",
+                        "name = 'm'",
+                        "verilog_filelist = ['rtl/v.f']",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            host_inputs = tool.load_verdi_inputs(str(host_toml))
+            host_script = tool.render_compile_script(
+                host_inputs, host_inputs.modules[0], "verilog", workdir
+            )
+            self.assertIn("unsetenv XE_HOST_FILE\n", host_script)
+            self.assertNotIn("unsetenv XE_HOST\n", host_script)
+            self.assertIn("setenv XE_HOST 'emu_z2'", host_script)
 
     def test_run_verdi_lib_parallel_groups_serial_within_worklib_and_failure_isolation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -515,21 +545,29 @@ class TestEmuGenVerdiLib(unittest.TestCase):
                         "[analysis]",
                         "max_workers = 2",
                         "[[analysis.module]]",
-                        "name = 'mod_a1'",
+                        "name = 'vhdl_a1'",
                         "worklib = 'lib_a'",
-                        "verilog_filelist = ['rtl/a1.f']",
+                        "vhdl_filelist = ['rtl/vhdl_a1.f']",
                         "[[analysis.module]]",
-                        "name = 'mod_a2'",
+                        "name = 'vhdl_b1'",
                         "worklib = 'lib_b'",
-                        "verilog_filelist = ['rtl/a2.f']",
+                        "vhdl_filelist = ['rtl/vhdl_b1.f']",
                         "[[analysis.module]]",
-                        "name = 'mod_a2_same_lib'",
+                        "name = 'vhdl_a2'",
                         "worklib = 'lib_a'",
-                        "vhdl_filelist = ['rtl/a2.f']",
+                        "vhdl_filelist = ['rtl/vhdl_a2.f']",
                         "[[analysis.module]]",
-                        "name = 'mod_b1'",
+                        "name = 'vlog_b1'",
                         "worklib = 'lib_b'",
-                        "verilog_filelist = ['rtl/b1.f']",
+                        "verilog_filelist = ['rtl/vlog_b1.f']",
+                        "[[analysis.module]]",
+                        "name = 'vlog_a1'",
+                        "worklib = 'lib_a'",
+                        "verilog_filelist = ['rtl/vlog_a1.f']",
+                        "[[analysis.module]]",
+                        "name = 'vlog_b2'",
+                        "worklib = 'lib_b'",
+                        "verilog_filelist = ['rtl/vlog_b2.f']",
                     ]
                 )
                 + "\n",
@@ -538,49 +576,100 @@ class TestEmuGenVerdiLib(unittest.TestCase):
             inputs = tool.load_verdi_inputs(str(toml_path))
             workdir = root / "com" / "par_db"
 
-            barrier = threading.Barrier(2, timeout=5.0)
+            vhdl_barrier = threading.Barrier(2, timeout=5.0)
+            vlog_barrier = threading.Barrier(2, timeout=5.0)
             events: list[str] = []
             lock = threading.Lock()
+            all_vhdl = {
+                "verdi_lib_vhdl_a1_vhdl.csh",
+                "verdi_lib_vhdl_a2_vhdl.csh",
+                "verdi_lib_vhdl_b1_vhdl.csh",
+            }
+            all_vlog = {
+                "verdi_lib_vlog_a1_verilog.csh",
+                "verdi_lib_vlog_b1_verilog.csh",
+                "verdi_lib_vlog_b2_verilog.csh",
+            }
+            vhdl_barrier_scripts = {
+                "verdi_lib_vhdl_a1_vhdl.csh",
+                "verdi_lib_vhdl_b1_vhdl.csh",
+            }
+            vlog_barrier_scripts = {
+                "verdi_lib_vlog_a1_verilog.csh",
+                "verdi_lib_vlog_b1_verilog.csh",
+            }
 
-            def barrier_exec(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
+            def phase_exec(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
                 script_name = Path(cmd[-1]).name
-                if script_name in {
-                    "verdi_lib_mod_a1_verilog.csh",
-                    "verdi_lib_mod_b1_verilog.csh",
-                }:
-                    barrier.wait()
+                if script_name in vhdl_barrier_scripts:
+                    vhdl_barrier.wait()
+                elif script_name in vlog_barrier_scripts:
+                    vlog_barrier.wait()
                 with lock:
                     events.append(script_name)
                 return 0
 
-            results = tool.run_verdi_lib(inputs, workdir, executor=barrier_exec)
-            self.assertEqual(len(results), 4)
+            results = tool.run_verdi_lib(inputs, workdir, executor=phase_exec)
+            self.assertEqual(len(results), 6)
+            self.assertEqual(len([name for name in events if name in all_vhdl]), 3)
+            self.assertEqual(len([name for name in events if name in all_vlog]), 3)
             self.assertLess(
-                events.index("verdi_lib_mod_a1_verilog.csh"),
-                events.index("verdi_lib_mod_a2_same_lib_vhdl.csh"),
+                max(events.index(name) for name in all_vhdl),
+                min(events.index(name) for name in all_vlog),
+            )
+            self.assertLess(
+                events.index("verdi_lib_vhdl_a1_vhdl.csh"),
+                events.index("verdi_lib_vhdl_a2_vhdl.csh"),
+            )
+            self.assertLess(
+                events.index("verdi_lib_vlog_b1_verilog.csh"),
+                events.index("verdi_lib_vlog_b2_verilog.csh"),
             )
 
-            seen_on_fail: list[str] = []
+            vhdl_fail_seen: list[str] = []
 
-            def fail_a1_exec(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
+            def fail_vhdl_exec(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
                 script_name = Path(cmd[-1]).name
                 with lock:
-                    seen_on_fail.append(script_name)
-                if script_name == "verdi_lib_mod_a1_verilog.csh":
+                    vhdl_fail_seen.append(script_name)
+                if script_name == "verdi_lib_vhdl_a1_vhdl.csh":
                     return 4
                 return 0
 
             with self.assertRaises(tool.ToolError) as ctx:
-                tool.run_verdi_lib(inputs, workdir, executor=fail_a1_exec)
+                tool.run_verdi_lib(inputs, workdir, executor=fail_vhdl_exec)
             message = str(ctx.exception)
             self.assertIn("1 verdi_lib compile job(s) failed", message)
-            self.assertIn("mod_a1/verilog", message)
+            self.assertIn("vhdl_a1/vhdl", message)
             self.assertIn("worklib=lib_a", message)
             self.assertIn("rc=4", message)
-            self.assertIn("verdi_lib_mod_a1_verilog.run.log", message)
-            self.assertIn("verdi_lib_mod_a2_verilog.csh", seen_on_fail)
-            self.assertIn("verdi_lib_mod_b1_verilog.csh", seen_on_fail)
-            self.assertNotIn("verdi_lib_mod_a2_same_lib_vhdl.csh", seen_on_fail)
+            self.assertIn("verdi_lib_vhdl_a1_vhdl.run.log", message)
+            self.assertIn("verdi_lib_vhdl_b1_vhdl.csh", vhdl_fail_seen)
+            self.assertNotIn("verdi_lib_vhdl_a2_vhdl.csh", vhdl_fail_seen)
+            self.assertFalse(any(name.endswith("_verilog.csh") for name in vhdl_fail_seen))
+
+            vlog_fail_seen: list[str] = []
+
+            def fail_vlog_exec(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
+                script_name = Path(cmd[-1]).name
+                with lock:
+                    vlog_fail_seen.append(script_name)
+                if script_name == "verdi_lib_vlog_b1_verilog.csh":
+                    return 5
+                return 0
+
+            with self.assertRaises(tool.ToolError) as ctx:
+                tool.run_verdi_lib(inputs, workdir, executor=fail_vlog_exec)
+            message = str(ctx.exception)
+            self.assertIn("1 verdi_lib compile job(s) failed", message)
+            self.assertIn("vlog_b1/verilog", message)
+            self.assertIn("worklib=lib_b", message)
+            self.assertIn("rc=5", message)
+            self.assertIn("verdi_lib_vlog_b1_verilog.run.log", message)
+            for name in all_vhdl:
+                self.assertIn(name, vlog_fail_seen)
+            self.assertIn("verdi_lib_vlog_a1_verilog.csh", vlog_fail_seen)
+            self.assertNotIn("verdi_lib_vlog_b2_verilog.csh", vlog_fail_seen)
 
     def test_run_verdi_lib_io_and_executor_failure_handling(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -637,7 +726,7 @@ class TestEmuGenVerdiLib(unittest.TestCase):
             with self.assertRaises(tool.ToolError) as ctx:
                 tool.run_verdi_lib(inputs, root / "com" / "io_db_raise", executor=raising_exec)
             message = str(ctx.exception)
-            self.assertIn("2 verdi_lib compile job(s) failed", message)
+            self.assertIn("1 verdi_lib compile job(s) failed", message)
             self.assertIn("error=launch boom", message)
 
             with self.assertRaisesRegex(tool.ToolError, "Unsupported Verdi compile language"):
@@ -680,7 +769,7 @@ class TestEmuGenVerdiLib(unittest.TestCase):
             self.assertIn("Generated 1 Verdi library compile job(s)", err_buf.getvalue())
             mocked_exec.assert_called_once()
             cmd, cwd, capture_log = mocked_exec.call_args.args
-            self.assertEqual(cmd, ["tcsh", str(workdir / "verdi_lib_m1_verilog.csh")])
+            self.assertEqual(cmd, ["tcsh", "-f", str(workdir / "verdi_lib_m1_verilog.csh")])
             self.assertEqual(cwd, workdir)
             self.assertEqual(capture_log, workdir / "verdi_lib_m1_verilog.run.log")
 
@@ -807,7 +896,7 @@ class TestEmuGenVerdiLib(unittest.TestCase):
             self.assertEqual(vhdl_lines[2], "test_env=from_toml")
             self.assertEqual(
                 vhdl_lines[3],
-                f"args=-work|verdi_lib/vhdl_lib|-v93|-f|{root / 'rtl' / 'a.f'}|"
+                f"args=-work|verdi_lib/vhdl_lib|-f|{root / 'rtl' / 'a.f'}|"
                 f"-f|{root / 'rtl' / 'b.f'}|",
             )
 
@@ -817,8 +906,8 @@ class TestEmuGenVerdiLib(unittest.TestCase):
             self.assertEqual(vlog_lines[2], "test_env=from_toml")
             self.assertEqual(
                 vlog_lines[3],
-                f"args=-sv|-work|verdi_lib/vlog_lib|+define+D1|-timescale|1ns/1ps|"
-                f"-f|{root / 'rtl' / 'v.f'}|",
+                f"args=-sv|-work|verdi_lib/vlog_lib|+define+D1|"
+                f"-f|{root / 'rtl' / 'v.f'}|+max_error_count+1000|",
             )
 
     def test_executable_help_smoke(self) -> None:

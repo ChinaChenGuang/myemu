@@ -3,11 +3,12 @@
 
 Maps the project reference Makefile `lib` / `lib_vhdl` targets onto
 `[env]` + `[analysis]` + `[[analysis.module]]`:
-- `vhdl_filelist` -> `vhdlcom -work verdi_lib/<worklib> ... -f <filelist>`
-- `verilog_filelist` -> `vericom -sv -work verdi_lib/<worklib> ... -f <filelist>`
+- `vhdl_filelist` -> `vhdlcom -work verdi_lib/<worklib> -f <filelist>`
+- `verilog_filelist` -> `vericom -sv -work verdi_lib/<worklib> +define+<macro>... -f <filelist> +max_error_count+1000`
 - `[analysis].define_list` + module `define_list` -> `+define+<macro>` for `vericom`
-- `[analysis].vhdl_opts` / `vlog_opts` + module overrides -> extra compiler args
-- `[analysis].max_workers` -> cross-worklib parallelism; same worklib runs serially
+- `[analysis].vlog_opts` / `vhdl_opts` and module overrides are validated but not forwarded
+- `[analysis].max_workers` -> per-phase cross-worklib parallelism; all VHDL jobs run before all
+  Verilog/SV jobs, and same-worklib jobs run serially
 
 Generated scripts use `#!/usr/bin/env tcsh`, `setenv`/`source` headers with strict
 TOML-only environment isolation, and output under `<comdir>/<db_name>/verdi_lib`.
@@ -18,7 +19,6 @@ from __future__ import annotations
 import argparse
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -448,14 +448,12 @@ def render_compile_script(
             raise ToolError(f"Module '{module.name}' has no vhdl_filelist")
         tool_name = "vhdlcom"
         define_list: list[str] = []
-        opts = [*inputs.vhdl_opts, *module.vhdl_opts]
         filelists = module.vhdl_filelists
     elif language == "verilog":
         if not module.verilog_filelists:
             raise ToolError(f"Module '{module.name}' has no verilog_filelist")
         tool_name = "vericom -sv"
         define_list = [*inputs.define_list, *module.define_list]
-        opts = [*inputs.vlog_opts, *module.vlog_opts]
         filelists = module.verilog_filelists
     else:
         raise ToolError(f"Unsupported Verdi compile language: '{language}'")
@@ -469,6 +467,8 @@ def render_compile_script(
     ]
     if "XE_HOST_FILE" in inputs.env_vars:
         lines.append("unsetenv XE_HOST")
+    elif "XE_HOST" in inputs.env_vars:
+        lines.append("unsetenv XE_HOST_FILE")
     for key, val in inputs.env_vars.items():
         if key != "EMU_ROOT":
             lines.append(f"setenv {key} {_quote_tcsh(val)}")
@@ -486,13 +486,13 @@ def render_compile_script(
         ]
     )
 
-    arg_lines = [f"-work {shlex.quote(f'verdi_lib/{module.worklib}')}"]
+    arg_lines = [f"-work {_quote_tcsh(f'verdi_lib/{module.worklib}')}"]
     for macro in define_list:
-        arg_lines.append(shlex.quote(f"+define+{macro}"))
-    for opt in opts:
-        arg_lines.append(opt.strip())
+        arg_lines.append(_quote_tcsh(f"+define+{macro}"))
     for filelist in filelists:
-        arg_lines.append(f"-f {shlex.quote(filelist)}")
+        arg_lines.append(f"-f {_quote_tcsh(filelist)}")
+    if language == "verilog":
+        arg_lines.append("+max_error_count+1000")
 
     lines.append(f"{tool_name} \\")
     for idx, arg_line in enumerate(arg_lines):
@@ -533,38 +533,42 @@ def _prepare_output_dir(workdir: Path) -> Path:
     return verdi_dir
 
 
-def _prepare_compile_jobs(inputs: VerdiInputs, workdir: Path) -> list[list[CompileJob]]:
-    """Render scripts and group jobs by worklib in config order."""
-    groups: dict[str, list[CompileJob]] = {}
+def _prepare_compile_jobs(
+    inputs: VerdiInputs, workdir: Path
+) -> tuple[list[list[CompileJob]], list[list[CompileJob]]]:
+    """Render scripts and group VHDL/Verilog jobs by worklib in config order."""
+    phase_groups: dict[str, dict[str, list[CompileJob]]] = {"vhdl": {}, "verilog": {}}
     for module in inputs.modules:
-        module_jobs: list[CompileJob] = []
         if module.vhdl_filelists:
-            module_jobs.append(
-                CompileJob(
-                    module_name=module.name,
-                    worklib=module.worklib,
-                    language="vhdl",
-                    script_path=workdir / f"verdi_lib_{module.name}_vhdl.csh",
-                    log_path=workdir / f"verdi_lib_{module.name}_vhdl.run.log",
-                )
+            job = CompileJob(
+                module_name=module.name,
+                worklib=module.worklib,
+                language="vhdl",
+                script_path=workdir / f"verdi_lib_{module.name}_vhdl.csh",
+                log_path=workdir / f"verdi_lib_{module.name}_vhdl.run.log",
             )
-        if module.verilog_filelists:
-            module_jobs.append(
-                CompileJob(
-                    module_name=module.name,
-                    worklib=module.worklib,
-                    language="verilog",
-                    script_path=workdir / f"verdi_lib_{module.name}_verilog.csh",
-                    log_path=workdir / f"verdi_lib_{module.name}_verilog.run.log",
-                )
-            )
-        for job in module_jobs:
             _write_script(
                 job.script_path,
                 render_compile_script(inputs, module, job.language, workdir),
             )
-            groups.setdefault(module.worklib, []).append(job)
-    return list(groups.values())
+            phase_groups["vhdl"].setdefault(module.worklib, []).append(job)
+        if module.verilog_filelists:
+            job = CompileJob(
+                module_name=module.name,
+                worklib=module.worklib,
+                language="verilog",
+                script_path=workdir / f"verdi_lib_{module.name}_verilog.csh",
+                log_path=workdir / f"verdi_lib_{module.name}_verilog.run.log",
+            )
+            _write_script(
+                job.script_path,
+                render_compile_script(inputs, module, job.language, workdir),
+            )
+            phase_groups["verilog"].setdefault(module.worklib, []).append(job)
+    return (
+        list(phase_groups["vhdl"].values()),
+        list(phase_groups["verilog"].values()),
+    )
 
 
 def _exec_command(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
@@ -586,9 +590,9 @@ def _exec_command(cmd: list[str], cwd: Path | None, capture_log: Path | None) ->
 def _run_one_job(
     job: CompileJob, workdir: Path, executor: CommandExecutor | None
 ) -> CompileResult:
-    """Run one compile job via `tcsh <script>` and convert launch errors to a failed result."""
+    """Run one compile job via `tcsh -f <script>` and convert launch errors to a failed result."""
     active_executor = executor or _exec_command
-    cmd = ["tcsh", str(job.script_path)]
+    cmd = ["tcsh", "-f", str(job.script_path)]
     try:
         returncode = active_executor(cmd, workdir, job.log_path)
     except (OSError, ToolError) as exc:
@@ -617,7 +621,7 @@ def _run_worklib_groups(
     max_workers: int,
     executor: CommandExecutor | None,
 ) -> list[CompileResult]:
-    """Execute worklib groups concurrently (bounded by `max_workers`) and aggregate failures."""
+    """Execute one phase's worklib groups concurrently (bounded by `max_workers`) and aggregate failures."""
     if not groups:
         return []
     workers = min(max_workers, len(groups))
@@ -651,10 +655,14 @@ def run_verdi_lib(
     *,
     executor: CommandExecutor | None = None,
 ) -> list[CompileResult]:
-    """Reset `verdi_lib`, render tcsh scripts, and compile every module group."""
+    """Reset `verdi_lib`, render tcsh scripts, and run VHDL then Verilog phases."""
     _prepare_output_dir(workdir)
-    groups = _prepare_compile_jobs(inputs, workdir)
-    return _run_worklib_groups(groups, workdir, inputs.max_workers, executor)
+    vhdl_groups, verilog_groups = _prepare_compile_jobs(inputs, workdir)
+    results = _run_worklib_groups(vhdl_groups, workdir, inputs.max_workers, executor)
+    results.extend(
+        _run_worklib_groups(verilog_groups, workdir, inputs.max_workers, executor)
+    )
+    return results
 
 
 def build_parser() -> argparse.ArgumentParser:

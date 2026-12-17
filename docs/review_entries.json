@@ -3276,7 +3276,7 @@
         {
           "lines": "1-108",
           "title": "工具职责说明、白名单常量、异常与数据类",
-          "what_written": "模块文档把 Makefile `lib`/`lib_vhdl` 目标映射到 database.toml 的 [env]+[analysis]+[[analysis.module]]；定义 8-Section 顶层白名单与各段合法键集合、${VAR} 校验正则、ConfigError/ToolError，以及模块配置、输入汇总、编译任务和运行结果数据类。",
+          "what_written": "模块文档把 Makefile `lib`/`lib_vhdl` 目标映射到 database.toml 的 [env]+[analysis]+[[analysis.module]]，明确 vhdlcom/vericom 固定命令骨架、VHDL 先于 Verilog 的两阶段顺序，以及 vlog_opts/vhdl_opts 仅校验不透传；定义 8-Section 顶层白名单与各段合法键集合、${VAR} 校验正则、ConfigError/ToolError，以及模块配置、输入汇总、编译任务和运行结果数据类。",
           "what_does": "为独立脚本提供与 kemu 核心规范一致的严格配置骨架，并用不可变数据类在解析、渲染、调度各阶段之间传递契约。",
           "why_written": "tools/ 工具不导入 kemu_src，需要自带精简但严格的数据结构与错误边界，同时保持不含任何 Palladium 未核验参数。"
         }
@@ -3326,12 +3326,12 @@
         "环境隔离",
         "analysis.module"
       ],
-      "summary": "按项目规范解析 [database]、[env]/[env.vars] 与 [analysis]/[[analysis.module]]，校验文件名主干及未消费字段类型/变量语法并生成 VerdiInputs。",
+      "summary": "按项目规范解析 [database]、[env]/[env.vars] 与 [analysis]/[[analysis.module]]，校验文件名主干以及 vlog_opts/vhdl_opts 的类型/${VAR} 语法（仅保留校验但不参与编译命令渲染），生成 VerdiInputs。",
       "chunks": [
         {
           "lines": "231-380",
           "title": "[env]/[database] 校验、变量顺序展开与 analysis 模块解析",
-          "what_written": "_load_env_and_database 校验绝对 emu_root、EMU_ROOT 冲突、XE_HOST/XE_HOST_FILE 互斥、vars 键名与链式展开，并在变量表建立后解析 setup_scripts 及校验 bsub/queues/bsub_opts/top；_parse_analysis 校验 max_workers>=1、default_libmaprc 变量语法与全局选项/宏，逐模块校验唯一 name、worklib 默认同名、至少一个 filelist 以及模块级追加配置。",
+          "what_written": "_load_env_and_database 校验绝对 emu_root、EMU_ROOT 冲突、XE_HOST/XE_HOST_FILE 互斥、vars 键名与链式展开，并在变量表建立后解析 setup_scripts 及校验 bsub/queues/bsub_opts/top；_parse_analysis 校验 max_workers>=1、default_libmaprc 变量语法与全局/模块 define_list，同时保留 vlog_opts/vhdl_opts 的类型与 ${VAR} 展开校验，逐模块校验唯一 name、worklib 默认同名和至少一个 filelist。",
           "what_does": "把完整 database.toml 的使用子集收敛为强类型 VerdiInputs，同时允许未消费的合法 Section 存在（顶层仍做 8-Section 白名单）。",
           "why_written": "与 kemu_src/db_config.py 的字段语义保持一致，避免工具成为绕过规范的第二套宽松解析器。"
         },
@@ -3361,14 +3361,14 @@
         "verdi_lib",
         "脚本渲染"
       ],
-      "summary": "解析 <comdir>/<db_name>，渲染带严格 env header 的 vhdlcom/vericom tcsh 脚本，并安全重置 verdi_lib 目录。",
+      "summary": "解析 <comdir>/<db_name>，渲染带严格 env header 与固定命令骨架的 vhdlcom/vericom tcsh 脚本，并安全重置 verdi_lib 目录。",
       "chunks": [
         {
           "lines": "420-510",
           "title": "工作目录解析、tcsh 引号转义与 vhdlcom/vericom 命令生成",
-          "what_written": "resolve_verdi_workdir 基于 emu_root 解析相对/变量/绝对 --comdir 并拼上 db_name；_quote_tcsh 单引号转义字面值；render_compile_script 输出 #!/usr/bin/env tcsh 头部（setenv EMU_ROOT/[env.vars]、source setup_scripts、cd workdir、每步 $status 检查）及 vhdlcom 或 vericom -sv 命令，按全局在前模块在后拼接 define_list/opts/filelists。",
-          "what_does": "生成工程师可直接阅读和重跑的 tcsh 脚本：VHDL 只传 vhdl_opts，Verilog 固定 -sv 并包含 +define+ 宏、vlog_opts 与多个 -f。",
-          "why_written": "对齐 Makefile lib 目标的 verdi_lib/<worklib> 布局，同时保持 KEMU 的 tcsh 与环境隔离硬约束。"
+          "what_written": "resolve_verdi_workdir 基于 emu_root 解析相对/变量/绝对 --comdir 并拼上 db_name；_quote_tcsh 用单引号转义所有动态值；render_compile_script 输出 #!/usr/bin/env tcsh 头部（setenv EMU_ROOT/[env.vars]、XE_HOST_FILE 时 unsetenv XE_HOST，XE_HOST 时对称 unsetenv XE_HOST_FILE、source setup_scripts、cd workdir、每步 $status 检查），并渲染固定骨架：vhdlcom -work <quoted verdi_lib/worklib> -f <quoted filelist> 与 vericom -sv -work <quoted> '+define+<macro>' -f <quoted filelist> +max_error_count+1000；vlog_opts/vhdl_opts 被显式忽略不透传。",
+          "what_does": "生成工程师可直接阅读和重跑的 tcsh 脚本：VHDL 与 Verilog 命令骨架固定，宏与 filelist 全部经 _quote_tcsh 引用，并对称清理互斥的 XE_HOST/XE_HOST_FILE 环境变量。",
+          "why_written": "对齐 Makefile lib 目标并彻底隔离 Cadence vlan/vhan 专有参数，避免真实配置下 Synopsys vericom/vhdlcom 因不兼容选项报错；同时保持 KEMU 的 tcsh 与环境隔离硬约束。"
         },
         {
           "lines": "511-535",
@@ -3384,7 +3384,7 @@
       "file": "tools/emu_gen_verdi_lib",
       "symbol": "_prepare_compile_jobs() / _run_worklib_groups() / run_verdi_lib()",
       "start_line": 536,
-      "end_line": 659,
+      "end_line": 667,
       "stage": "L5 · 独立集群工具 (tools/emu_gen_verdi_lib)",
       "depth": 1,
       "calls": [
@@ -3397,21 +3397,21 @@
         "故障隔离",
         "tcsh 执行"
       ],
-      "summary": "按 worklib 分组编译任务，组间按 max_workers 并发、组内串行首错短路，并通过 `tcsh <script>` 执行与汇总失败。",
+      "summary": "按语言阶段与 worklib 分组编译任务：先全部 VHDL 后全部 Verilog/SV，阶段内跨 worklib 按 max_workers 并发、同 worklib 串行首错短路，并通过 `tcsh -f <script>` 执行与汇总失败。",
       "chunks": [
         {
-          "lines": "536-613",
-          "title": "任务/脚本准备、tcsh 执行器封装与单库串行执行",
-          "what_written": "_prepare_compile_jobs 按模块语言生成 verdi_lib_<module>_<lang>.csh 和 .run.log 路径并写入脚本，再按 worklib 聚合到有序分组；_exec_command 用 subprocess.run 执行 tcsh 并把合并输出写入日志，OSError 转 ToolError；_run_one_job 将启动异常转为 -1 失败结果；_run_worklib_group 顺序执行组内任务，遇到非零立即停止。",
-          "what_does": "保证同一 verdi_lib/<worklib> 不会同时被两个编译命令写入，并把每个任务的最终退出码与日志路径带回汇总层。",
-          "why_written": "Makefile 本身串行逐个库执行；改为跨库线程并发可提速，但必须保持同库串行与首错即停以避免库写冲突。"
+          "lines": "536-615",
+          "title": "两阶段任务准备、tcsh -f 执行器封装与单库串行执行",
+          "what_written": "_prepare_compile_jobs 按模块语言分别生成 verdi_lib_<module>_<lang>.csh 与 .run.log，并输出 VHDL、Verilog 两个按 worklib 聚合的有序分组；_exec_command 用 subprocess.run 执行命令并把合并输出写入日志，OSError 转 ToolError；_run_one_job 以 [\"tcsh\", \"-f\", script] 启动生成脚本并把异常转为 -1 失败结果；_run_worklib_group 顺序执行单库任务，遇到非零立即停止。",
+          "what_does": "保证所有 VHDL 任务先完成再启动 Verilog/SV 任务，且同一阶段内同一 verdi_lib/<worklib> 不会被两个编译命令并发写入，并把每个任务退出码与日志路径带回汇总层。",
+          "why_written": "对齐参考 Makefile lib: lib_vhdl 的两阶段依赖，避免混合语言工程跨 worklib 竞态；tcsh -f 防止用户 rc 文件干扰，同时保留同库串行与首错即停。"
         },
         {
-          "lines": "614-659",
-          "title": "跨 worklib 线程并发调度、失败聚合与 run_verdi_lib 入口",
-          "what_written": "_run_worklib_groups 以 min(max_workers, group_count) 创建 ThreadPoolExecutor 并用 pool.map 保持分组顺序，汇总所有成功结果与失败项；若存在失败拼接 module/language/worklib/rc/log/error 详情抛 ToolError；run_verdi_lib 串起输出目录清理、脚本准备与执行。",
-          "what_does": "一个 worklib 失败不会取消其它 worklib 的任务，但所有组结束后会集中报告失败，让调用方完整看到各库结果。",
-          "why_written": "与 kemu build analysis 的 worklib 分组语义一致，并保证失败日志信息足够定位到具体编译器任务。"
+          "lines": "616-667",
+          "title": "阶段内跨 worklib 线程并发、失败聚合与 run_verdi_lib 两阶段入口",
+          "what_written": "_run_worklib_groups 以 min(max_workers, group_count) 创建 ThreadPoolExecutor 并用 pool.map 保持分组顺序，汇总该阶段成功结果与失败项，若存在失败则拼接 module/language/worklib/rc/log/error 详情抛 ToolError；run_verdi_lib 串起输出目录清理、两阶段脚本准备，先执行 VHDL 阶段，全部成功后再执行 Verilog 阶段。",
+          "what_does": "阶段内一个 worklib 失败不会取消同阶段其它 worklib 的任务并集中报告；而 VHDL 阶段任一失败会立即抛出，不会启动任何 Verilog/SV 任务。",
+          "why_written": "与参考 Makefile 的两阶段库依赖和 kemu build analysis 的 worklib 分组语义一致，并保证失败日志足以定位具体编译器任务。"
         }
       ]
     },
@@ -3419,8 +3419,8 @@
       "id": "vl-cli",
       "file": "tools/emu_gen_verdi_lib",
       "symbol": "build_parser() & main() CLI 入口",
-      "start_line": 660,
-      "end_line": 697,
+      "start_line": 668,
+      "end_line": 705,
       "stage": "L5 · 独立集群工具 (tools/emu_gen_verdi_lib)",
       "depth": 0,
       "calls": [
@@ -3437,7 +3437,7 @@
       "summary": "提供仅 --db/--comdir 的严格命令行接口，按配置错误 2、执行错误 1、成功 0 的约定返回退出码并输出 verdi_lib 路径。",
       "chunks": [
         {
-          "lines": "660-697",
+          "lines": "668-705",
           "title": "固定 CLI 参数、ConfigError/ToolError 分流与成功输出",
           "what_written": "build_parser 只注册必填 --db 与 --comdir 且关闭参数缩写；main 依次调用 load_verdi_inputs、resolve_verdi_workdir、run_verdi_lib，ConfigError 打印 ERROR 返回 2，ToolError 返回 1，成功时在 stderr 打印任务数并在 stdout 输出 <workdir>/verdi_lib 路径。",
           "what_does": "让脚本可被人类或上层自动化稳定调用，stdout 仅保留生成目录路径便于命令替换。",
@@ -3476,7 +3476,7 @@
         {
           "lines": "39-397",
           "title": "配置成功解析、20+ 非法配置分支与 comdir 解析测试",
-          "what_written": "第一个测试构造带链式 ${VAR}、setup_scripts、全局/模块配置的 TOML 并污染宿主机 os.environ；第二个测试用子用例覆盖缺失 Section、未知键、非法 emu_root/vars、重复模块、空 filelist、坏 TOML 与 UTF-8；第三个测试验证相对、../、${OUT_SUB}、绝对路径及非法 --comdir。",
+          "what_written": "第一个测试构造带链式 ${VAR}、setup_scripts、全局/模块 vlog_opts/vhdl_opts 与 define_list 的 TOML 并污染宿主机 os.environ，断言选项仍通过 schema/类型/${VAR} 展开校验；第二个测试用子用例覆盖缺失 Section、未知键、非法 emu_root/vars、重复模块、空 filelist、坏 TOML 与 UTF-8；第三个测试验证相对、../、${OUT_SUB}、绝对路径及非法 --comdir。",
           "what_does": "锁定工具与 TOML_SPEC 一致的校验边界，并证明输出路径只来自 database.toml。",
           "why_written": "防止环境变量泄漏或配置拼写错误静默生成错误命令。"
         }
@@ -3487,7 +3487,7 @@
       "file": "tests/test_emu_gen_verdi_lib.py",
       "symbol": "脚本渲染、并发/串行调度与 I/O 故障测试",
       "start_line": 398,
-      "end_line": 650,
+      "end_line": 739,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3501,21 +3501,21 @@
         "故障隔离",
         "tcsh 脚本"
       ],
-      "summary": "使用假执行器验证 tcsh 头部与编译器命令渲染、verdi_lib 清理、跨 worklib 并发/同库串行、失败隔离及 I/O 异常收口。",
+      "summary": "使用假执行器验证固定命令骨架与选项隔离、verdi_lib 清理、VHDL→Verilog 两阶段顺序、阶段内跨 worklib 并发/同库串行、失败隔离、XE_HOST 对称清理及 I/O 异常收口。",
       "chunks": [
         {
-          "lines": "398-503",
-          "title": "脚本内容、陈旧输出清理、权限与调用参数断言",
-          "what_written": "加载含 XE_HOST_FILE、setup_scripts、全局/模块 opts 与 define_list 的配置，预置陈旧 verdi_lib 文件并注入记录执行器，断言旧文件被清理、脚本文件权限 0755/LF、tcsh header 严格 setenv/source/cd、vhdlcom 与 vericom -sv 参数顺序及宏合并、执行器收到正确 cwd 与 log 路径。",
-          "what_does": "把生成脚本的关键文本契约和运行参数钉死在单测里，任何模板或命令拼接回退都会立刻失败。",
-          "why_written": "确保 Makefile lib 目标映射关系与 KEMU tcsh/环境隔离规范可回归验证。"
+          "lines": "398-532",
+          "title": "固定脚本骨架、选项隔离、陈旧输出清理、权限与调用参数断言",
+          "what_written": "加载含 XE_HOST_FILE、setup_scripts、全局/模块 vlog_opts/vhdl_opts 与 define_list 的配置，预置陈旧 verdi_lib 文件并注入记录执行器，断言旧文件被清理、脚本权限 0755/LF、tcsh header 严格 setenv/source/cd、_quote_tcsh 单引号格式，vhdlcom 仅含 -work/-f、vericom -sv 按 +define+ 后 -f 再固定 +max_error_count+1000 且不透传任何 opts；另用 XE_HOST 配置验证输出 unsetenv XE_HOST_FILE 且不 unsetenv XE_HOST。",
+          "what_does": "把生成脚本的固定命令骨架、参数隔离与环境变量互斥清理钉死在单测里，任何重新透传专有选项的回归都会立刻失败。",
+          "why_written": "确保 Makefile lib 目标映射关系、Synopsys 命令兼容性与 KEMU tcsh/环境隔离规范可回归验证。"
         },
         {
-          "lines": "504-650",
-          "title": "Barrier 真并发、同库串行失败短路、符号链接安全与异常转换",
-          "what_written": "用 Barrier(2) 证明不同 worklib 并发且同库模块等待前序完成；模拟同库首任务返回 4 验证其余同库任务被跳过而其它库继续；另测 workdir 为普通文件、verdi_lib 为符号链接不删外部目标、chmod 拒绝写脚本、执行器抛 OSError 以及非法 language/缺 filelist 的 ToolError。",
-          "what_does": "验证线程调度、失败隔离和所有错误路径都能返回可定位信息而不破坏外部数据。",
-          "why_written": "并发库写入和磁盘异常最容易产生隐性竞态或误删，需专门回归保护。"
+          "lines": "534-739",
+          "title": "两阶段 Barrier 真并发、VHDL/Verilog 失败隔离、符号链接安全与异常转换",
+          "what_written": "用两个 Barrier(2) 分别验证 VHDL 阶段与 Verilog 阶段内不同 worklib 并发，且所有 VHDL 事件先于 Verilog、同库模块按配置顺序串行；分别模拟 VHDL 首任务返回 4 与 Verilog 首任务返回 5，验证 VHDL 失败时完全不启动 Verilog、Verilog 阶段失败时仅跳过同库后续任务而其它库继续并汇总为 ToolError；另测 workdir 普通文件、verdi_lib 符号链接不删外部目标、chmod 拒绝、执行器抛 OSError（首阶段即失败）以及非法 language/缺 filelist。",
+          "what_does": "验证两阶段调度依赖、阶段内并发隔离、同库串行与错误转换均能给出可定位信息且不破坏外部数据。",
+          "why_written": "混合语言库依赖与并发库写入最容易产生隐性竞态或误删，需专门回归保护。"
         }
       ]
     },
@@ -3523,8 +3523,8 @@
       "id": "test_vl-cli",
       "file": "tests/test_emu_gen_verdi_lib.py",
       "symbol": "CLI 退出码、可执行帮助与假编译器端到端测试",
-      "start_line": 651,
-      "end_line": 838,
+      "start_line": 740,
+      "end_line": 927,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3539,18 +3539,18 @@
       "summary": "验证 main() 成功/编译失败/配置错误退出码与参数缩写拒绝，并通过真实 tcsh + 假 vhdlcom/vericom 完成端到端执行。",
       "chunks": [
         {
-          "lines": "651-711",
+          "lines": "740-800",
           "title": "main() 成功输出、退出码 1/2 与 allow_abbrev 校验",
-          "what_written": "用 mock 替换 _exec_command 测试 --db 自动补 .toml 的成功路径、stdout 仅输出 verdi_lib 路径、stderr 任务计数，以及编译返回 3 -> 退出码 1、缺失 [analysis] -> 退出码 2、--com 缩写被 argparse 拒绝。",
+          "what_written": "用 mock 替换 _exec_command 测试 --db 自动补 .toml 的成功路径、tcsh -f 执行参数、stdout 仅输出 verdi_lib 路径、stderr 任务计数，以及编译返回 3 -> 退出码 1、缺失 [analysis] -> 退出码 2、--com 缩写被 argparse 拒绝。",
           "what_does": "锁定独立脚本面向 shell 调用方的输出通道和错误码契约。",
           "why_written": "上层流水线依赖退出码区分配置错误与编译失败，并解析 stdout 获取输出目录。"
         },
         {
-          "lines": "712-838",
-          "title": "真实 tcsh 执行与假 vhdlcom/vericom 端到端 + --help 冒烟",
-          "what_written": "在临时 PATH 前置两个记录参数与环境变量的假编译器，通过 subprocess 执行 ./tools/emu_gen_verdi_lib；断言两模块并发生成的 tcsh 脚本真实运行，假编译器收到 -work/+define+/-f 等正确参数且 EMU_ROOT/TEST_ENV 来自 TOML 而非外部；最后 assert --help 输出 prog、--db、--comdir。",
+          "lines": "801-927",
+          "title": "真实 tcsh -f 执行与假 vhdlcom/vericom 端到端 + --help 冒烟",
+          "what_written": "在临时 PATH 前置两个记录参数与环境变量的假编译器，通过 subprocess 执行 ./tools/emu_gen_verdi_lib；断言生成脚本经 tcsh -f 真实按 VHDL→Verilog 两阶段运行，假 vhdlcom 仅收到 -work/-f，假 vericom 收到 -sv/-work/+define+/-f/+max_error_count+1000 且不含 vhdl_opts/vlog_opts，EMU_ROOT/TEST_ENV 仅来自 TOML；最后 assert --help 输出 prog、--db、--comdir。",
           "what_does": "在不依赖真实 Synopsys EDA 软件的前提下验证可执行入口、tcsh shebang、setenv 传递与命令拼装的完整端到端链路。",
-          "why_written": "单元级 mock 无法发现 tcsh 语法或可执行权限问题，真实 tcsh 冒烟补上最后一道可靠性验证。"
+          "why_written": "单元级 mock 无法发现 tcsh 语法、-f 参数或可执行权限问题，真实 tcsh 冒烟补上最后一道可靠性验证。"
         }
       ]
     }
@@ -4015,8 +4015,8 @@
       "suite": "tests/test_emu_gen_verdi_lib.py",
       "name": "test_load_verdi_inputs_parses_schema_and_isolates_env",
       "lines": "",
-      "scenario": "构造含链式 ${VAR}、setup_scripts、[analysis] 与多模块配置并污染宿主机 os.environ，省略 .toml 调用 load_verdi_inputs",
-      "expected": "解析结果仅来自 TOML：变量链式展开、setup/filelist 基于 emu_root 解析、worklib 默认同名、全局与模块 opts/define_list 正确合并"
+      "scenario": "构造含链式 ${VAR}、setup_scripts、[analysis]/模块 vlog_opts/vhdl_opts 与多模块配置并污染宿主机 os.environ，省略 .toml 调用 load_verdi_inputs",
+      "expected": "解析结果仅来自 TOML：变量链式展开、setup/filelist 基于 emu_root 解析、worklib 默认同名，vlog_opts/vhdl_opts 仍保留 schema/类型/${VAR} 校验，define_list 正确解析"
     },
     {
       "suite": "tests/test_emu_gen_verdi_lib.py",
@@ -4036,36 +4036,36 @@
       "suite": "tests/test_emu_gen_verdi_lib.py",
       "name": "test_run_verdi_lib_renders_scripts_cleans_stale_output_and_executes",
       "lines": "",
-      "scenario": "创建含 XE_HOST_FILE/setup_scripts/全局与模块 opts 的配置，预置陈旧 verdi_lib 后以记录执行器运行 run_verdi_lib",
-      "expected": "清理旧 verdi_lib 并生成可执行 tcsh 脚本，env header、vhdlcom/vericom -sv 参数、+define+ 与多 -f 顺序及执行器 cwd/log 均正确"
+      "scenario": "创建含 XE_HOST_FILE/setup_scripts/全局与模块 vlog_opts/vhdl_opts/define_list 的配置，预置陈旧 verdi_lib 后以记录执行器运行 run_verdi_lib；另测 XE_HOST 配置",
+      "expected": "清理旧 verdi_lib 并生成可执行 tcsh 脚本；vhdlcom 仅 -work/-f、vericom 固定 +define+/-f/+max_error_count+1000 且不透传 opts，-work/+define+/-f 均用单引号；以 tcsh -f 执行参数正确；XE_HOST 时对称 unsetenv XE_HOST_FILE"
     },
     {
       "suite": "tests/test_emu_gen_verdi_lib.py",
       "name": "test_run_verdi_lib_parallel_groups_serial_within_worklib_and_failure_isolation",
       "lines": "",
-      "scenario": "使用 threading.Barrier(2) 验证跨 worklib 并发与同 worklib 串行，并模拟同库首任务返回 4 非零退出码",
-      "expected": "跨库任务真正并发、同库任务按配置顺序串行；失败后跳过同库后续任务而其它库继续完成并汇总为 ToolError"
+      "scenario": "用 VHDL 与 Verilog 两个 threading.Barrier(2) 验证各阶段跨 worklib 并发与同 worklib 串行，并分别模拟 VHDL/Verilog 阶段首任务非零退出",
+      "expected": "所有 VHDL 任务先于全部 Verilog 任务，同阶段跨库并发、同库按配置顺序串行；VHDL 失败时不启动任何 Verilog，Verilog 阶段失败时跳过同库后续任务而其它库继续并汇总为 ToolError"
     },
     {
       "suite": "tests/test_emu_gen_verdi_lib.py",
       "name": "test_run_verdi_lib_io_and_executor_failure_handling",
       "lines": "",
       "scenario": "传入普通文件作为 workdir、verdi_lib 为外部目录符号链接、chmod 拒绝、执行器抛 OSError，以及非法 language 或缺失 filelist",
-      "expected": "符号链接只解除不误删外部目标，所有 I/O/执行错误转 ToolError 并保留失败详情与日志路径"
+      "expected": "符号链接只解除不误删外部目标，所有 I/O/执行错误转 ToolError 并保留失败详情与日志路径；首阶段执行器 OSError 立即汇总为失败"
     },
     {
       "suite": "tests/test_emu_gen_verdi_lib.py",
       "name": "test_main_cli_exit_codes_and_allow_abbrev",
       "lines": "",
-      "scenario": "通过 main() 执行成功路径、编译返回 3、缺失 [analysis] 配置及 --com 缩写参数",
-      "expected": "成功返回 0 且 stdout 为 verdi_lib 绝对路径，编译失败返回 1，配置错误返回 2，缩写参数被 argparse 以退出码 2 拒绝"
+      "scenario": "通过 main() 执行成功路径、编译返回 3、缺失 [analysis] 配置及 --com 缩写参数，并断言子进程命令为 tcsh -f",
+      "expected": "成功返回 0 且 stdout 为 verdi_lib 绝对路径，tcsh -f 参数正确；编译失败返回 1，配置错误返回 2，缩写参数被 argparse 以退出码 2 拒绝"
     },
     {
       "suite": "tests/test_emu_gen_verdi_lib.py",
       "name": "test_executable_end_to_end_with_fake_tcsh_compilers",
       "lines": "",
-      "scenario": "在 PATH 前置记录参数与环境变量的假 vhdlcom/vericom，通过 subprocess 执行 ./tools/emu_gen_verdi_lib",
-      "expected": "真实 tcsh 脚本成功执行两个并发模块，假编译器收到正确参数且 EMU_ROOT/TEST_ENV 仅来自 TOML 配置"
+      "scenario": "在 PATH 前置记录参数与环境变量的假 vhdlcom/vericom，配置含被忽略的 vhdl_opts/vlog_opts，通过 subprocess 执行 ./tools/emu_gen_verdi_lib",
+      "expected": "真实 tcsh -f 脚本按 VHDL→Verilog 两阶段成功执行，假 vhdlcom 仅收到 -work/-f，假 vericom 收到 -sv/-work/+define+/-f/+max_error_count+1000 且不含 vlog_opts，EMU_ROOT/TEST_ENV 仅来自 TOML"
     },
     {
       "suite": "tests/test_emu_gen_verdi_lib.py",
