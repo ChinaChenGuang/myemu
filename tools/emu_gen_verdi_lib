@@ -350,6 +350,12 @@ def _parse_analysis(
             _resolve_path_str(fl, emu_root, env_table, f"[{sec}].vhdl_filelist[{i}]")
             for i, fl in enumerate(_as_str_list(mod_raw, "vhdl_filelist", sec))
         ]
+        if len(vhdl_flists) > 1:
+            raise ConfigError(
+                f"[{sec}] ('{name}').vhdl_filelist accepts at most 1 filelist per "
+                "[[analysis.module]] (each vhdlcom invocation targets a single "
+                "-work library; define one [[analysis.module]] per VHDL worklib)"
+            )
         if not vlog_flists and not vhdl_flists:
             raise ConfigError(
                 f"[{sec}] ('{name}') must specify at least one of verilog_filelist or vhdl_filelist"

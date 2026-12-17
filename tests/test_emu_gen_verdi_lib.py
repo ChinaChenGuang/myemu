@@ -61,7 +61,7 @@ class TestEmuGenVerdiLib(unittest.TestCase):
                         "vhdl_opts = ['-v93']",
                         "[[analysis.module]]",
                         "name = 'vhdl_mod'",
-                        "vhdl_filelist = ['${LATE}/vhdl.f', '/abs/vhdl.f']",
+                        "vhdl_filelist = ['${LATE}/vhdl.f']",
                         "vhdl_opts = ['-relax']",
                         "[[analysis.module]]",
                         "name = 'verilog_mod'",
@@ -118,7 +118,7 @@ class TestEmuGenVerdiLib(unittest.TestCase):
             self.assertEqual(vhdl_mod.worklib, "vhdl_mod")
             self.assertEqual(
                 vhdl_mod.vhdl_filelists,
-                [str(root / "cfg" / "rtl" / "vhdl.f"), "/abs/vhdl.f"],
+                [str(root / "cfg" / "rtl" / "vhdl.f")],
             )
             self.assertEqual(vhdl_mod.verilog_filelists, [])
             self.assertEqual(vhdl_mod.vhdl_opts, ["-relax"])
@@ -313,6 +313,13 @@ class TestEmuGenVerdiLib(unittest.TestCase):
                     "Duplicate \\[\\[analysis\\.module\\]\\] name",
                 ),
                 (
+                    "module multiple vhdl filelists",
+                    valid_env()
+                    + "\n[analysis]\n[[analysis.module]]\nname = 'm'\n"
+                    "vhdl_filelist = ['a.f', 'b.f']",
+                    "at most 1 filelist per \\[\\[analysis\\.module\\]\\]",
+                ),
+                (
                     "module missing filelists",
                     valid_env() + "\n[analysis]\n[[analysis.module]]\nname = 'm'",
                     "must specify at least one",
@@ -418,7 +425,7 @@ class TestEmuGenVerdiLib(unittest.TestCase):
                         "[[analysis.module]]",
                         "name = 'vhd_only'",
                         "worklib = 'vhd_lib'",
-                        "vhdl_filelist = ['rtl/vhd_a.f', 'rtl/vhd_b.f']",
+                        "vhdl_filelist = ['rtl/vhd_a.f']",
                         "vhdl_opts = ['-relax', '-v2008']",
                         "[[analysis.module]]",
                         "name = 'vlog_only'",
@@ -476,13 +483,11 @@ class TestEmuGenVerdiLib(unittest.TestCase):
             self.assertIn("mkdir -p verdi_lib", vhd)
             self.assertIn("vhdlcom \\\n", vhd)
             self.assertIn("  -work 'verdi_lib/vhd_lib' \\\n", vhd)
-            self.assertIn(f"  -f '{root / 'rtl' / 'vhd_a.f'}' \\\n", vhd)
-            self.assertIn(f"  -f '{root / 'rtl' / 'vhd_b.f'}'\n", vhd)
+            self.assertIn(f"  -f '{root / 'rtl' / 'vhd_a.f'}'\n", vhd)
             self.assertNotIn("+define+", vhd)
             self.assertNotIn("+max_error_count", vhd)
             for ignored_opt in ("-v93", "-relax", "-v2008"):
                 self.assertNotIn(ignored_opt, vhd)
-            self.assertLess(vhd.index("vhd_a.f"), vhd.index("vhd_b.f"))
 
             vlog_script_path = workdir / "verdi_lib_vlog_only_verilog.csh"
             vlog = vlog_script_path.read_text(encoding="utf-8")
@@ -860,7 +865,7 @@ class TestEmuGenVerdiLib(unittest.TestCase):
                         "[[analysis.module]]",
                         "name = 'm_vhdl'",
                         "worklib = 'vhdl_lib'",
-                        "vhdl_filelist = ['rtl/a.f', 'rtl/b.f']",
+                        "vhdl_filelist = ['rtl/a.f']",
                         "vhdl_opts = ['-v93']",
                         "[[analysis.module]]",
                         "name = 'm_vlog'",
@@ -896,8 +901,7 @@ class TestEmuGenVerdiLib(unittest.TestCase):
             self.assertEqual(vhdl_lines[2], "test_env=from_toml")
             self.assertEqual(
                 vhdl_lines[3],
-                f"args=-work|verdi_lib/vhdl_lib|-f|{root / 'rtl' / 'a.f'}|"
-                f"-f|{root / 'rtl' / 'b.f'}|",
+                f"args=-work|verdi_lib/vhdl_lib|-f|{root / 'rtl' / 'a.f'}|",
             )
 
             vlog_lines = vlog_log.read_text(encoding="utf-8").splitlines()
