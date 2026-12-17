@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
+import pwd
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from kemu_src.db_config import (
@@ -22,6 +25,7 @@ from kemu_src.runner import CommandExecutor, RunResult, run_script
 SIM_SCRIPT_NAME = "sim.csh"
 RUN_TCL_NAME = "run.tcl"
 SIM_LOG_NAME = "sim.run.log"
+SESSION_TIMESTAMP_FORMAT = "%m%d%H%M%S"
 
 
 class SimError(RuntimeError):
@@ -72,6 +76,16 @@ def _ensure_workdir(workdir: Path) -> None:
         raise SimError(f"Failed to prepare simulation directory '{workdir}': {exc}") from exc
 
 
+def build_session_name(*, now: datetime | None = None) -> str:
+    """Build `<username>_session_<MMDDHHMMSS>` without reading `os.environ`."""
+    try:
+        username = pwd.getpwuid(os.getuid()).pw_name
+    except KeyError as exc:
+        raise SimError(f"Failed to resolve current username for simulation session: {exc}") from exc
+    timestamp = (now if now is not None else datetime.now()).strftime(SESSION_TIMESTAMP_FORMAT)
+    return f"{username}_session_{timestamp}"
+
+
 def run_sim(
     cfg: DbConfig,
     db_path: str | Path,
@@ -81,12 +95,14 @@ def run_sim(
     gen_only: bool = False,
     templates_dir: Path | None = None,
     executor: CommandExecutor | None = None,
+    now: datetime | None = None,
 ) -> SimSummary:
     """Render `run.tcl` / `sim.csh` under `<simdir>/<session>` and execute `sim.csh`."""
     validate_for_command(cfg, "sim")
     resolved_db_path = resolve_sim_db_path(cfg, db_path)
     workdir = resolve_sim_workdir(cfg, simdir, session)
     machine = cfg.active_machine()
+    session_name = build_session_name(now=now)
 
     _ensure_workdir(workdir)
     renderer = TemplateRenderer(templates_dir or DEFAULT_TEMPLATES_DIR)
@@ -95,6 +111,10 @@ def run_sim(
         "ixcom/run.tcl.j2",
         {
             "db_name": cfg.database.name,
+            "db_path": str(resolved_db_path),
+            "emu_host": machine.host,
+            "session_name": session_name,
+            "runtime_options": list(cfg.sim.runtime_options),
             "tdf_file": cfg.sim.tdf_file,
             "tcl_file": cfg.sim.tcl_file,
         },

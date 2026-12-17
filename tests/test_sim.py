@@ -7,6 +7,7 @@ import os
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
@@ -40,6 +41,7 @@ def _make_cfg(
     vars_dict: dict[str, str] | None = None,
     tcl_file: str = "",
     tdf_file: str = "",
+    runtime_options: list[str] | None = None,
     opts: list[str] | None = None,
 ) -> DbConfig:
     from kemu_src.db_config import (
@@ -67,7 +69,12 @@ def _make_cfg(
         analysis=AnalysisSection(),
         ixcom=IxcomSection(),
         xrun=XrunSection(),
-        sim=SimSection(tcl_file=tcl_file, tdf_file=tdf_file, opts=opts or []),
+        sim=SimSection(
+            tcl_file=tcl_file,
+            tdf_file=tdf_file,
+            runtime_options=runtime_options or [],
+            opts=opts or [],
+        ),
         release=ReleaseSection(),
     )
 
@@ -137,6 +144,7 @@ class TestSim(unittest.TestCase):
                 vars_dict={"XE_SA_FAST_DOWNLOAD": "1", "DBE_HOST": "dbe1"},
                 tcl_file=str(tcl_path),
                 tdf_file=str(tdf_path),
+                runtime_options=["xeset allowExtraForcing warn", "run -swap"],
                 opts=["-gui", "-sv_lib simv"],
             )
             calls: list[tuple[list[str], Path | None, Path | None]] = []
@@ -145,9 +153,16 @@ class TestSim(unittest.TestCase):
                 calls.append((cmd, cwd, capture_log))
                 return 0
 
-            with mock.patch.dict(
-                os.environ,
-                {"XE_HOST": "external_host", "EMU_ROOT": "/external/root"},
+            fixed_now = datetime(2026, 12, 16, 19, 3, 42)
+            with (
+                mock.patch.dict(
+                    os.environ,
+                    {"XE_HOST": "external_host", "EMU_ROOT": "/external/root"},
+                ),
+                mock.patch(
+                    "kemu_src.sim.pwd.getpwuid",
+                    return_value=mock.Mock(pw_name="chen"),
+                ),
             ):
                 summary = run_sim(
                     cfg,
@@ -155,6 +170,7 @@ class TestSim(unittest.TestCase):
                     "sim_runs",
                     "s1",
                     executor=spy_exec,
+                    now=fixed_now,
                 )
 
             workdir = root / "sim_runs" / "s1"
@@ -189,21 +205,31 @@ class TestSim(unittest.TestCase):
             self.assertIn("unsetenv XE_HOST", sim_text)
             self.assertIn(f"setenv XE_HOST_FILE '{et3confg_path}'", sim_text)
             self.assertNotIn("setenv XE_HOST '", sim_text)
+            self.assertIn(f'if ( ! -d "{db_path}/hw_lib" ) then', sim_text)
             self.assertIn(
-                f'set DB_ARG = "-xmlibdirpath {db_path} -xmlibdirname hw_lib"',
+                f'echo "ERROR: IXCOM snapshot directory not found: {db_path}/hw_lib"',
                 sim_text,
             )
-            self.assertIn(f'if ( -d "{db_path}/hw_lib" ) then', sim_text)
-            self.assertIn("xrun -R -xeDebug $DB_ARG", sim_text)
+            self.assertIn("xeDebug \\\n  -xmlibdirname hw_lib \\", sim_text)
             self.assertIn("  -gui \\", sim_text)
             self.assertIn("  -sv_lib simv \\", sim_text)
-            self.assertIn("  -l sim.log \\", sim_text)
-            self.assertIn("  -input run.tcl", sim_text)
+            self.assertIn("  --input run.tcl", sim_text)
+            self.assertNotIn("xrun -R -xeDebug", sim_text)
+            self.assertNotIn("-xmlibdirpath", sim_text)
+            self.assertNotIn("sim.log", sim_text)
             self.assertIn("set rc = $status\nif ( $rc != 0 ) exit $rc", sim_text)
             self.assertTrue(os.access(workdir / "sim.csh", os.X_OK))
 
             run_tcl_text = (workdir / "run.tcl").read_text(encoding="utf-8")
             self.assertIn("Auto-generated IXCOM (SA) simulation script for sim_db", run_tcl_text)
+            self.assertIn(
+                f"debug {db_path} -session chen_session_1216190342\nhost emu_host_1\n",
+                run_tcl_text,
+            )
+            self.assertIn("xeset allowExtraForcing warn", run_tcl_text)
+            self.assertIn("run -swap", run_tcl_text)
+            self.assertLess(run_tcl_text.index("host emu_host_1"), run_tcl_text.index("xeset allowExtraForcing warn"))
+            self.assertLess(run_tcl_text.index("run -swap"), run_tcl_text.index(f'sdl -setFile "{tdf_path}"'))
             self.assertIn(f'sdl -setFile "{tdf_path}"', run_tcl_text)
             self.assertIn("sdl -load", run_tcl_text)
             self.assertIn("sdl -enable", run_tcl_text)
@@ -213,14 +239,19 @@ class TestSim(unittest.TestCase):
             def fail_if_executed(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
                 raise AssertionError("executor must not be called for --gen-only")
 
-            gen_summary = run_sim(
-                cfg,
-                "compiled/db",
-                "sim_runs",
-                "s1",
-                gen_only=True,
-                executor=fail_if_executed,
-            )
+            with mock.patch(
+                "kemu_src.sim.pwd.getpwuid",
+                return_value=mock.Mock(pw_name="chen"),
+            ):
+                gen_summary = run_sim(
+                    cfg,
+                    "compiled/db",
+                    "sim_runs",
+                    "s1",
+                    gen_only=True,
+                    executor=fail_if_executed,
+                    now=fixed_now,
+                )
             self.assertTrue(gen_summary.gen_only)
             self.assertTrue(gen_summary.run_result.skipped)
             self.assertTrue((workdir / "sim.csh").is_file())
@@ -229,20 +260,34 @@ class TestSim(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             cfg = _make_cfg(root, host="emu_host_1", et3confg="")
-            summary = run_sim(
-                cfg,
-                "db",
-                "runs",
-                "s_no_tcl",
-                gen_only=True,
-                templates_dir=DEFAULT_TEMPLATES_DIR,
-            )
+            fixed_now = datetime(2026, 12, 16, 19, 3, 42)
+            with mock.patch(
+                "kemu_src.sim.pwd.getpwuid",
+                return_value=mock.Mock(pw_name="chen"),
+            ):
+                summary = run_sim(
+                    cfg,
+                    "db",
+                    "runs",
+                    "s_no_tcl",
+                    gen_only=True,
+                    templates_dir=DEFAULT_TEMPLATES_DIR,
+                    now=fixed_now,
+                )
 
             sim_text = (summary.generated_files[1]).read_text(encoding="utf-8")
             self.assertIn("setenv XE_HOST 'emu_host_1'", sim_text)
             self.assertIn("unsetenv XE_HOST_FILE", sim_text)
             self.assertNotIn("setenv XE_HOST_FILE '", sim_text)
+            self.assertIn(f'if ( ! -d "{root}/db/hw_lib" ) then', sim_text)
+            self.assertIn("xeDebug \\\n  -xmlibdirname hw_lib \\", sim_text)
+            self.assertIn("--input run.tcl", sim_text)
             run_tcl_text = (summary.generated_files[0]).read_text(encoding="utf-8")
+            self.assertIn(
+                f"debug {root}/db -session chen_session_1216190342\nhost emu_host_1\n",
+                run_tcl_text,
+            )
+            self.assertNotIn("Fixed runtime options", run_tcl_text)
             self.assertNotIn("sdl -setFile", run_tcl_text)
             self.assertNotIn('source "', run_tcl_text)
 
@@ -252,13 +297,18 @@ class TestSim(unittest.TestCase):
                 et3confg="",
                 vars_dict={"XE_HOST_FILE": "/tmp/emulator.et3confg"},
             )
-            env_host_file_summary = run_sim(
-                cfg_env_host_file,
-                "db",
-                "runs",
-                "s_env_host_file",
-                gen_only=True,
-            )
+            with mock.patch(
+                "kemu_src.sim.pwd.getpwuid",
+                return_value=mock.Mock(pw_name="chen"),
+            ):
+                env_host_file_summary = run_sim(
+                    cfg_env_host_file,
+                    "db",
+                    "runs",
+                    "s_env_host_file",
+                    gen_only=True,
+                    now=fixed_now,
+                )
             env_host_file_text = env_host_file_summary.generated_files[1].read_text(
                 encoding="utf-8"
             )
@@ -322,6 +372,7 @@ class TestSim(unittest.TestCase):
                         "[emulator.machines.z2]",
                         "host = 'emu1'",
                         "[sim]",
+                        "runtime_options = ['run -swap']",
                         "opts = ['-gui']",
                     ]
                 )
@@ -352,6 +403,14 @@ class TestSim(unittest.TestCase):
             self.assertTrue((workdir / "run.tcl").is_file())
             self.assertTrue((workdir / "sim.csh").is_file())
             self.assertTrue(os.access(workdir / "sim.csh", os.X_OK))
+            cli_run_tcl = (workdir / "run.tcl").read_text(encoding="utf-8")
+            self.assertIn(f"debug {root}/com/sim_cli_db -session ", cli_run_tcl)
+            self.assertIn("host emu1", cli_run_tcl)
+            self.assertIn("run -swap", cli_run_tcl)
+            cli_sim_csh = (workdir / "sim.csh").read_text(encoding="utf-8")
+            self.assertIn("xeDebug \\\n  -xmlibdirname hw_lib \\", cli_sim_csh)
+            self.assertIn("  -gui \\", cli_sim_csh)
+            self.assertIn("--input run.tcl", cli_sim_csh)
 
             err_buf = io.StringIO()
             with redirect_stderr(err_buf):

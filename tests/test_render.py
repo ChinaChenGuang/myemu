@@ -255,26 +255,62 @@ class TestRender(unittest.TestCase):
                 "emu_host": "horizon_z2",
                 "et3confg": "",
                 "db_path": "/emu/com/database/db1",
-                "opts": ["-gui"],
+                "opts": ["-gui", "-sv_lib ./stb/jtag/lib/64bit/libvdserver.so"],
                 "run_tcl": "",
             },
         )
-        self.assertIn('-xmlibdirpath /emu/com/database/db1 -xmlibdirname hw_lib', sim_csh)
-        self.assertIn("-input run.tcl", sim_csh)
+        self.assertIn('if ( ! -d "/emu/com/database/db1/hw_lib" ) then', sim_csh)
+        self.assertIn("xeDebug \\\n  -xmlibdirname hw_lib \\", sim_csh)
+        self.assertIn("-sv_lib ./stb/jtag/lib/64bit/libvdserver.so", sim_csh)
+        self.assertIn("--input run.tcl", sim_csh)
+        self.assertNotIn("-xmlibdirpath", sim_csh)
         self.assertIn("unsetenv XE_HOST_FILE", sim_csh)
         self.assertNotIn("setenv XE_HOST_FILE '", sim_csh)
 
         # 13. ixcom/run.tcl.j2 (with & without optional files)
         run_tcl_full = renderer.render_string(
             "ixcom/run.tcl.j2",
-            {"db_name": "db1", "tdf_file": "/emu/trig.tdf", "tcl_file": "/emu/sim.tcl"},
+            {
+                "db_name": "db1",
+                "db_path": "/emu/com/database/db1",
+                "emu_host": "horizon_z2",
+                "session_name": "chen_session_1216190342",
+                "runtime_options": ["xeset allowExtraForcing warn", "xc on -xt0 -zt0 -tbrun", "run -swap"],
+                "tdf_file": "/emu/trig.tdf",
+                "tcl_file": "/emu/sim.tcl",
+            },
         )
         self.assertIn('sdl -setFile "/emu/trig.tdf"', run_tcl_full)
         self.assertIn('source "/emu/sim.tcl"', run_tcl_full)
+        self.assertIn(
+            "debug /emu/com/database/db1 -session chen_session_1216190342\nhost horizon_z2\n",
+            run_tcl_full,
+        )
+        self.assertLess(
+            run_tcl_full.index("host horizon_z2"),
+            run_tcl_full.index("xeset allowExtraForcing warn"),
+        )
+        self.assertLess(
+            run_tcl_full.index("xc on -xt0 -zt0 -tbrun"), run_tcl_full.index("sdl -setFile")
+        )
 
         run_tcl_empty = renderer.render_string(
-            "ixcom/run.tcl.j2", {"db_name": "db1", "tdf_file": "", "tcl_file": ""}
+            "ixcom/run.tcl.j2",
+            {
+                "db_name": "db1",
+                "db_path": "/emu/com/database/db1",
+                "emu_host": "horizon_z2",
+                "session_name": "chen_session_1216190342",
+                "runtime_options": [],
+                "tdf_file": "",
+                "tcl_file": "",
+            },
         )
+        self.assertIn(
+            "debug /emu/com/database/db1 -session chen_session_1216190342\nhost horizon_z2\n",
+            run_tcl_empty,
+        )
+        self.assertNotIn("Fixed runtime options", run_tcl_empty)
         self.assertNotIn("sdl -setFile", run_tcl_empty)
         self.assertNotIn('source "', run_tcl_empty)
 

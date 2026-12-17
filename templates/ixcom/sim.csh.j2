@@ -1,8 +1,13 @@
 {% include 'shared/_env_header.csh.j2' %}
 {## =========================================================================== ##}
-{## Stage: IXCOM Simulation Run (xrun -R -xeDebug)                             ##}
-{## Reference: xceliumIXCOM.pdf P22-P23, DebuggingDesigns.pdf P14/P51-P52/P181, ##}
-{##            emulator.pdf P13-P15, WXE 25.08                                  ##}
+{## Stage: IXCOM Simulation Run (xeDebug runtime)                               ##}
+{## Reference: xecmdref.pdf P243-P249 (xeDebug syntax / options),               ##}
+{##            DebuggingDesigns.pdf P15/P26-P28/P49-P50 (SA run with xeDebug),  ##}
+{##            compileIXCOM.pdf P92 (run entry: xeDebug <input_tcl>),           ##}
+{##            emulator.pdf P13-P15 (XE_HOST / XE_HOST_FILE),                   ##}
+{## Note: -xmlibdirname / --input (and opts such as --ncsim / -xmfatal /      ##}
+{##       +AUTOTERM / -sv_lib) are project-proven and absent from the         ##}
+{##       documented xeDebug option set (xecmdref.pdf P243-P249)              ##}
 {## =========================================================================== ##}
 {% if et3confg %}
 unsetenv XE_HOST
@@ -12,21 +17,18 @@ unsetenv XE_HOST_FILE
 setenv XE_HOST '{{ emu_host }}'
 {% endif %}
 
-set DB_ARG = ""
 {% if db_path %}
-if ( -d "{{ db_path }}/hw_lib" ) then
-    set DB_ARG = "-xmlibdirpath {{ db_path }} -xmlibdirname hw_lib"
-else
+if ( ! -d "{{ db_path }}/hw_lib" ) then
     echo "ERROR: IXCOM snapshot directory not found: {{ db_path }}/hw_lib"
     exit 1
 endif
 {% endif %}
 
-xrun -R -xeDebug $DB_ARG \
+xeDebug \
+  -xmlibdirname hw_lib \
 {% for opt in opts %}
   {{ opt }} \
 {% endfor %}
-  -l sim.log \
-  -input {{ run_tcl | default('run.tcl', true) }}
+  --input {{ run_tcl | default('run.tcl', true) }}
 set rc = $status
 if ( $rc != 0 ) exit $rc

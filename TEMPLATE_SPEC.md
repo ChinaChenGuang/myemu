@@ -53,8 +53,8 @@
 | `ixcom/stubConfig.j2` | `stubConfig` | `[ixcom].instance_stubs` 非空 | `instance_stubs` | `compileIXCOM.pdf` P40–41 |
 | `ixcom/ixcom_build.csh.j2` | `ixcom_build.csh` | `build --act ixcom\|all` | `emu_host`, `et3confg`, `boards`, `libmaprc`, `top`, `clk_module`, `clk_timescale`, `vaelab_opts`, `wipe_modules`, `instance_stubs`, `opts` | `compileIXCOM.pdf` P19/P40–41/P45–46/P163, `emulator.pdf` P13–15 |
 | `ixcom/xrun_comp.csh.j2` | `xrun_comp.csh` | `build --act xrun\|all` | `opts`, `cpp_files` | `compileIXCOM.pdf` P85–88, P92, P155 |
-| `ixcom/sim.csh.j2` | `sim.csh` | `kemu sim` | `emu_host`, `et3confg`, `db_path`, `opts`, `run_tcl` | `xceliumIXCOM.pdf` P22–23, `DebuggingDesigns.pdf` P14/P51–52/P181, `emulator.pdf` P13–15 |
-| `ixcom/run.tcl.j2` | `run.tcl` | `kemu sim` | `db_name`, `tdf_file`, `tcl_file` | `DebuggingDesigns.pdf` P14, `xecmdref.pdf` P821/P830/P836 |
+| `ixcom/sim.csh.j2` | `sim.csh` | `kemu sim` | `emu_host`, `et3confg`, `db_path`, `opts`, `run_tcl` | `xecmdref.pdf` P243–249, `DebuggingDesigns.pdf` P15/P26–28/P49–50, `compileIXCOM.pdf` P92, `emulator.pdf` P13–15 |
+| `ixcom/run.tcl.j2` | `run.tcl` | `kemu sim` | `db_name`, `db_path`, `emu_host`, `session_name`, `runtime_options`, `tdf_file`, `tcl_file` | `DebuggingDesigns.pdf` P49/P52/P31, `xecmdref.pdf` P246/P614–P615/P673/P798/P801/P821/P830/P836/P892/P919/P1215, `emulator.pdf` P14–15 |
 
 #### 逐模板字段类型与来源说明
 
@@ -98,11 +98,16 @@
    - `cpp_files` (`list[str]`): `[xrun].cpp_files`（已按 `emu_root` 解析路径）。
 8. **`ixcom/sim.csh.j2`**
    - `emu_host` (`str`), `et3confg` (`str`): 来自 `[emulator.machines][active]`。
-   - `db_path` (`str`): CLI `--db-path` 解析后的绝对路径（模板固定检查 `<db_path>/hw_lib` 并传入 `-xmlibdirpath {{ db_path }} -xmlibdirname hw_lib`）。
-   - `opts` (`list[str]`): `[sim].opts`（如 `-gui`、`'-sv_lib ...'`）。
-   - `run_tcl` (`str`): 固定传 `'run.tcl'`。
+   - `db_path` (`str`): CLI `--db-path` 解析后的绝对路径（模板仅做 `<db_path>/hw_lib` 存在性前置检查，不进入命令行；运行目录需自行提供 `hw_lib`）。
+   - `opts` (`list[str]`): `[sim].opts`（运行期 `xeDebug` 选项，如 `-fsdb`、`-gui`、`--ncsim`、`-xmfatal NOTEXP`、`+AUTOTERM`、`'-sv_lib <so>'`（SA 模式 AVIP 才需要））。
+   - `run_tcl` (`str`): 固定传 `'run.tcl'`，模板以 `--input` 传入。
 9. **`ixcom/run.tcl.j2`**
+   - 固定前缀 `debug {{ db_path }} -session {{ session_name }}` / `host {{ emu_host }}`（`xeDebug` 不会隐式建立 SA 调试会话与主机上下文，见 `DebuggingDesigns.pdf` P49/P52、`xecmdref.pdf` P614–P615/P673、`emulator.pdf` P14–15）。
    - `db_name` (`str`): `[database].name`。
+   - `db_path` (`str`): CLI `--db-path` 解析后的绝对路径，传给 `debug` 作为 `<dbPath>`。
+   - `emu_host` (`str`): 来自 `[emulator.machines][active].host`，传给 `host` 作为目标机台 `<hostname>`。
+   - `session_name` (`str`): CLI `--session` 的会话名，按 `<username>_session_<timestamp>` 生成，其中 `<timestamp>` 为 `MMDDHHMMSS`（如 `chen_session_1216190342`；M4 `sim.py` 用 `pwd.getpwuid(os.getuid()).pw_name` 获取 `<username>`，不读外部 `os.environ`）。`debug -session` 会在运行目录创建 `<session_name>.session/` 并切换为当前目录以归集 `xe.msg`、波形等产物；`tdf_file` 与 `tcl_file` 为基于 `emu_root` 解析后的绝对路径，因此 `sdl` 与 `source` 不受目录切换影响（`xecmdref.pdf` P615）。
+   - `runtime_options` (`list[str]`): `[sim].runtime_options`（固定 Runtime XEL 配置行，已展开 `${VAR}`；非空时逐行原样渲染在 `host {{ emu_host }}` 之后、`tdf_file`/`tcl_file` 之前，用于 ICE/SA 模式固定步骤，如 SA 的 `xeset allowExtraForcing warn` / `xeset mtHost {host1 host2}`（参数化写法，`xecmdref.pdf` P919） / `xc on -xt0 -zt0 -tbrun` / `run -swap`（`DebuggingDesigns.pdf` P49/P53/P57、`xecmdref.pdf` P798/P801/P892/P919/P1215）或 ICE 的 `download` / `configPM -vd|-stb|-la`（`DebuggingDesigns.pdf` P31））。
    - `tdf_file` (`str`): `[sim].tdf_file`（已解析路径；空串则不渲染 `sdl` 段）。
    - `tcl_file` (`str`): `[sim].tcl_file`（已解析路径；空串则不渲染 `source` 段）。
 
