@@ -330,6 +330,36 @@ class TestEmuGenVerdiLib(unittest.TestCase):
                     + "\n[analysis]\n[[analysis.module]]\nname = 'm'\nverilog_filelist = ['']",
                     "path must not be empty",
                 ),
+                (
+                    "module verilog non-.f sv",
+                    valid_env()
+                    + "\n[analysis]\n[[analysis.module]]\nname = 'm'\nverilog_filelist = ['rtl/top.sv']",
+                    "must be a '\\*\\.f' filelist path",
+                ),
+                (
+                    "module verilog uppercase .F",
+                    valid_env()
+                    + "\n[analysis]\n[[analysis.module]]\nname = 'm'\nverilog_filelist = ['rtl/RTL.F']",
+                    "must be a '\\*\\.f' filelist path",
+                ),
+                (
+                    "module verilog empty stem .f",
+                    valid_env()
+                    + "\n[analysis]\n[[analysis.module]]\nname = 'm'\nverilog_filelist = ['dir/.f']",
+                    "must be a '\\*\\.f' filelist path",
+                ),
+                (
+                    "module verilog trailing slash .f/",
+                    valid_env()
+                    + "\n[analysis]\n[[analysis.module]]\nname = 'm'\nverilog_filelist = ['rtl/a.f/']",
+                    "must be a '\\*\\.f' filelist path",
+                ),
+                (
+                    "module vhdl non-.f vhd",
+                    valid_env()
+                    + "\n[analysis]\n[[analysis.module]]\nname = 'm'\nvhdl_filelist = ['rtl/ip.vhd']",
+                    "must be a '\\*\\.f' filelist path",
+                ),
             ]
 
             for label, content, pattern in cases:

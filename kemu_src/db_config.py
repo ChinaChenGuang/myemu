@@ -322,6 +322,22 @@ def _resolve_optional_path(
     return _resolve_path_str(raw, emu_root, env_table, field_name)
 
 
+def _resolve_filelist_path(
+    raw: str, emu_root: Path, env_table: dict[str, str], field_name: str
+) -> str:
+    """Resolve a module filelist path and enforce a strict `*.f` filename."""
+    expanded = _expand_vars(raw, env_table, field_name)
+    if not expanded.strip():
+        raise ConfigError(f"{field_name} path must not be empty")
+    if expanded.rstrip() != expanded or expanded.endswith(("/", "\\")):
+        raise ConfigError(f"{field_name} must be a '*.f' filelist path (got '{expanded}')")
+    resolved = _resolve_path_str(raw, emu_root, env_table, field_name)
+    base = os.path.basename(resolved)
+    if not (base.endswith(".f") and base != ".f"):
+        raise ConfigError(f"{field_name} must be a '*.f' filelist path (got '{resolved}')")
+    return resolved
+
+
 def _parse_env(raw_root: dict[str, Any]) -> tuple[EnvSection, dict[str, str]]:
     """Parse and validate `[env]` and `[env.vars]` without reading `os.environ`."""
     env_data = _as_table(raw_root, "env", "env")
@@ -478,11 +494,11 @@ def _parse_analysis(
         worklib = validate_name(f"[{sec}].worklib", worklib_raw) if worklib_raw else name
 
         vlog_flists = [
-            _resolve_path_str(fl, emu_root, env_table, f"[{sec}].verilog_filelist[{i}]")
+            _resolve_filelist_path(fl, emu_root, env_table, f"[{sec}].verilog_filelist[{i}]")
             for i, fl in enumerate(_as_str_list(mod_raw, "verilog_filelist", sec))
         ]
         vhdl_flists = [
-            _resolve_path_str(fl, emu_root, env_table, f"[{sec}].vhdl_filelist[{i}]")
+            _resolve_filelist_path(fl, emu_root, env_table, f"[{sec}].vhdl_filelist[{i}]")
             for i, fl in enumerate(_as_str_list(mod_raw, "vhdl_filelist", sec))
         ]
         if not vlog_flists and not vhdl_flists:

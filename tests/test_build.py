@@ -351,6 +351,26 @@ class TestBuild(unittest.TestCase):
             with self.assertRaisesRegex(BuildError, "single -work library"):
                 run_analysis_stage(cfg, workdir, renderer, gen_only=True)
 
+    def test_analysis_stage_rejects_non_dot_f_filelists(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            renderer = TemplateRenderer(DEFAULT_TEMPLATES_DIR)
+            workdir = root / "com" / "soc_db"
+            bad_cases = [
+                ("verilog", {"verilog_filelist": [str(root / "top.sv")]}),
+                ("vhdl", {"vhdl_filelist": [str(root / "ip.vhd")]}),
+                ("empty_stem", {"verilog_filelist": [str(root / ".f")]}),
+                ("trailing_slash", {"verilog_filelist": [f"{root}/rtl/a.f/"]}),
+            ]
+            for label, kwargs in bad_cases:
+                with self.subTest(case=label):
+                    cfg = _make_cfg(
+                        root,
+                        modules=[AnalysisModule(name="dut", worklib="dut_lib", **kwargs)],
+                    )
+                    with self.assertRaisesRegex(BuildError, "must only contain '\\*\\.f' filelist paths"):
+                        run_analysis_stage(cfg, workdir, renderer, gen_only=True)
+
     def test_ixcom_stage_renders_optional_artifacts_and_cleans_stale_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

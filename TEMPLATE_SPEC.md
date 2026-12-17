@@ -45,7 +45,7 @@
 |---|---|---|---|---|
 | `ixcom/libmaprc.j2` | `libmap.rc` | `build --act analysis\|all` | `default_libmaprc`, `worklibs` | `compileIXCOM.pdf` P31–33 |
 | `ixcom/gen_clk.csh.j2` | `gen_clk.csh` | `[ixcom].clocks_qel` 非空 | `clocks_qel`, `clk_module`, `clk_timescale`, `clk_hierarchy` | `xecmdref.pdf` P993–997, `compileIXCOM.pdf` P282 |
-| `ixcom/analysis_vlan.csh.j2` | `analysis_<mod>_vlan.csh` | module 配有 `verilog_filelist` | `module_name`, `worklib`, `libmaprc`, `define_list`, `opts`, `filelists`, `extra_sources` | `xecmdref.pdf` P969–970 |
+| `ixcom/analysis_vlan.csh.j2` | `analysis_<mod>_vlan.csh` | module 配有 `verilog_filelist` | `module_name`, `worklib`, `libmaprc`, `define_list`, `opts`, `filelists`, `extra_sources` | `xecmdref.pdf` P969–P972 |
 | `ixcom/analysis_vhan.csh.j2` | `analysis_<mod>_vhan.csh` | module 配有 `vhdl_filelist` | `module_name`, `worklib`, `libmaprc`, `opts`, `filelists` | `xecmdref.pdf` P950–P951, P955–P957, P962–P963, P967–P968 |
 | `ixcom/compilerOptions.qel.j2` | `compilerOptions.qel` | `compiler_options` / `tie_nets` / `keep_nets` 任一非空 | `compiler_options`, `tie_nets`, `keep_nets` | `compileIXCOM.pdf` P47–48, `xecmdref.pdf` P997 |
 | `ixcom/tieNet.qel.j2` | `tieNet.qel` | `[ixcom].tie_nets` 非空 | `tie_nets` | `xecmdref.pdf` P501–502 |
@@ -72,12 +72,12 @@
    - `libmaprc` (`str`): 固定传 `'libmap.rc'`。
    - `define_list` (`list[str]`): `[analysis].define_list + module.define_list`（纯宏名）。
    - `opts` (`list[str]`): `[analysis].vlog_opts + module.vlog_opts`。
-   - `filelists` (`list[str]`): `module.verilog_filelist`。
+   - `filelists` (`list[str]`): `module.verilog_filelist`（每项必须为 `*.f` filelist 路径，禁止其他后缀；传给 `vlan -f`，见 `xecmdref.pdf` P971–P972）。
    - `extra_sources` (`list[str]`): 业务模块传 `[]`；当 `[ixcom].clocks_qel` 非空时由独立时钟库脚本 `analysis_ixcom_clks_vlan.csh`（`worklib='ixcom_clks'`, `filelists=[]`）传入 `['./ixcom_clks.sv']`。
 4. **`ixcom/analysis_vhan.csh.j2`**
    - `module_name` (`str`), `worklib` (`str`), `libmaprc` (`str`): 同 `analysis_vlan.csh.j2`。
    - `opts` (`list[str]`): `[analysis].vhdl_opts + module.vhdl_opts`。
-   - `filelists` (`list[str]`): `module.vhdl_filelist`（配置与编排约束最多 1 项；模板对每项独立生成一条带 `-work <worklib>` 与 `$status` 检查的 `vhan` 调用，续接调用附加 `-append_log`，绝不在单条命令里拼接多个 `-f`，见 `xecmdref.pdf` P955–P957, P962–P963, P967–P968）。
+   - `filelists` (`list[str]`): `module.vhdl_filelist`（配置与编排约束最多 1 项且必须为 `*.f` filelist 路径；模板对每项独立生成一条带 `-work <worklib>` 与 `$status` 检查的 `vhan` 调用，续接调用附加 `-append_log`，绝不在单条命令里拼接多个 `-f`，见 `xecmdref.pdf` P955–P957, P962–P963, P967–P968）。
 5. **`ixcom/compilerOptions.qel.j2`、`tieNet.qel.j2`、`keepNet.qel.j2`、`stubConfig.j2`**
    - `compiler_options` (`list[str]`): `[ixcom].compiler_options`。
    - `tie_nets` (`list[list[str]]`): `[ixcom].tie_nets`（每项 `['<net>', '<0|1|width\'b...>']`）。
