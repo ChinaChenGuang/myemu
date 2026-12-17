@@ -306,6 +306,12 @@ def run_analysis_stage(
     for mod in modules:
         bucket = grouped_tasks.setdefault(mod.worklib, [])
         if mod.vhdl_filelist:
+            if len(mod.vhdl_filelist) > 1:
+                raise BuildError(
+                    f"Module '{mod.name}' has {len(mod.vhdl_filelist)} vhdl_filelist entries; "
+                    "each vhan invocation targets a single -work library "
+                    "(define one [[analysis.module]] per VHDL worklib)"
+                )
             vhan_ctx = build_env_header_context(cfg, f"analysis_{mod.name}_vhan", workdir)
             vhan_ctx.update(
                 {

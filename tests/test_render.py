@@ -161,12 +161,33 @@ class TestRender(unittest.TestCase):
                 "module_name": "ip_vhdl",
                 "worklib": "ip_lib",
                 "libmaprc": "libmap.rc",
-                "opts": ["-v93"],
+                "opts": ["-93"],
                 "filelists": ["/emu/vhdl.f"],
             },
         )
         self.assertIn("vhan \\", vhan)
+        self.assertIn("-work ip_lib \\", vhan)
+        self.assertIn("-l analysis_ip_vhdl_vhan.log \\", vhan)
+        self.assertNotIn("-append_log", vhan)
         self.assertIn("-f /emu/vhdl.f", vhan)
+
+        vhan_multi = renderer.render_string(
+            "ixcom/analysis_vhan.csh.j2",
+            {
+                **_sample_header("analysis_vhan"),
+                "module_name": "ip_vhdl",
+                "worklib": "ip_lib",
+                "libmaprc": "libmap.rc",
+                "opts": [],
+                "filelists": ["/emu/a.f", "/emu/b.f"],
+            },
+        )
+        self.assertEqual(vhan_multi.count("vhan \\\n"), 2)
+        self.assertEqual(vhan_multi.count("-work ip_lib \\"), 2)
+        self.assertEqual(vhan_multi.count("if ( $rc != 0 ) exit $rc"), 2)
+        self.assertIn("-append_log", vhan_multi)
+        self.assertIn("-f /emu/a.f", vhan_multi)
+        self.assertIn("-f /emu/b.f", vhan_multi)
 
         # 6. ixcom/compilerOptions.qel.j2
         comp_opts = renderer.render_string(
@@ -236,7 +257,8 @@ class TestRender(unittest.TestCase):
             },
         )
         self.assertIn("setenv XE_HOST 'emu_z2'", ixcom_build_host)
-        self.assertNotIn("XE_HOST_FILE", ixcom_build_host)
+        self.assertIn("unsetenv XE_HOST_FILE", ixcom_build_host)
+        self.assertNotIn("setenv XE_HOST_FILE '", ixcom_build_host)
 
         # 11. ixcom/xrun_comp.csh.j2
         xrun_comp = renderer.render_string(
@@ -263,6 +285,8 @@ class TestRender(unittest.TestCase):
         self.assertIn("-sv_lib ./stb/jtag/lib/64bit/libvdserver.so", sim_csh)
         self.assertIn("--input run.tcl", sim_csh)
         self.assertNotIn("-xmlibdirpath", sim_csh)
+        self.assertIn("unsetenv XE_HOST_FILE", sim_csh)
+        self.assertNotIn("setenv XE_HOST_FILE '", sim_csh)
 
         # 13. ixcom/run.tcl.j2 (with & without optional files)
         run_tcl_full = renderer.render_string(

@@ -1,21 +1,24 @@
 {% include 'shared/_env_header.csh.j2' %}
 {## =========================================================================== ##}
 {## Stage: IXCOM Analysis — VHDL (vhan)                                         ##}
-{## Reference: xecmdref.pdf "vhan" (P950-P951), WXE 25.08                      ##}
+{## Reference: xecmdref.pdf "vhan" (P950-P951, P955-P957, P962-P963, P967-P968),##}
+{##            WXE 25.08. Each `vhan` invocation compiles into a single `-work`.##}
 {## =========================================================================== ##}
 mkdir -p ./WORK
 if ( $status != 0 ) exit $status
+{% for fl in filelists %}
 
 vhan \
   -work {{ worklib }} \
   -libmaprc {{ libmaprc | default('libmap.rc', true) }} \
+{% if not loop.first %}
+  -append_log \
+{% endif %}
   -l analysis_{{ module_name }}_vhan.log \
 {% for opt in opts %}
   {{ opt }} \
 {% endfor %}
-{% for fl in filelists %}
-  -f {{ fl }}{% if not loop.last %} \{% endif %}
-
-{% endfor %}
+  -f {{ fl }}
 set rc = $status
 if ( $rc != 0 ) exit $rc
+{% endfor %}
