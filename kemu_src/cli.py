@@ -7,8 +7,10 @@ import sys
 
 from kemu_src.build import BuildError, run_build
 from kemu_src.db_config import ConfigError, DbConfig, load_db_config, validate_for_command, validate_name
+from kemu_src.release import ReleaseError, run_release
 from kemu_src.render import RenderError
 from kemu_src.runner import RunError
+from kemu_src.sim import SimError, run_sim
 
 BUILD_ACTIONS = ("analysis", "ixcom", "xrun", "all")
 RELEASE_TYPES = ("tar", "DB")
@@ -87,13 +89,41 @@ def _dispatch(args: argparse.Namespace, cfg: DbConfig) -> int:
         )
         return 0
 
-    # Execution handlers will be wired in M4 (sim) and M5 (release).
+    if args.command == "sim":
+        try:
+            summary = run_sim(
+                cfg,
+                args.db_path,
+                args.simdir,
+                args.session,
+                gen_only=args.gen_only,
+            )
+        except ConfigError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 2
+        except (SimError, RenderError, RunError) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+        mode = "gen-only" if summary.gen_only else "executed"
+        print(
+            f"OK ({mode}): sim --session {summary.session} in {summary.workdir} "
+            f"({len(summary.generated_files)} file(s), 1 step(s))"
+        )
+        return 0
+
+    try:
+        summary = run_release(cfg, args.comdir, args.release_type)
+    except ConfigError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    except ReleaseError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
     print(
-        f"ERROR: 'kemu {args.command}' execution backend is not implemented yet "
-        f"(validated config for '{cfg.database.name}').",
-        file=sys.stderr,
+        f"OK: release --type {summary.release_type} -> {summary.output_path} "
+        f"({len(summary.entries)} entries)"
     )
-    return 1
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
