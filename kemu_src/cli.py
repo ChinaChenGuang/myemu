@@ -6,14 +6,29 @@ import argparse
 import sys
 
 from kemu_src.build import BuildError, run_build
-from kemu_src.db_config import ConfigError, DbConfig, load_db_config, validate_for_command, validate_name
+from kemu_src.db_config import (
+    ConfigError,
+    DbConfig,
+    load_db_config,
+    parse_build_actions,
+    validate_for_command,
+    validate_name,
+)
 from kemu_src.release import ReleaseError, run_release
 from kemu_src.render import RenderError
 from kemu_src.runner import RunError
 from kemu_src.sim import SimError, run_sim
 
-BUILD_ACTIONS = ("analysis", "ixcom", "xrun", "all")
 RELEASE_TYPES = ("tar", "DB")
+
+
+def _parse_act_arg(value: str) -> str:
+    """Validate `--act` as 'all' or comma-separated unique build stages."""
+    try:
+        parse_build_actions(value)
+    except ConfigError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+    return value
 
 
 def format_help_text() -> str:
@@ -22,11 +37,12 @@ def format_help_text() -> str:
         "Usage: kemu <command> [options]\n\n"
         "Commands:\n"
         "  help     Show usage and canonical examples\n"
-        "  build    Compile database (analysis / ixcom / xrun / all)\n"
+        "  build    Compile database (analysis / ixcom / xrun / all / comma-separated)\n"
         "  sim      Run SA simulation via xeDebug\n"
         "  release  Package database into tar.gz or timestamped DB directory\n\n"
         "Examples:\n"
         "  kemu build --db examples/ixcom_database --comdir com --act all [--gen-only]\n"
+        "  kemu build --db examples/ixcom_database --comdir com --act analysis,ixcom [--gen-only]\n"
         "  kemu sim --db examples/ixcom_database --db-path com/ixcom_database --simdir sim --session s1 [--gen-only]\n"
         "  kemu release --db examples/ixcom_database --comdir com --type tar\n"
     )
@@ -47,7 +63,13 @@ def build_parser() -> argparse.ArgumentParser:
     build_p = subparsers.add_parser("build", help="Compile database via IXCOM flow", allow_abbrev=False)
     build_p.add_argument("--db", required=True, help="Path to database.toml (.toml optional)")
     build_p.add_argument("--comdir", required=True, help="Compile output root directory")
-    build_p.add_argument("--act", required=True, choices=BUILD_ACTIONS, help="Build action")
+    build_p.add_argument(
+        "--act",
+        required=True,
+        type=_parse_act_arg,
+        metavar="ACT",
+        help="Build stage(s): analysis, ixcom, xrun, all, or comma-separated list (e.g. analysis,ixcom)",
+    )
     build_p.add_argument("--gen-only", action="store_true", help="Render scripts only without executing")
 
     sim_p = subparsers.add_parser("sim", help="Run SA simulation", allow_abbrev=False)

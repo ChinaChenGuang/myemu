@@ -66,7 +66,7 @@ vlog_opts = ['-timescale 1ns/1ps']
 # [可选 | 默认 []] 所有 VHDL 模块共享的 vhan 附加选项（模板已内置 -libmaprc）
 # vhdl_opts = ['-93']
 
-# [[analysis.module]] — 可重复定义多个编译单元（kemu build --act analysis|all 时至少配置 1 项）
+# [[analysis.module]] — 可重复定义多个编译单元（kemu build --act 包含 analysis 或为 all 时至少配置 1 项）
 # [规则] name 仅允许 [A-Za-z0-9_-]+ 且模块间唯一；worklib 默认同 name；verilog_filelist / vhdl_filelist 至少填一项，且每项仅允许填写 *.f filelist 路径（禁止其他后缀格式，直接消费干净 filelist）
 #        单次 vhan 只能编译到单一 -work 逻辑库，因此每个 module 的 vhdl_filelist 最多 1 项；
 #        多个 VHDL 库（如 gdc_lib / isp_lib / linflex3_lib）须拆成多个 [[analysis.module]]，以便自动写入 libmap.rc 并由 max_workers 并发编译

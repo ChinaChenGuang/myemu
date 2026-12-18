@@ -45,7 +45,7 @@ class TestBuildDict(unittest.TestCase):
         payload = build_dict.build_dictionary_data()
         self.assertEqual(len(payload["example_sections"]), 8)
         self.assertGreaterEqual(len(payload["code_reviews"]), 90)
-        self.assertEqual(len(payload["test_cases"]), 97)
+        self.assertEqual(len(payload["test_cases"]), 100)
         self.assertGreaterEqual(len(payload["glossary"]), 21)
         self.assertEqual(len(payload["docs"]), 4)
         review_by_id = {entry["id"]: entry for entry in payload["code_reviews"]}

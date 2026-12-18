@@ -67,6 +67,31 @@ class TestCli(unittest.TestCase):
             self.assertEqual(ns.act, act)
             self.assertTrue(ns.gen_only)
 
+    def test_multi_stage_act_parsing_and_rejection(self) -> None:
+        parser = build_parser()
+        for act in ("analysis,ixcom", "ixcom,xrun", "analysis,xrun", "analysis,ixcom,xrun"):
+            with self.subTest(act=act):
+                ns = parser.parse_args(
+                    ["build", "--db", _EXAMPLE_DB, "--comdir", "c", "--act", act]
+                )
+                self.assertEqual(ns.act, act)
+
+        for bad in (
+            "all,ixcom",
+            "analysis,analysis",
+            "analysis,",
+            ",ixcom",
+            "analysis, ixcom",
+            "analysis,bogus",
+            "",
+        ):
+            with self.subTest(bad=bad):
+                with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ctx:
+                    parser.parse_args(
+                        ["build", "--db", _EXAMPLE_DB, "--comdir", "c", "--act", bad]
+                    )
+                self.assertEqual(ctx.exception.code, 2)
+
     def test_sim_invalid_session_returns_2(self) -> None:
         err = io.StringIO()
         with redirect_stderr(err):

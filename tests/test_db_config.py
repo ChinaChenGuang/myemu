@@ -8,7 +8,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from kemu_src.db_config import ConfigError, load_db_config, validate_for_command, validate_name
+from kemu_src.db_config import (
+    ConfigError,
+    load_db_config,
+    parse_build_actions,
+    validate_for_command,
+    validate_name,
+)
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -396,6 +402,47 @@ z2 = { host = 'z2' }
             )
             with self.assertRaisesRegex(ConfigError, "Invalid \\[analysis\\.module\\[0\\]\\]\\.name"):
                 load_db_config(str(p))
+
+    def test_parse_build_actions_and_multi_act_validation(self) -> None:
+        self.assertEqual(parse_build_actions("all"), ("analysis", "ixcom", "xrun"))
+        self.assertEqual(parse_build_actions("analysis"), ("analysis",))
+        self.assertEqual(parse_build_actions("analysis,ixcom"), ("analysis", "ixcom"))
+        self.assertEqual(parse_build_actions("ixcom,xrun"), ("ixcom", "xrun"))
+        self.assertEqual(parse_build_actions("analysis,xrun"), ("analysis", "xrun"))
+        self.assertEqual(parse_build_actions("analysis,ixcom,xrun"), ("analysis", "ixcom", "xrun"))
+
+        invalid_acts = (
+            "",
+            "bogus",
+            "comp",
+            "all,ixcom",
+            "ixcom,all",
+            "analysis,analysis",
+            "analysis,",
+            ",ixcom",
+            "analysis,,ixcom",
+            "analysis, ixcom",
+        )
+        for bad in invalid_acts:
+            with self.subTest(bad=bad), self.assertRaises(ConfigError):
+                parse_build_actions(bad)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p_with_top = self._write_toml(
+                Path(tmp),
+                (
+                    "[database]\nname = 'top_only'\ntop = 'tb_top'\n"
+                    "[env]\nemu_root = '/proj/emu'\n"
+                    f"{_MIN_EMULATOR}"
+                ),
+                "top_only.toml",
+            )
+            cfg = load_db_config(str(p_with_top))
+            validate_for_command(cfg, "build", act="ixcom,xrun")
+            with self.assertRaisesRegex(ConfigError, "analysis.module"):
+                validate_for_command(cfg, "build", act="analysis,ixcom")
+            with self.assertRaisesRegex(ConfigError, "Cannot combine 'all'"):
+                validate_for_command(cfg, "build", act="all,ixcom")
 
 
 if __name__ == "__main__":

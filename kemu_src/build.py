@@ -1,4 +1,4 @@
-"""M3 build orchestrator (`kemu build --act analysis|ixcom|xrun|all`)."""
+"""M3 build orchestrator (`kemu build --act analysis|ixcom|xrun|all|<stages>`)."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from kemu_src.db_config import (
     DbConfig,
     EnvSection,
     _expand_vars,
+    parse_build_actions,
     validate_for_command,
 )
 from kemu_src.render import (
@@ -26,7 +27,6 @@ LIBMAPRC_FILENAME = "libmap.rc"
 CLK_MODULE_NAME = "ixcom_clks"
 CLK_TIMESCALE = "1ps/1ps"
 CLK_SOURCE_FILE = "./ixcom_clks.sv"
-VALID_BUILD_ACTIONS = frozenset({"analysis", "ixcom", "xrun", "all"})
 
 
 class BuildError(RuntimeError):
@@ -551,10 +551,10 @@ def run_build(
     executor: CommandExecutor | None = None,
 ) -> BuildSummary:
     """Validate build preconditions, resolve `<comdir>/<db_name>`, and execute requested stages."""
-    if act not in VALID_BUILD_ACTIONS:
-        raise BuildError(
-            f"Unsupported build action: '{act}' (expected one of {sorted(VALID_BUILD_ACTIONS)})"
-        )
+    try:
+        stages = parse_build_actions(act)
+    except ConfigError as exc:
+        raise BuildError(f"Unsupported build action: {exc}") from exc
     # Callers invoking `run_build` directly outside `cli.py` still get strict command validation.
     validate_for_command(cfg, "build", act=act)
     workdir = resolve_build_workdir(cfg, comdir)
@@ -562,7 +562,6 @@ def run_build(
 
     all_generated: list[Path] = []
     all_results: list[RunResult] = []
-    stages = ("analysis", "ixcom", "xrun") if act == "all" else (act,)
 
     for stage in stages:
         if stage == "analysis":
