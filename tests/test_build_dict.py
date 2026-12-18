@@ -47,10 +47,10 @@ class TestBuildDict(unittest.TestCase):
         self.assertGreaterEqual(len(payload["code_reviews"]), 90)
         self.assertEqual(len(payload["test_cases"]), 100)
         self.assertGreaterEqual(len(payload["glossary"]), 21)
-        self.assertEqual(len(payload["docs"]), 4)
+        self.assertEqual(len(payload["docs"]), 5)
         review_by_id = {entry["id"]: entry for entry in payload["code_reviews"]}
         self.assertIn("kemu-entrypoint", review_by_id["cli-main"]["called_by"])
-        self.assertIn("runner-run_parallel", review_by_id["runner-run_script"]["called_by"])
+        self.assertIn("build-run_analysis_stage", review_by_id["runner-run_script"]["called_by"])
         self.assertIn("render-render_to_file", review_by_id["render-render_string"]["called_by"])
         self.assertIn("cli-dispatch", review_by_id["build-run_build"]["called_by"])
         self.assertIn("cli-dispatch", review_by_id["sim-run_sim"]["called_by"])

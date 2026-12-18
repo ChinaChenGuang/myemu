@@ -17,6 +17,7 @@ EXAMPLE_TOML_FILE = REPO_ROOT / "examples" / "ixcom_database.toml"
 OUTPUT_HTML_FILE = DOCS_DIR / "kemu_dictionary.html"
 
 DOC_FILES: list[tuple[str, str, str]] = [
+    ("doc-readme", "README.md", "快速上手与工具速查 (README)"),
     ("doc-toml-spec", "TOML_SPEC.md", "TOML 配置规范 (8-Section)"),
     ("doc-template-spec", "TEMPLATE_SPEC.md", "Jinja2 模板变量契约"),
     ("doc-plan", "PLAN.md", "开发路线图与里程碑 (M0–M7)"),

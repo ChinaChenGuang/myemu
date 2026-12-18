@@ -6,14 +6,17 @@ setenv EMU_ROOT '{{ emu_root }}'
 {% endif %}
 {% if 'XE_HOST_FILE' in env_vars %}
 unsetenv XE_HOST
+{% elif 'XE_HOST' in env_vars %}
+unsetenv XE_HOST_FILE
 {% endif %}
 {% for key, val in env_vars.items() %}
 {% if key != 'EMU_ROOT' %}
-setenv {{ key }} '{{ val }}'
+setenv {{ key }} '{{ val | replace("'", "'\\''") }}'
 {% endif %}
 {% endfor %}
 {% for script in setup_scripts %}
 source "{{ script }}"
+if ( $status != 0 ) exit $status
 {% endfor %}
 {% if workdir %}
 cd "{{ workdir }}"

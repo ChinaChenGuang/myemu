@@ -17,7 +17,7 @@ xrun \
   {{ opt }} \
 {% endfor %}
 {% for src in cpp_files %}
-  {{ src }} \
+  '{{ src }}' \
 {% endfor %}
   -l xrun_comp.log
 set rc = $status

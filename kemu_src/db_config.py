@@ -188,6 +188,18 @@ class DbConfig:
         """Expand `${VAR}` and resolve a relative path against `[env].emu_root`."""
         return Path(_resolve_path_str(raw_path, self.env.emu_root, self.env_table(), field_name))
 
+    def resolve_cli_path(self, raw_path: str | Path, field_name: str) -> Path:
+        """Validate, expand `${VAR}`, and resolve a CLI path flag against `[env].emu_root`."""
+        if not isinstance(raw_path, (str, Path)):
+            raise ConfigError(f"{field_name} must be a path string")
+        raw_str = str(raw_path).strip()
+        if not raw_str:
+            raise ConfigError(f"{field_name} must not be empty")
+        expanded = _expand_vars(raw_str, self.env_table(), field_name).strip()
+        if not expanded:
+            raise ConfigError(f"{field_name} must not be empty")
+        return self.resolve_path(expanded, field_name)
+
     def active_machine(self) -> MachineConfig:
         """Return the active `MachineConfig`, raising `ConfigError` if missing."""
         if not self.emulator.active:
@@ -305,11 +317,35 @@ def _expand_vars(text: str, env_table: dict[str, str], field_name: str) -> str:
     return VAR_BRACE_RE.sub(_replace, text)
 
 
+def _expand_nonempty_list(
+    data: dict[str, Any],
+    key: str,
+    section: str,
+    env_table: dict[str, str],
+    field_name: str,
+) -> list[str]:
+    """Extract `list[str]`, expand `${VAR}`, and reject empty/whitespace-only or control-char entries."""
+    items: list[str] = []
+    for idx, raw in enumerate(_as_str_list(data, key, section)):
+        item_label = f"{field_name}[{idx}]"
+        expanded = _expand_vars(raw, env_table, item_label)
+        if not expanded.strip():
+            raise ConfigError(f"{item_label} must not be empty")
+        if any(ord(ch) < 32 for ch in expanded):
+            raise ConfigError(f"{item_label} must not contain control characters")
+        items.append(expanded)
+    return items
+
+
 def _resolve_path_str(raw: str, emu_root: Path, env_table: dict[str, str], field_name: str) -> str:
     """Expand `${VAR}` and normalize relative paths (incl. `../`) against `emu_root`."""
     expanded = _expand_vars(raw, env_table, field_name)
-    if not expanded:
+    if not expanded.strip():
         raise ConfigError(f"{field_name} path must not be empty")
+    if any(ord(ch) < 32 or ch in ("'", '"') for ch in expanded):
+        raise ConfigError(
+            f"{field_name} path must not contain quotes or control characters: {expanded!r}"
+        )
     if os.path.isabs(expanded):
         return os.path.normpath(expanded)
     return os.path.normpath(os.path.join(str(emu_root), expanded))
@@ -348,10 +384,12 @@ def _parse_env(raw_root: dict[str, Any]) -> tuple[EnvSection, dict[str, str]]:
     _check_keys("env", env_data, SECTION_KEYS["env"])
 
     emu_root_raw = _as_str(env_data, "emu_root", "env")
-    if not emu_root_raw:
+    if not emu_root_raw.strip():
         raise ConfigError("[env].emu_root is required")
     if "$" in emu_root_raw:
         raise ConfigError("[env].emu_root must be a literal absolute path without variable syntax")
+    if any(ord(ch) < 32 or ch in ("'", '"') for ch in emu_root_raw):
+        raise ConfigError("[env].emu_root must not contain quotes or control characters")
     if not os.path.isabs(emu_root_raw):
         raise ConfigError(f"[env].emu_root must be an absolute path: '{emu_root_raw}'")
     emu_root = Path(os.path.normpath(emu_root_raw))
@@ -372,6 +410,8 @@ def _parse_env(raw_root: dict[str, Any]) -> tuple[EnvSection, dict[str, str]]:
         if not isinstance(val, str):
             raise ConfigError(f"[env.vars].{key} must be a string")
         expanded = _expand_vars(val, env_table, f"[env.vars].{key}")
+        if any(ord(ch) < 32 for ch in expanded):
+            raise ConfigError(f"[env.vars].{key} must not contain control characters")
         env_vars[key] = expanded
         env_table[key] = expanded
 
@@ -380,11 +420,11 @@ def _parse_env(raw_root: dict[str, Any]) -> tuple[EnvSection, dict[str, str]]:
         for idx, item in enumerate(_as_str_list(env_data, "setup_scripts", "env"))
     ]
     bsub = _as_bool(env_data, "bsub", "env", default=False)
-    queues = [_expand_vars(q, env_table, "[env].queues") for q in _as_str_list(env_data, "queues", "env")]
-    bsub_opts = [
-        _expand_vars(opt, env_table, "[env].bsub_opts")
-        for opt in _as_str_list(env_data, "bsub_opts", "env")
-    ]
+    queues = _expand_nonempty_list(env_data, "queues", "env", env_table, "[env].queues")
+    for idx, queue in enumerate(queues):
+        if any(ch.isspace() for ch in queue):
+            raise ConfigError(f"[env].queues[{idx}] ('{queue}') must not contain whitespace")
+    bsub_opts = _expand_nonempty_list(env_data, "bsub_opts", "env", env_table, "[env].bsub_opts")
 
     return EnvSection(
         emu_root=emu_root,
@@ -464,18 +504,22 @@ def _parse_analysis(
         env_table,
         "[analysis].default_libmaprc",
     )
-    vlog_opts = [
-        _expand_vars(opt, env_table, "[analysis].vlog_opts")
-        for opt in _as_str_list(data, "vlog_opts", "analysis")
-    ]
-    vhdl_opts = [
-        _expand_vars(opt, env_table, "[analysis].vhdl_opts")
-        for opt in _as_str_list(data, "vhdl_opts", "analysis")
-    ]
-    define_list = [
-        _expand_vars(d, env_table, "[analysis].define_list")
-        for d in _as_str_list(data, "define_list", "analysis")
-    ]
+    if default_libmaprc and any(ch.isspace() for ch in default_libmaprc):
+        raise ConfigError(
+            f"[analysis].default_libmaprc path must not contain whitespace: '{default_libmaprc}'"
+        )
+    vlog_opts = _expand_nonempty_list(
+        data, "vlog_opts", "analysis", env_table, "[analysis].vlog_opts"
+    )
+    vhdl_opts = _expand_nonempty_list(
+        data, "vhdl_opts", "analysis", env_table, "[analysis].vhdl_opts"
+    )
+    define_list = _expand_nonempty_list(
+        data, "define_list", "analysis", env_table, "[analysis].define_list"
+    )
+    for idx, macro in enumerate(define_list):
+        if any(ch.isspace() for ch in macro):
+            raise ConfigError(f"[analysis].define_list[{idx}] ('{macro}') must not contain whitespace")
 
     raw_modules = data.get("module", [])
     if not isinstance(raw_modules, list):
@@ -514,18 +558,18 @@ def _parse_analysis(
                 "[[analysis.module]] per VHDL worklib)"
             )
 
-        mod_defines = [
-            _expand_vars(d, env_table, f"[{sec}].define_list")
-            for d in _as_str_list(mod_raw, "define_list", sec)
-        ]
-        mod_vlog_opts = [
-            _expand_vars(opt, env_table, f"[{sec}].vlog_opts")
-            for opt in _as_str_list(mod_raw, "vlog_opts", sec)
-        ]
-        mod_vhdl_opts = [
-            _expand_vars(opt, env_table, f"[{sec}].vhdl_opts")
-            for opt in _as_str_list(mod_raw, "vhdl_opts", sec)
-        ]
+        mod_defines = _expand_nonempty_list(
+            mod_raw, "define_list", sec, env_table, f"[{sec}].define_list"
+        )
+        for i, macro in enumerate(mod_defines):
+            if any(ch.isspace() for ch in macro):
+                raise ConfigError(f"[{sec}].define_list[{i}] ('{macro}') must not contain whitespace")
+        mod_vlog_opts = _expand_nonempty_list(
+            mod_raw, "vlog_opts", sec, env_table, f"[{sec}].vlog_opts"
+        )
+        mod_vhdl_opts = _expand_nonempty_list(
+            mod_raw, "vhdl_opts", sec, env_table, f"[{sec}].vhdl_opts"
+        )
         modules.append(
             AnalysisModule(
                 name=name,
@@ -556,22 +600,19 @@ def _parse_ixcom(
     _check_keys("ixcom", data, SECTION_KEYS["ixcom"])
 
     boards = _expand_vars(_as_str(data, "boards", "ixcom"), env_table, "[ixcom].boards")
-    vaelab_opts = [
-        _expand_vars(opt, env_table, "[ixcom].vaelab_opts")
-        for opt in _as_str_list(data, "vaelab_opts", "ixcom")
-    ]
+    vaelab_opts = _expand_nonempty_list(
+        data, "vaelab_opts", "ixcom", env_table, "[ixcom].vaelab_opts"
+    )
     wipe_modules = [
         validate_name(f"[ixcom].wipe_modules[{i}]", _expand_vars(m, env_table, "[ixcom].wipe_modules"))
         for i, m in enumerate(_as_str_list(data, "wipe_modules", "ixcom"))
     ]
-    instance_stubs = [
-        _expand_vars(inst, env_table, "[ixcom].instance_stubs")
-        for inst in _as_str_list(data, "instance_stubs", "ixcom")
-    ]
-    compiler_options = [
-        _expand_vars(line, env_table, "[ixcom].compiler_options")
-        for line in _as_str_list(data, "compiler_options", "ixcom")
-    ]
+    instance_stubs = _expand_nonempty_list(
+        data, "instance_stubs", "ixcom", env_table, "[ixcom].instance_stubs"
+    )
+    compiler_options = _expand_nonempty_list(
+        data, "compiler_options", "ixcom", env_table, "[ixcom].compiler_options"
+    )
 
     tie_nets_raw = data.get("tie_nets", [])
     if not isinstance(tie_nets_raw, list):
@@ -592,16 +633,13 @@ def _parse_ixcom(
             )
         tie_nets.append(expanded_pair)
 
-    keep_nets = [
-        _expand_vars(net, env_table, "[ixcom].keep_nets")
-        for net in _as_str_list(data, "keep_nets", "ixcom")
-    ]
+    keep_nets = _expand_nonempty_list(
+        data, "keep_nets", "ixcom", env_table, "[ixcom].keep_nets"
+    )
     clocks_qel = _resolve_optional_path(
         _as_str(data, "clocks_qel", "ixcom"), emu_root, env_table, "[ixcom].clocks_qel"
     )
-    opts = [
-        _expand_vars(opt, env_table, "[ixcom].opts") for opt in _as_str_list(data, "opts", "ixcom")
-    ]
+    opts = _expand_nonempty_list(data, "opts", "ixcom", env_table, "[ixcom].opts")
 
     return IxcomSection(
         boards=boards,
@@ -622,7 +660,7 @@ def _parse_xrun(
     """Parse and validate `[xrun]`."""
     data = _as_table(raw_root, "xrun", "xrun")
     _check_keys("xrun", data, SECTION_KEYS["xrun"])
-    opts = [_expand_vars(opt, env_table, "[xrun].opts") for opt in _as_str_list(data, "opts", "xrun")]
+    opts = _expand_nonempty_list(data, "opts", "xrun", env_table, "[xrun].opts")
     cpp_files = [
         _resolve_path_str(p, emu_root, env_table, f"[xrun].cpp_files[{i}]")
         for i, p in enumerate(_as_str_list(data, "cpp_files", "xrun"))
@@ -642,11 +680,10 @@ def _parse_sim(
     tdf_file = _resolve_optional_path(
         _as_str(data, "tdf_file", "sim"), emu_root, env_table, "[sim].tdf_file"
     )
-    runtime_options = [
-        _expand_vars(line, env_table, "[sim].runtime_options")
-        for line in _as_str_list(data, "runtime_options", "sim")
-    ]
-    opts = [_expand_vars(opt, env_table, "[sim].opts") for opt in _as_str_list(data, "opts", "sim")]
+    runtime_options = _expand_nonempty_list(
+        data, "runtime_options", "sim", env_table, "[sim].runtime_options"
+    )
+    opts = _expand_nonempty_list(data, "opts", "sim", env_table, "[sim].opts")
     return SimSection(
         tcl_file=tcl_file, tdf_file=tdf_file, runtime_options=runtime_options, opts=opts
     )
@@ -664,14 +701,8 @@ def _parse_release(
     db_prefix = validate_name(
         "[release].db_prefix", _as_str(data, "db_prefix", "release", default="database")
     )
-    include = [
-        _expand_vars(item, env_table, "[release].include")
-        for item in _as_str_list(data, "include", "release")
-    ]
-    exclude = [
-        _expand_vars(item, env_table, "[release].exclude")
-        for item in _as_str_list(data, "exclude", "release")
-    ]
+    include = _expand_nonempty_list(data, "include", "release", env_table, "[release].include")
+    exclude = _expand_nonempty_list(data, "exclude", "release", env_table, "[release].exclude")
     return ReleaseSection(dest_dir=dest_dir, db_prefix=db_prefix, include=include, exclude=exclude)
 
 
@@ -679,7 +710,11 @@ def load_db_config(db_arg: str) -> DbConfig:
     """Load, strictly validate, and normalize a `database.toml` file."""
     db_path = resolve_db_file(db_arg)
     try:
-        raw_root = tomllib.loads(db_path.read_text(encoding="utf-8"))
+        raw_text = db_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ConfigError(f"Failed to read config '{db_path}': {exc}") from exc
+    try:
+        raw_root = tomllib.loads(raw_text)
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"Failed to parse TOML '{db_path}': {exc}") from exc
 

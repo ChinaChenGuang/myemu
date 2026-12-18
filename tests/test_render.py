@@ -94,7 +94,7 @@ class TestRender(unittest.TestCase):
         hdr = renderer.render_string("shared/_env_header.csh.j2", _sample_header("hdr_stage"))
         self.assertIn("setenv EMU_ROOT '/emu'", hdr)
         self.assertIn("setenv XE_SA_FAST_DOWNLOAD '1'", hdr)
-        self.assertIn('source "/emu/env/setup.csh"', hdr)
+        self.assertIn('source "/emu/env/setup.csh"\nif ( $status != 0 ) exit $status', hdr)
         self.assertIn('cd "/emu/com/database/db1"', hdr)
 
         # XE_HOST_FILE triggers unsetenv XE_HOST in shared header
@@ -107,6 +107,17 @@ class TestRender(unittest.TestCase):
         )
         self.assertIn("unsetenv XE_HOST", hdr_with_host_file)
         self.assertNotIn("cd ", hdr_with_host_file)
+
+        # XE_HOST triggers symmetric unsetenv XE_HOST_FILE and single quotes in env_vars are escaped
+        hdr_with_host_and_quote = renderer.render_string(
+            "shared/_env_header.csh.j2",
+            {
+                **_sample_header("hdr_host", workdir=""),
+                "env_vars": {"XE_HOST": "emu_z2", "NOTE": "a'b"},
+            },
+        )
+        self.assertIn("unsetenv XE_HOST_FILE", hdr_with_host_and_quote)
+        self.assertIn("setenv NOTE 'a'\\''b'", hdr_with_host_and_quote)
 
         # 2. ixcom/libmaprc.j2
         libmap = renderer.render_string(
@@ -130,6 +141,7 @@ class TestRender(unittest.TestCase):
                 "clk_hierarchy": "tb_top.",
             },
         )
+        self.assertIn("-input '/emu/clocks.qel'", gen_clk)
         self.assertIn("-output ixcom_clks.sv", gen_clk)
         self.assertIn("-module ixcom_clks", gen_clk)
         self.assertIn("-timescale 1ps/1ps", gen_clk)
@@ -150,8 +162,8 @@ class TestRender(unittest.TestCase):
         )
         self.assertIn("-libmaprc libmap.rc", vlan)
         self.assertIn("+define+PALLADIUM", vlan)
-        self.assertIn("-f /emu/rtl.f \\", vlan)
-        self.assertIn("./ixcom_clks.sv", vlan)
+        self.assertIn("-f '/emu/rtl.f' \\", vlan)
+        self.assertIn("'./ixcom_clks.sv'", vlan)
 
         # 5. ixcom/analysis_vhan.csh.j2
         vhan = renderer.render_string(
@@ -169,7 +181,7 @@ class TestRender(unittest.TestCase):
         self.assertIn("-work ip_lib \\", vhan)
         self.assertIn("-l analysis_ip_vhdl_vhan.log \\", vhan)
         self.assertNotIn("-append_log", vhan)
-        self.assertIn("-f /emu/vhdl.f", vhan)
+        self.assertIn("-f '/emu/vhdl.f'", vhan)
 
         vhan_multi = renderer.render_string(
             "ixcom/analysis_vhan.csh.j2",
@@ -186,8 +198,8 @@ class TestRender(unittest.TestCase):
         self.assertEqual(vhan_multi.count("-work ip_lib \\"), 2)
         self.assertEqual(vhan_multi.count("if ( $rc != 0 ) exit $rc"), 2)
         self.assertIn("-append_log", vhan_multi)
-        self.assertIn("-f /emu/a.f", vhan_multi)
-        self.assertIn("-f /emu/b.f", vhan_multi)
+        self.assertIn("-f '/emu/a.f'", vhan_multi)
+        self.assertIn("-f '/emu/b.f'", vhan_multi)
 
         # 6. ixcom/compilerOptions.qel.j2
         comp_opts = renderer.render_string(
@@ -233,6 +245,7 @@ class TestRender(unittest.TestCase):
                 "opts": ["-64", "-xmcompile"],
             },
         )
+        self.assertIn('if ( ! -f "libmap.rc" ) then', ixcom_build_et3)
         self.assertIn("unsetenv XE_HOST\nsetenv XE_HOST_FILE '/emu/scd.et3confg'", ixcom_build_et3)
         self.assertIn("+dut+tb_top+ixcom_clks", ixcom_build_et3)
         self.assertIn('-vaelabargs "-parallel 64 -iscDelay=ixcom_clks"', ixcom_build_et3)
@@ -266,7 +279,7 @@ class TestRender(unittest.TestCase):
             {**_sample_header("xrun_comp"), "opts": ["-dpi"], "cpp_files": ["/emu/tb/dpi.cpp"]},
         )
         self.assertIn("-xmlibdirname hw_lib", xrun_comp)
-        self.assertIn("/emu/tb/dpi.cpp", xrun_comp)
+        self.assertIn("'/emu/tb/dpi.cpp'", xrun_comp)
 
         # 12. ixcom/sim.csh.j2
         sim_csh = renderer.render_string(
@@ -281,6 +294,7 @@ class TestRender(unittest.TestCase):
             },
         )
         self.assertIn('if ( ! -d "/emu/com/database/db1/hw_lib" ) then', sim_csh)
+        self.assertIn('ln -snf "/emu/com/database/db1/hw_lib" ./hw_lib', sim_csh)
         self.assertIn("xeDebug \\\n  -xmlibdirname hw_lib \\", sim_csh)
         self.assertIn("-sv_lib ./stb/jtag/lib/64bit/libvdserver.so", sim_csh)
         self.assertIn("--input run.tcl", sim_csh)
@@ -304,7 +318,7 @@ class TestRender(unittest.TestCase):
         self.assertIn('sdl -setFile "/emu/trig.tdf"', run_tcl_full)
         self.assertIn('source "/emu/sim.tcl"', run_tcl_full)
         self.assertIn(
-            "debug /emu/com/database/db1 -session chen_session_1216190342\nhost horizon_z2\n",
+            'debug "/emu/com/database/db1" -session chen_session_1216190342\nhost horizon_z2\n',
             run_tcl_full,
         )
         self.assertLess(
@@ -328,7 +342,7 @@ class TestRender(unittest.TestCase):
             },
         )
         self.assertIn(
-            "debug /emu/com/database/db1 -session chen_session_1216190342\nhost horizon_z2\n",
+            'debug "/emu/com/database/db1" -session chen_session_1216190342\nhost horizon_z2\n',
             run_tcl_empty,
         )
         self.assertNotIn("Fixed runtime options", run_tcl_empty)
