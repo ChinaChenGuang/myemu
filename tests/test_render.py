@@ -161,6 +161,8 @@ class TestRender(unittest.TestCase):
             },
         )
         self.assertIn("-libmaprc libmap.rc", vlan)
+        self.assertIn('-v "${IXCOM_HOME}/share/etc/ixcom/IXCclkgen.sv" \\', vlan)
+        self.assertIn('-v "${MMP_HOME}/utils/cdn_mmp_utils/sv/cdn_mmp_utils.sv" \\', vlan)
         self.assertIn("+define+PALLADIUM", vlan)
         self.assertIn("-f '/emu/rtl.f' \\", vlan)
         self.assertIn("'./ixcom_clks.sv'", vlan)

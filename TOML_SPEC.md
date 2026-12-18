@@ -77,7 +77,7 @@
 |---|---|---|---|---|
 | `max_workers` | int | 否 | `4` | `[[analysis.module]]` 并发编译线程上限 |
 | `default_libmaprc` | string | 否 | `''` | 可选，标准库映射文件（如 `STD`/`IEEE`/`AXIS`），非空时在 `libmap.rc` 开头生成 `include <path>`（禁止包含空白字符，`compileIXCOM.pdf` P31–P33） |
-| `vlog_opts` | list[str] | 否 | `[]` | 所有 Verilog/SV 模块共享的 `vlan` 额外选项（模板已内置 `-sv` 与 `-libmaprc libmap.rc`） |
+| `vlog_opts` | list[str] | 否 | `[]` | 所有 Verilog/SV 模块共享的 `vlan` 额外选项（模板已内置 `-sv`、`-libmaprc libmap.rc` 及底层库按需检索 `-v "${IXCOM_HOME}/share/etc/ixcom/IXCclkgen.sv"`、`-v "${MMP_HOME}/utils/cdn_mmp_utils/sv/cdn_mmp_utils.sv"`，运行期需由 `setup_scripts` 或 `[env.vars]` 提供 `IXCOM_HOME` 与 `MMP_HOME`，`xecmdref.pdf` P975, P996） |
 | `vhdl_opts` | list[str] | 否 | `[]` | 所有 VHDL 模块共享的 `vhan` 额外选项（模板已内置 `-libmaprc libmap.rc`） |
 | `define_list` | list[str] | 否 | `[]` | 共享宏定义（写纯宏名如 `'PALLADIUM'`，每项必须非空且禁止包含空白字符，模板自动拼 `+define+`，`xecmdref.pdf` P969） |
 

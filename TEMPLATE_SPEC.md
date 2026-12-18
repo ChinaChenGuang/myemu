@@ -45,7 +45,7 @@
 |---|---|---|---|---|
 | `ixcom/libmaprc.j2` | `libmap.rc` | `build --act` 包含 `analysis`（或 `all`） | `default_libmaprc`, `worklibs` | `compileIXCOM.pdf` P31–33 |
 | `ixcom/gen_clk.csh.j2` | `gen_clk.csh` | `[ixcom].clocks_qel` 非空 | `clocks_qel`, `clk_module`, `clk_timescale`, `clk_hierarchy` | `xecmdref.pdf` P993–997, `compileIXCOM.pdf` P282 |
-| `ixcom/analysis_vlan.csh.j2` | `analysis_<mod>_vlan.csh` | module 配有 `verilog_filelist` | `module_name`, `worklib`, `libmaprc`, `define_list`, `opts`, `filelists`, `extra_sources` | `xecmdref.pdf` P969–P972 |
+| `ixcom/analysis_vlan.csh.j2` | `analysis_<mod>_vlan.csh` | module 配有 `verilog_filelist` 或 `[ixcom].clocks_qel` 非空 | `module_name`, `worklib`, `libmaprc`, `define_list`, `opts`, `filelists`, `extra_sources` | `xecmdref.pdf` P969–P972, P975, P996 |
 | `ixcom/analysis_vhan.csh.j2` | `analysis_<mod>_vhan.csh` | module 配有 `vhdl_filelist` | `module_name`, `worklib`, `libmaprc`, `opts`, `filelists` | `xecmdref.pdf` P950–P951, P955–P957, P962–P963, P967–P968 |
 | `ixcom/compilerOptions.qel.j2` | `compilerOptions.qel` | `compiler_options` / `tie_nets` / `keep_nets` 任一非空 | `compiler_options`, `tie_nets`, `keep_nets` | `compileIXCOM.pdf` P47–48, `xecmdref.pdf` P997 |
 | `ixcom/tieNet.qel.j2` | `tieNet.qel` | `[ixcom].tie_nets` 非空 | `tie_nets` | `xecmdref.pdf` P501–502 |
@@ -67,7 +67,8 @@
    - `clk_timescale` (`str`): 固定约定 `'1ps/1ps'`（模板空串兜底 `'1ps/1ps'`）。
    - `clk_hierarchy` (`str`): 由 `[database].top` 自动推导 `'<top>.'`。
 3. **`ixcom/analysis_vlan.csh.j2`**
-   - `module_name` (`str`): `module.name`。
+   - 固定底层库按需检索骨架：内置 `-v "${IXCOM_HOME}/share/etc/ixcom/IXCclkgen.sv"` 与 `-v "${MMP_HOME}/utils/cdn_mmp_utils/sv/cdn_mmp_utils.sv"`（由运行期 `tcsh` 环境中的 `IXCOM_HOME` 与 `MMP_HOME` 展开，通常由 `[env].setup_scripts` 或 `[env.vars]` 提供；`vlan -v` 仅在被分析源码引用未定义模块时按需解析对应原语，见 `xecmdref.pdf` P975, P996）。
+   - `module_name` (`str`): `module.name`（或独立时钟库 `'ixcom_clks'`）。
    - `worklib` (`str`): `module.worklib or module.name`。
    - `libmaprc` (`str`): 固定传 `'libmap.rc'`。
    - `define_list` (`list[str]`): `[analysis].define_list + module.define_list`（纯宏名）。
