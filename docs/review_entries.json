@@ -4092,6 +4092,115 @@
           "why_written": "单元级 mock 无法发现 tcsh 语法、-f 参数或可执行权限问题，真实 tcsh 冒烟补上最后一道可靠性验证。"
         }
       ]
+    },
+    {
+      "id": "sl-header",
+      "file": "tools/emu_scan_log",
+      "symbol": "模块常量 / 正则模式 / 数据模型 / discover_log_files()",
+      "start_line": 1,
+      "end_line": 138,
+      "stage": "L5 · 独立集群工具 (tools/emu_scan_log)",
+      "depth": 0,
+      "calls": [],
+      "tags": [
+        "M7",
+        "日志筛选",
+        "独立工具",
+        "符号链接安全"
+      ],
+      "summary": "定义 EDA/Shell/LSF 错误、精确零计数剥离与受限 Fatal 正则、冻结数据模型，以及 fail-closed 的日志发现函数 discover_log_files()。",
+      "chunks": [
+        {
+          "lines": "1-138",
+          "title": "零依赖标准库导入、高信噪比错误正则与 fail-closed 日志发现",
+          "what_written": "ZERO_COUNT_PHRASE_RE 严格限定为复数/Total 汇总标签（Errors: 0/Total errors: 0/Error(s): 0）、0 <label> 及行尾孤立 <error|fatal>: 0（避免误剥 ERROR: 0 connection failed）；PREFIX_ERROR_RE 同时匹配冒号与感叹号结尾前缀（ERROR:/FATAL:/Error!/Fatal!）；STANDALONE_FATAL_RE 仅匹配行首/星号/连字符感叹号结构，MIXED_SUMMARY_FATAL_RE 仅在存在零计数剥离后匹配行首或逗号/分号后的 FATAL；discover_log_files 通过 onerror=_raise_walk_error 对不可读目录抛出 CliError。",
+          "what_does": "既阻止 INFO:/RTL/宏定义中的 FATAL 触发伪阳性，也不吞掉 ERROR: 0 ... / FATAL: 0 ... 等真实前缀报错，并守住不可读目录退出码 2 防线。",
+          "why_written": "保持零 kemu_src 耦合、O(1) 内存设计与高信噪比/不漏报的双重分类边界。"
+        }
+      ]
+    },
+    {
+      "id": "sl-scanner",
+      "file": "tools/emu_scan_log",
+      "symbol": "classify_error_line() / scan_log_lines() / scan_path()",
+      "start_line": 139,
+      "end_line": 363,
+      "stage": "L5 · 独立集群工具 (tools/emu_scan_log)",
+      "depth": 1,
+      "calls": [
+        "sl-header"
+      ],
+      "tags": [
+        "M7",
+        "O(1) 流式扫描",
+        "错误聚合"
+      ],
+      "summary": "实现分级错误分类器与 O(1) 内存流式扫描：精确剥离汇总零计数后识别混合 Fatal 与真实 `ERROR: 0 ...`，并在满 `--max` 时淘汰重复及非致命错误以保留晚发致命报错。",
+      "chunks": [
+        {
+          "lines": "139-363",
+          "title": "高信噪比错误分类、重复与非致命让位淘汰及流式扫描",
+          "what_written": "classify_error_line 跳过 echo 后记录 has_zero_summary = (cleaned != stripped) 并仅在发生汇总剥离时对前导 ',;' 做 lstrip，随后按指纹正则、NONZERO_FATAL_COUNT_RE、PREFIX_ERROR_RE、STANDALONE_FATAL_RE 及条件触发的 MIXED_SUMMARY_FATAL_RE 依次匹配；_select_excerpt 在满 --max 时先淘汰前面重复码，全唯一时若新错为 _is_fatal_code 则淘汰最近非致命错误；scan_log_lines 流式截取上下文。",
+          "what_does": "保证 Errors: 0, Warnings: 2, Fatals: 1 / Total errors: 0 FATAL / ERROR: 0 connection failed 全部正确识别，且 INFO: this option controls FATAL handling / localparam FATAL = 0; / # define FATAL 1 均被忽略。",
+          "why_written": "避免泛化 FATAL 匹配和前缀剥离在真实 EDA/编译日志中制造伪阳性或漏报真实错误。"
+        }
+      ]
+    },
+    {
+      "id": "sl-cli",
+      "file": "tools/emu_scan_log",
+      "symbol": "format_report() / build_parser() / main()",
+      "start_line": 366,
+      "end_line": 451,
+      "stage": "L5 · 独立集群工具 (tools/emu_scan_log)",
+      "depth": 0,
+      "calls": [
+        "sl-scanner"
+      ],
+      "tags": [
+        "M7",
+        "CLI",
+        "退出码"
+      ],
+      "summary": "格式化终端摘要报告并实现仅 --path/--max/--context 的严格 CLI 入口（0=无错，1=有错，2=参数或 I/O 错误）。",
+      "chunks": [
+        {
+          "lines": "366-451",
+          "title": "错误码排行榜、片段排版与退出码契约",
+          "what_written": "format_report 输出扫描统计、按频次降序的 Top Error Codes、逐文件上下文摘录及 --max 重跑提示；build_parser 关闭前缀缩写；main 将 CliError 映射为 2、有错映射为 1、全干净映射为 0。",
+          "what_does": "让工程师跑完 build/sim 失败后一条命令就能直接看到所有日志中的关键错误位置和频次统计。",
+          "why_written": "清晰的三分退出码（0/1/2）既便于人工直看，也方便未来上层脚本判断执行结果。"
+        }
+      ]
+    },
+    {
+      "id": "test_sl-all",
+      "file": "tests/test_emu_scan_log.py",
+      "symbol": "TestEmuScanLog 全量分类、发现、流式扫描与 CLI 测试",
+      "start_line": 1,
+      "end_line": 341,
+      "stage": "L6 · 单元测试代码解析 (tests/)",
+      "depth": 1,
+      "calls": [
+        "sl-header",
+        "sl-scanner",
+        "sl-cli"
+      ],
+      "tags": [
+        "M7 测试",
+        "日志筛选",
+        "CLI"
+      ],
+      "summary": "验证全类错误匹配（含 Error!/Fatal! 感叹号前缀、ERROR: 0 ... 与混合汇总 Fatal）、伪阳性屏蔽、不可读目录退出码 2、非 UTF-8 截断保尾及全唯一占位下致命错误优先保留。",
+      "chunks": [
+        {
+          "lines": "1-341",
+          "title": "分类边界、伪阳性屏蔽、不可读目录权限、O(1) 淘汰保尾与端到端冒烟",
+          "what_written": "覆盖 29 种错误特征（含 Error! File/Directory ... / Fatal! ... / vlan: ERROR! / *** FATAL! / ERROR: 0 ... 及混合零计数 Fatal）与 21 种伪阳性场景（含 INFO:/localparam/# define/routine ended without FATAL 等）；测试不可读目录抛 CliError 返回 2；测试重复与全唯一占满 --max 2 时让位于 *F,CCC；测试 0/1/2 退出码与 subprocess 实跑。",
+          "what_does": "锁定实机感叹号报错及协作评审全部边界缺陷均被彻底修复且不再回归。",
+          "why_written": "脱离真实 EDA 工具离线验证正则准确率、权限错误处理与摘录优先级边界。"
+        }
+      ]
     }
   ],
   "test_cases": [
@@ -4752,6 +4861,48 @@
       "lines": "",
       "scenario": "通过 subprocess 执行 ./tools/emu_gen_verdi_lib --help",
       "expected": "帮助输出包含 usage: emu_gen_verdi_lib、--db 与 --comdir 且返回 0"
+    },
+    {
+      "suite": "tests/test_emu_scan_log.py",
+      "name": "test_classify_error_line_patterns_and_false_positive_filtering",
+      "lines": "",
+      "scenario": "覆盖 *E/*F、ERROR (code)、Error-[...]、ERROR:/FATAL:、Shell、LSF 错误行，以及 0 errors/+max_error_count+1000/-rtlchk error/echo 等干扰行",
+      "expected": "真实错误返回标准化错误码，所有零错误总结和命令行/RTL 干扰行均返回 None"
+    },
+    {
+      "suite": "tests/test_emu_scan_log.py",
+      "name": "test_discover_log_files_skips_binary_dirs_and_symlinks",
+      "lines": "",
+      "scenario": "在目录中混合 .log/.run.log/.err/.msg、WORK/hw_lib/verdi_lib 目录与指向外部文件的符号链接",
+      "expected": "仅返回规范排好序的真实日志文件，跳过二进制目录、.txt 与一切符号链接"
+    },
+    {
+      "suite": "tests/test_emu_scan_log.py",
+      "name": "test_scan_log_lines_context_non_utf8_and_late_unseen_code_preservation",
+      "lines": "",
+      "scenario": "传入含非法 UTF-8 字节、前面 3 条重复 *E,NOISE 与末尾 1 条 *F,FATAL 的日志，并设置 --max 2 --context 1",
+      "expected": "正常解码不崩溃，完整保留上下 1 行，且在满 2 条上限时保留尾部首次出现的 *F,FATAL"
+    },
+    {
+      "suite": "tests/test_emu_scan_log.py",
+      "name": "test_format_report_clean_and_truncated_output",
+      "lines": "",
+      "scenario": "分别格式化无错误与存在截断的多错误 ScanSummary",
+      "expected": "无错输出 No errors found；有错按频次排序 Top Error Codes 并给出 --max 展开提示"
+    },
+    {
+      "suite": "tests/test_emu_scan_log.py",
+      "name": "test_main_cli_exit_codes_allow_abbrev_and_errors",
+      "lines": "",
+      "scenario": "运行 main() 覆盖干净日志、含错日志、不存在路径、--max 0、--context -1 与前缀缩写 --pa",
+      "expected": "干净返回 0，含错返回 1，参数/路径错误与缩写全部返回 2"
+    },
+    {
+      "suite": "tests/test_emu_scan_log.py",
+      "name": "test_executable_end_to_end_smoke",
+      "lines": "",
+      "scenario": "通过 subprocess 直接执行 ./tools/emu_scan_log --help 与真实临时失败目录",
+      "expected": "--help 返回 0，含错目录退出码 1 且在 stdout 打印出错文件与 SHELL 错误摘要"
     }
   ],
   "glossary": [
