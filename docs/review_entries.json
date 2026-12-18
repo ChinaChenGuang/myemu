@@ -4001,6 +4001,115 @@
           "why_written": "单元级 mock 无法发现 tcsh 语法、-f 参数或可执行权限问题，真实 tcsh 冒烟补上最后一道可靠性验证。"
         }
       ]
+    },
+    {
+      "id": "sl-header",
+      "file": "tools/emu_scan_log",
+      "symbol": "模块常量 / 正则模式 / 数据模型 / discover_log_files()",
+      "start_line": 1,
+      "end_line": 125,
+      "stage": "L5 · 独立集群工具 (tools/emu_scan_log)",
+      "depth": 0,
+      "calls": [],
+      "tags": [
+        "M7",
+        "日志筛选",
+        "独立工具",
+        "符号链接安全"
+      ],
+      "summary": "定义 EDA/Shell/LSF 错误与零误报正则、冻结数据模型，以及不跟随符号链接的日志发现函数 discover_log_files()。",
+      "chunks": [
+        {
+          "lines": "1-125",
+          "title": "零依赖标准库导入、错误指纹正则与日志发现",
+          "what_written": "仅用标准库 os/re/argparse/deque/Counter；定义 ZERO_ERROR_RE（0 errors/Errors: 0）、CADENCE_CODE_RE（*E,*F）、PALLADIUM_CODE_RE（ERROR (...)）、SYNOPSYS_CODE_RE（Error-[...]）、LSF 与 shell 报错模式，并跳过 WORK/hw_lib/verdi_lib 等目录及符号链接收集 .log/.err/.msg。",
+          "what_does": "避免扫描二进制数据库目录，也不会被 +max_error_count+1000、-rtlchk error 或符号链接目录误导。",
+          "why_written": "保持零 kemu_src 耦合与 O(1) 内存友好的纯独立 CLI 设计。"
+        }
+      ]
+    },
+    {
+      "id": "sl-scanner",
+      "file": "tools/emu_scan_log",
+      "symbol": "classify_error_line() / scan_log_lines() / scan_path()",
+      "start_line": 126,
+      "end_line": 337,
+      "stage": "L5 · 独立集群工具 (tools/emu_scan_log)",
+      "depth": 1,
+      "calls": [
+        "sl-header"
+      ],
+      "tags": [
+        "M7",
+        "O(1) 流式扫描",
+        "错误聚合"
+      ],
+      "summary": "实现分级错误分类器与 O(1) 内存流式扫描：支持任意大日志上下文截取、保留晚发未见错误码，并按文件聚合统计。",
+      "chunks": [
+        {
+          "lines": "126-337",
+          "title": "高信噪比错误分类、去重保尾摘录与全目录扫描",
+          "what_written": "classify_error_line 先排除 echo 与零错误总结行，再按优先级返回标准化错误码；_select_excerpt 在满 --max 时淘汰先前重复错误码以保留尾部新错；scan_log_lines 用 deque(maxlen=context) 与 pending 后置上下文队列实现流式扫描；scan_path 以 errors='replace' 容错非 UTF-8 字节。",
+          "what_does": "即使 ixcom_build.log 前面有成百上千条同类提示，最后一行致命 *F/FATAL 根因也不会被截断漏报。",
+          "why_written": "大仿真日志动辄百 MB，逐行流式与保尾策略确保速度、低内存与高诊断信噪比。"
+        }
+      ]
+    },
+    {
+      "id": "sl-cli",
+      "file": "tools/emu_scan_log",
+      "symbol": "format_report() / build_parser() / main()",
+      "start_line": 338,
+      "end_line": 423,
+      "stage": "L5 · 独立集群工具 (tools/emu_scan_log)",
+      "depth": 0,
+      "calls": [
+        "sl-scanner"
+      ],
+      "tags": [
+        "M7",
+        "CLI",
+        "退出码"
+      ],
+      "summary": "格式化终端摘要报告并实现仅 --path/--max/--context 的严格 CLI 入口（0=无错，1=有错，2=参数或 I/O 错误）。",
+      "chunks": [
+        {
+          "lines": "338-423",
+          "title": "错误码排行榜、片段排版与退出码契约",
+          "what_written": "format_report 输出扫描统计、按频次降序的 Top Error Codes、逐文件上下文摘录及 --max 重跑提示；build_parser 关闭前缀缩写；main 将 CliError 映射为 2、有错映射为 1、全干净映射为 0。",
+          "what_does": "让工程师跑完 build/sim 失败后一条命令就能直接看到所有日志中的关键错误位置和频次统计。",
+          "why_written": "清晰的三分退出码（0/1/2）既便于人工直看，也方便未来上层脚本判断执行结果。"
+        }
+      ]
+    },
+    {
+      "id": "test_sl-all",
+      "file": "tests/test_emu_scan_log.py",
+      "symbol": "TestEmuScanLog 全量分类、发现、流式扫描与 CLI 测试",
+      "start_line": 1,
+      "end_line": 256,
+      "stage": "L6 · 单元测试代码解析 (tests/)",
+      "depth": 1,
+      "calls": [
+        "sl-header",
+        "sl-scanner",
+        "sl-cli"
+      ],
+      "tags": [
+        "M7 测试",
+        "日志筛选",
+        "CLI"
+      ],
+      "summary": "验证全类 EDA/Shell/LSF 错误匹配与零误报过滤、目录排除/防符号链接、非 UTF-8 流式截断保尾与 CLI 退出码。",
+      "chunks": [
+        {
+          "lines": "1-256",
+          "title": "分类边界、目录遍历、O(1) 截断保尾与可执行端到端冒烟",
+          "what_written": "动态载入 tools/emu_scan_log，子用例覆盖 15 种错误特征与 13 种伪阳性场景；测试 WORK/hw_lib/verdi_lib/符号链接跳过；用含无效字节与尾部致命错的字节流验证 --max 2 保尾；最后测试 0/1/2 退出码、缩写拒绝与 subprocess 实跑。",
+          "what_does": "确保工具在复杂真实日志目录、大文件噪声与编码混杂下都不会漏报或崩溃。",
+          "why_written": "脱离真实 EDA 工具离线验证正则准确率与性能边界。"
+        }
+      ]
     }
   ],
   "test_cases": [
@@ -4640,6 +4749,48 @@
       "lines": "",
       "scenario": "通过 subprocess 执行 ./tools/emu_gen_verdi_lib --help",
       "expected": "帮助输出包含 usage: emu_gen_verdi_lib、--db 与 --comdir 且返回 0"
+    },
+    {
+      "suite": "tests/test_emu_scan_log.py",
+      "name": "test_classify_error_line_patterns_and_false_positive_filtering",
+      "lines": "",
+      "scenario": "覆盖 *E/*F、ERROR (code)、Error-[...]、ERROR:/FATAL:、Shell、LSF 错误行，以及 0 errors/+max_error_count+1000/-rtlchk error/echo 等干扰行",
+      "expected": "真实错误返回标准化错误码，所有零错误总结和命令行/RTL 干扰行均返回 None"
+    },
+    {
+      "suite": "tests/test_emu_scan_log.py",
+      "name": "test_discover_log_files_skips_binary_dirs_and_symlinks",
+      "lines": "",
+      "scenario": "在目录中混合 .log/.run.log/.err/.msg、WORK/hw_lib/verdi_lib 目录与指向外部文件的符号链接",
+      "expected": "仅返回规范排好序的真实日志文件，跳过二进制目录、.txt 与一切符号链接"
+    },
+    {
+      "suite": "tests/test_emu_scan_log.py",
+      "name": "test_scan_log_lines_context_non_utf8_and_late_unseen_code_preservation",
+      "lines": "",
+      "scenario": "传入含非法 UTF-8 字节、前面 3 条重复 *E,NOISE 与末尾 1 条 *F,FATAL 的日志，并设置 --max 2 --context 1",
+      "expected": "正常解码不崩溃，完整保留上下 1 行，且在满 2 条上限时保留尾部首次出现的 *F,FATAL"
+    },
+    {
+      "suite": "tests/test_emu_scan_log.py",
+      "name": "test_format_report_clean_and_truncated_output",
+      "lines": "",
+      "scenario": "分别格式化无错误与存在截断的多错误 ScanSummary",
+      "expected": "无错输出 No errors found；有错按频次排序 Top Error Codes 并给出 --max 展开提示"
+    },
+    {
+      "suite": "tests/test_emu_scan_log.py",
+      "name": "test_main_cli_exit_codes_allow_abbrev_and_errors",
+      "lines": "",
+      "scenario": "运行 main() 覆盖干净日志、含错日志、不存在路径、--max 0、--context -1 与前缀缩写 --pa",
+      "expected": "干净返回 0，含错返回 1，参数/路径错误与缩写全部返回 2"
+    },
+    {
+      "suite": "tests/test_emu_scan_log.py",
+      "name": "test_executable_end_to_end_smoke",
+      "lines": "",
+      "scenario": "通过 subprocess 直接执行 ./tools/emu_scan_log --help 与真实临时失败目录",
+      "expected": "--help 返回 0，含错目录退出码 1 且在 stdout 打印出错文件与 SHELL 错误摘要"
     }
   ],
   "glossary": [

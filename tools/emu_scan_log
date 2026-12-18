@@ -1,0 +1,423 @@
+#!/usr/bin/env python3
+"""Scan Palladium/Xcelium/Verdi/tcsh/LSF logs and extract concise error summaries.
+
+Standalone tool (Python 3.11+ standard library only, no `kemu_src` dependency)
+intended for quick post-failure triage on a single log file or an entire
+compile/simulation directory (`--path <file_or_dir>`).
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import sys
+from collections import Counter, deque
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from pathlib import Path
+
+LOG_SUFFIXES = frozenset({".log", ".err", ".msg"})
+SKIP_DIRS = frozenset({"WORK", "hw_lib", "verdi_lib", ".git", "__pycache__"})
+
+ZERO_ERROR_RE = re.compile(
+    r"(?:"
+    r"\b0\s+error(?:s|\(s\))?\b"
+    r"|\berrors?\s*:\s*0\b"
+    r"|\btotal\s+errors?\s*:\s*0\b"
+    r"|\berror\(s\)\s*:\s*0\b"
+    r"|\b0\s+fatal(?:s|\(s\))?\b"
+    r"|\bfatals?\s*:\s*0\b"
+    r")",
+    re.IGNORECASE,
+)
+ECHO_LINE_RE = re.compile(r"^\s*echo\b")
+CADENCE_CODE_RE = re.compile(r"(?:^|[\s:])(\*[EF],[A-Za-z0-9_]+)")
+PALLADIUM_CODE_RE = re.compile(r"\b((?:ERROR|FATAL|Error|Fatal)\s*\([A-Za-z0-9_.-]+\))")
+SYNOPSYS_CODE_RE = re.compile(r"\b((?:Error|Fatal)-\[[A-Za-z0-9_.-]+\])")
+LSF_TERM_RE = re.compile(r"\b(TERM_(?:MEMLIMIT|RUNLIMIT|SWAP|OWNER|ADMIN))\b")
+LSF_EXIT_RE = re.compile(r"\bExited with exit code\s+[1-9]\d*\b")
+SHELL_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(?:^|:\s*)Command not found\."), "SHELL: Command not found"),
+    (re.compile(r"\bNo such file or directory\b"), "SHELL: No such file or directory"),
+    (re.compile(r"\bPermission denied\b"), "SHELL: Permission denied"),
+    (re.compile(r"\bSubscript out of range\."), "TCSH: Subscript out of range"),
+)
+PREFIX_ERROR_RE = re.compile(
+    r"^\s*(?:\*{2,3}\s*|(?:[A-Za-z0-9_.-]+):\s+)?(ERROR|FATAL|Error|Fatal)\s*:"
+)
+
+
+class CliError(ValueError):
+    """Raised when CLI arguments or target paths are invalid or unreadable."""
+
+
+@dataclass(frozen=True)
+class ErrorExcerpt:
+    """Captured matched error line and surrounding context."""
+
+    line_no: int
+    code: str
+    before: tuple[str, ...]
+    line: str
+    after: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class FileScanResult:
+    """Aggregated error statistics and selected excerpts for one scanned file."""
+
+    path: Path
+    display_path: str
+    total_matches: int
+    code_counts: dict[str, int]
+    excerpts: tuple[ErrorExcerpt, ...]
+
+
+@dataclass(frozen=True)
+class ScanSummary:
+    """Summary across every discovered log file under the target path."""
+
+    target: Path
+    scanned_files: int
+    files_with_errors: tuple[FileScanResult, ...]
+    total_matches: int
+    code_counts: dict[str, int]
+
+
+@dataclass
+class _MutableExcerpt:
+    """Internal streaming state for tracking after-context lines with O(1) memory."""
+
+    line_no: int
+    code: str
+    before: tuple[str, ...]
+    line: str
+    remaining_after: int
+    after: list[str] = field(default_factory=list)
+
+
+def discover_log_files(target: Path) -> list[Path]:
+    """Return deterministic log paths from a file or directory (without following symlinks)."""
+    if not target.exists():
+        raise CliError(f"Target path not found: {target}")
+    if target.is_file():
+        return [target]
+    if not target.is_dir():
+        raise CliError(f"Target path must be a regular file or directory: {target}")
+
+    found: list[Path] = []
+    try:
+        for current, dirnames, filenames in os.walk(target, topdown=True, followlinks=False):
+            dirnames[:] = sorted(name for name in dirnames if name not in SKIP_DIRS)
+            current_dir = Path(current)
+            for fname in sorted(filenames):
+                candidate = current_dir / fname
+                if candidate.is_symlink():
+                    continue
+                if candidate.suffix.lower() in LOG_SUFFIXES:
+                    found.append(candidate)
+    except OSError as exc:
+        raise CliError(f"Failed to scan directory '{target}': {exc}") from exc
+
+    return sorted(found, key=lambda item: item.relative_to(target).as_posix())
+
+
+def classify_error_line(line: str) -> str | None:
+    """Return normalized error code/category for high-signal error lines, else None."""
+    stripped = line.rstrip("\r\n")
+    if not stripped.strip():
+        return None
+    if ECHO_LINE_RE.search(stripped):
+        return None
+    if ZERO_ERROR_RE.search(stripped):
+        return None
+
+    cadence_match = CADENCE_CODE_RE.search(stripped)
+    if cadence_match:
+        return cadence_match.group(1)
+
+    palladium_match = PALLADIUM_CODE_RE.search(stripped)
+    if palladium_match:
+        return " ".join(palladium_match.group(1).split())
+
+    synopsys_match = SYNOPSYS_CODE_RE.search(stripped)
+    if synopsys_match:
+        return synopsys_match.group(1)
+
+    lsf_term = LSF_TERM_RE.search(stripped)
+    if lsf_term:
+        return f"LSF: {lsf_term.group(1)}"
+
+    if LSF_EXIT_RE.search(stripped):
+        return "LSF: Exited with non-zero code"
+
+    for pattern, label in SHELL_PATTERNS:
+        if pattern.search(stripped):
+            return label
+
+    prefix_match = PREFIX_ERROR_RE.search(stripped)
+    if prefix_match:
+        return f"{prefix_match.group(1).upper()}:"
+
+    return None
+
+
+def _select_excerpt(
+    kept: list[_MutableExcerpt],
+    pending: list[_MutableExcerpt],
+    *,
+    line_no: int,
+    code: str,
+    before: tuple[str, ...],
+    line: str,
+    max_per_file: int,
+    context: int,
+) -> None:
+    """Record match up to `max_per_file`, reserving slots for late unseen error codes."""
+    if len(kept) < max_per_file:
+        entry = _MutableExcerpt(
+            line_no=line_no,
+            code=code,
+            before=before,
+            line=line,
+            remaining_after=context,
+        )
+        kept.append(entry)
+        if context > 0:
+            pending.append(entry)
+        return
+
+    kept_codes = Counter(item.code for item in kept)
+    if code in kept_codes:
+        return
+
+    # Evict the most recent duplicate of an earlier code so new error codes remain visible.
+    for idx in range(len(kept) - 1, -1, -1):
+        if kept_codes[kept[idx].code] > 1:
+            removed = kept.pop(idx)
+            if removed in pending:
+                pending.remove(removed)
+            entry = _MutableExcerpt(
+                line_no=line_no,
+                code=code,
+                before=before,
+                line=line,
+                remaining_after=context,
+            )
+            kept.append(entry)
+            if context > 0:
+                pending.append(entry)
+            return
+
+
+def scan_log_lines(
+    lines: Iterable[str],
+    *,
+    path: Path,
+    display_path: str,
+    max_per_file: int = 20,
+    context: int = 1,
+) -> FileScanResult:
+    """Stream lines in O(1) memory, aggregate counts, and capture selected excerpts."""
+    if max_per_file < 1:
+        raise CliError("--max must be >= 1")
+    if context < 0:
+        raise CliError("--context must be >= 0")
+
+    before_buf: deque[str] = deque(maxlen=context)
+    kept: list[_MutableExcerpt] = []
+    pending: list[_MutableExcerpt] = []
+    code_counts: Counter[str] = Counter()
+    total_matches = 0
+
+    for line_no, raw_line in enumerate(lines, start=1):
+        clean_line = raw_line.rstrip("\r\n")
+        if pending:
+            next_pending: list[_MutableExcerpt] = []
+            for item in pending:
+                item.after.append(clean_line)
+                item.remaining_after -= 1
+                if item.remaining_after > 0:
+                    next_pending.append(item)
+            pending = next_pending
+
+        code = classify_error_line(clean_line)
+        if code is not None:
+            total_matches += 1
+            code_counts[code] += 1
+            _select_excerpt(
+                kept,
+                pending,
+                line_no=line_no,
+                code=code,
+                before=tuple(before_buf),
+                line=clean_line,
+                max_per_file=max_per_file,
+                context=context,
+            )
+
+        if context > 0:
+            before_buf.append(clean_line)
+
+    excerpts = tuple(
+        ErrorExcerpt(
+            line_no=item.line_no,
+            code=item.code,
+            before=item.before,
+            line=item.line,
+            after=tuple(item.after),
+        )
+        for item in kept
+    )
+    return FileScanResult(
+        path=path,
+        display_path=display_path,
+        total_matches=total_matches,
+        code_counts=dict(code_counts),
+        excerpts=excerpts,
+    )
+
+
+def scan_log_file(
+    path: Path,
+    display_path: str,
+    *,
+    max_per_file: int = 20,
+    context: int = 1,
+) -> FileScanResult:
+    """Open one log file safely (tolerating non-UTF-8 bytes) and scan all lines."""
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as handle:
+            return scan_log_lines(
+                handle,
+                path=path,
+                display_path=display_path,
+                max_per_file=max_per_file,
+                context=context,
+            )
+    except OSError as exc:
+        raise CliError(f"Failed to read log file '{path}': {exc}") from exc
+
+
+def scan_path(target: Path, *, max_per_file: int = 20, context: int = 1) -> ScanSummary:
+    """Discover and scan a log file or directory into a structured `ScanSummary`."""
+    if max_per_file < 1:
+        raise CliError("--max must be >= 1")
+    if context < 0:
+        raise CliError("--context must be >= 0")
+
+    files = discover_log_files(target)
+    is_dir = target.is_dir()
+    files_with_errors: list[FileScanResult] = []
+    total_counts: Counter[str] = Counter()
+    total_matches = 0
+
+    for file_path in files:
+        display_path = file_path.relative_to(target).as_posix() if is_dir else file_path.name
+        result = scan_log_file(
+            file_path,
+            display_path,
+            max_per_file=max_per_file,
+            context=context,
+        )
+        if result.total_matches > 0:
+            files_with_errors.append(result)
+            total_matches += result.total_matches
+            total_counts.update(result.code_counts)
+
+    return ScanSummary(
+        target=target,
+        scanned_files=len(files),
+        files_with_errors=tuple(files_with_errors),
+        total_matches=total_matches,
+        code_counts=dict(total_counts),
+    )
+
+
+def format_report(summary: ScanSummary) -> str:
+    """Render a concise terminal-friendly report from a `ScanSummary`."""
+    lines = [
+        f"Target: {summary.target}",
+        f"Scanned files: {summary.scanned_files}",
+        f"Files with errors: {len(summary.files_with_errors)}",
+        f"Total error lines: {summary.total_matches}",
+    ]
+    if summary.total_matches == 0:
+        lines.append("No errors found.")
+        return "\n".join(lines) + "\n"
+
+    lines.append("")
+    lines.append("Top Error Codes:")
+    sorted_codes = sorted(summary.code_counts.items(), key=lambda item: (-item[1], item[0]))
+    for code, count in sorted_codes:
+        lines.append(f"  {code}: {count}")
+
+    for file_res in summary.files_with_errors:
+        lines.append("")
+        lines.append(f"=== {file_res.display_path} ({file_res.total_matches} error(s)) ===")
+        for idx, excerpt in enumerate(file_res.excerpts):
+            if idx > 0:
+                lines.append("  --")
+            lines.append(f"  [L{excerpt.line_no} {excerpt.code}]")
+            before_start = excerpt.line_no - len(excerpt.before)
+            for offset, ctx_line in enumerate(excerpt.before):
+                lines.append(f"    {before_start + offset}: {ctx_line}")
+            lines.append(f"  > {excerpt.line_no}: {excerpt.line}")
+            for offset, ctx_line in enumerate(excerpt.after, start=1):
+                lines.append(f"    {excerpt.line_no + offset}: {ctx_line}")
+
+        omitted = file_res.total_matches - len(file_res.excerpts)
+        if omitted > 0:
+            lines.append(
+                f"  ... ({omitted} more error(s) omitted; re-run with --max "
+                f"{file_res.total_matches} to view all)"
+            )
+
+    return "\n".join(lines) + "\n"
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Construct rigid CLI parser for `tools/emu_scan_log`."""
+    parser = argparse.ArgumentParser(
+        prog="emu_scan_log",
+        description="Extract concise EDA/tcsh/LSF errors from Palladium log files or directories",
+        allow_abbrev=False,
+    )
+    parser.add_argument("--path", required=True, help="Target log file or compile/sim directory")
+    parser.add_argument(
+        "--max",
+        dest="max_per_file",
+        type=int,
+        default=20,
+        help="Max error excerpts printed per file (default: 20)",
+    )
+    parser.add_argument(
+        "--context",
+        type=int,
+        default=1,
+        help="Before/after context lines per error excerpt (default: 1)",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint: return 0 if clean, 1 if errors found, 2 on invalid args/I/O."""
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        summary = scan_path(
+            Path(args.path),
+            max_per_file=args.max_per_file,
+            context=args.context,
+        )
+    except CliError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+
+    print(format_report(summary), end="")
+    return 1 if summary.total_matches > 0 else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
