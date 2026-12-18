@@ -48,6 +48,8 @@ class TestDeploy(unittest.TestCase):
                 "kemu_pkg_test/deploy.csh",
                 "kemu_pkg_test/kemu",
                 "kemu_pkg_test/tools/emu_gen_computefarm",
+                "kemu_pkg_test/tools/emu_gen_verdi_lib",
+                "kemu_pkg_test/tools/emu_scan_log",
             ):
                 self.assertIn(exe_rel, members)
                 self.assertEqual(stat.S_IMODE(members[exe_rel].mode), 0o755)
@@ -132,7 +134,9 @@ class TestDeploy(unittest.TestCase):
             self.assertIn("KEMU deployment succeeded!", deploy_res.stdout)
             self.assertTrue((prefix / "setup_kemu.csh").is_file())
             self.assertTrue((prefix / "bin" / "kemu").is_file())
-            self.assertTrue((prefix / "bin" / "emu_gen_computefarm").is_file())
+            for tool_name in ("emu_gen_computefarm", "emu_gen_verdi_lib", "emu_scan_log"):
+                self.assertTrue((prefix / "bin" / tool_name).is_file())
+                self.assertTrue((prefix / "tools" / tool_name).is_file())
             self.assertTrue((prefix / "vendor" / "jinja2" / "__init__.py").is_file())
 
             # Direct wrapper execution must also bypass hostile ~/.cshrc/.tcshrc
@@ -146,11 +150,13 @@ class TestDeploy(unittest.TestCase):
             self.assertEqual(direct_wrapper.returncode, 0, msg=direct_wrapper.stderr)
             self.assertIn("Usage: kemu", direct_wrapper.stdout)
 
-            # Source setup_kemu.csh in a clean tcsh and verify CLI + build --gen-only
+            # Source setup_kemu.csh in a clean tcsh and verify CLI + all 3 tools + build --gen-only
             csh_cmd = (
                 f'source "{prefix}/setup_kemu.csh" && '
                 "kemu help >/dev/null && "
                 "emu_gen_computefarm --help >/dev/null && "
+                "emu_gen_verdi_lib --help >/dev/null && "
+                "emu_scan_log --help >/dev/null && "
                 f'kemu build --db "{prefix}/examples/ixcom_database" --comdir "{smoke_com}" --act all --gen-only'
             )
             csh_res = subprocess.run(["tcsh", "-f", "-c", csh_cmd], capture_output=True, text=True, check=False)

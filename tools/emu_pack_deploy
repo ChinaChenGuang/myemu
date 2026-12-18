@@ -3,7 +3,7 @@
 
 Creates a self-contained `.tar.gz` bundle under `dist/` (or `--out-dir`) containing:
 - `deploy.csh` (rootless installer + `setup_kemu.csh` generator + self-test)
-- `kemu`, `kemu_src/`, `templates/`, `tools/emu_gen_computefarm`, `examples/`, runtime `tests/`
+- `kemu`, `kemu_src/`, `templates/`, `tools/{emu_gen_computefarm,emu_gen_verdi_lib,emu_scan_log}`, `examples/`, runtime `tests/`
 - Pure-Python vendored `jinja2` + `markupsafe` under `vendor/` (no `.so` binaries or `pip` needed)
 """
 
@@ -24,7 +24,15 @@ from pathlib import Path
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _BUNDLE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 _EXCLUDED_RUNTIME_TESTS = frozenset({"test_build_dict.py", "test_deploy.py"})
-_EXECUTABLE_REL_PATHS = frozenset({"deploy.csh", "kemu", "tools/emu_gen_computefarm"})
+_EXECUTABLE_REL_PATHS = frozenset(
+    {
+        "deploy.csh",
+        "kemu",
+        "tools/emu_gen_computefarm",
+        "tools/emu_gen_verdi_lib",
+        "tools/emu_scan_log",
+    }
+)
 
 
 class DeployPackError(ValueError):
@@ -114,6 +122,7 @@ def _render_deploy_readme(bundle_name: str, *, include_vendor: bool) -> str:
         "  source /path/to/install_kemu/setup_kemu.csh\n"
         "  kemu help\n"
         "  kemu build --db <your_db.toml> --comdir <comdir> --act all --gen-only\n"
+        "  emu_scan_log --path <comdir_or_simdir>\n"
     )
 
 
@@ -143,10 +152,17 @@ def stage_deploy_tree(
         (repo_root / "TEMPLATE_SPEC.md", "TEMPLATE_SPEC.md"),
         (repo_root / "examples" / "ixcom_database.toml", "examples/ixcom_database.toml"),
         (repo_root / "tools" / "emu_gen_computefarm", "tools/emu_gen_computefarm"),
+        (repo_root / "tools" / "emu_gen_verdi_lib", "tools/emu_gen_verdi_lib"),
+        (repo_root / "tools" / "emu_scan_log", "tools/emu_scan_log"),
     ]
     for src, rel in root_files:
         _copy_file(src, staging_root / rel)
         staged.append(rel)
+
+    optional_readme = repo_root / "README.md"
+    if optional_readme.is_file():
+        _copy_file(optional_readme, staging_root / "README.md")
+        staged.append("README.md")
 
     readme_rel = "DEPLOY_README.txt"
     (staging_root / readme_rel).write_text(

@@ -14,6 +14,8 @@ VAR_BRACE_RE = re.compile(r"\$\{([^}]*)\}")
 VAR_NAME_RE = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*\Z")
 BARE_VAR_RE = re.compile(r"\$(?!\{)[A-Za-z_][A-Za-z0-9_]*")
 
+BUILD_STAGES = ("analysis", "ixcom", "xrun")
+
 ALLOWED_SECTIONS = frozenset(
     {"database", "env", "emulator", "analysis", "ixcom", "xrun", "sim", "release"}
 )
@@ -715,14 +717,45 @@ def load_db_config(db_arg: str) -> DbConfig:
     )
 
 
+def parse_build_actions(act: str) -> tuple[str, ...]:
+    """Parse `--act` into an ordered tuple of unique build stage names."""
+    if not isinstance(act, str) or not act:
+        raise ConfigError("Build action --act must be a non-empty string")
+    if act == "all":
+        return BUILD_STAGES
+
+    parts = act.split(",")
+    seen: set[str] = set()
+    stages: list[str] = []
+    for part in parts:
+        if part == "":
+            raise ConfigError(
+                f"Empty build action segment in '{act}' "
+                f"(expected 'all' or comma-separated stages from {', '.join(BUILD_STAGES)})"
+            )
+        if part == "all":
+            raise ConfigError(f"Cannot combine 'all' with other build actions in '{act}'")
+        if part not in BUILD_STAGES:
+            raise ConfigError(
+                f"Unsupported build action '{part}' in '{act}' "
+                f"(expected 'all' or comma-separated stages from {', '.join(BUILD_STAGES)})"
+            )
+        if part in seen:
+            raise ConfigError(f"Duplicate build action '{part}' in '{act}'")
+        seen.add(part)
+        stages.append(part)
+    return tuple(stages)
+
+
 def validate_for_command(cfg: DbConfig, command: str, act: str = "") -> None:
     """Perform on-demand validation required for the invoked CLI subcommand."""
     if command == "build":
+        stages = parse_build_actions(act)
         if not cfg.database.top:
             raise ConfigError("[database].top is required for 'kemu build'")
-        if act in {"analysis", "all"} and not cfg.analysis.modules:
-            raise ConfigError("At least one [[analysis.module]] is required for analysis/all")
-        if act in {"ixcom", "all"}:
+        if "analysis" in stages and not cfg.analysis.modules:
+            raise ConfigError("At least one [[analysis.module]] is required when --act includes 'analysis'")
+        if "ixcom" in stages:
             cfg.active_machine()
         return
 

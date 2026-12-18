@@ -495,6 +495,98 @@ class TestBuild(unittest.TestCase):
             self.assertEqual(rc_bad, 2)
             self.assertIn("--comdir must not be empty", err_buf.getvalue())
 
+    def test_run_build_multi_act_sequential_and_stop_on_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = _make_cfg(
+                root,
+                modules=[
+                    AnalysisModule(
+                        name="rtl_top",
+                        worklib="rtl_top",
+                        verilog_filelist=[str(root / "rtl.f")],
+                    )
+                ],
+            )
+            exec_ai: list[str] = []
+
+            def spy_ai(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
+                exec_ai.append(Path(cmd[-1]).name)
+                return 0
+
+            summary_ai = run_build(cfg, "com_ai", "analysis,ixcom", executor=spy_ai)
+            self.assertEqual(summary_ai.action, "analysis,ixcom")
+            self.assertEqual(exec_ai, ["analysis_rtl_top_vlan.csh", "ixcom_build.csh"])
+            self.assertFalse((summary_ai.workdir / "xrun_comp.csh").exists())
+
+            exec_ix: list[str] = []
+
+            def spy_ix(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
+                exec_ix.append(Path(cmd[-1]).name)
+                return 0
+
+            summary_ix = run_build(cfg, "com_ix", "ixcom,xrun", executor=spy_ix)
+            self.assertEqual(summary_ix.action, "ixcom,xrun")
+            self.assertEqual(exec_ix, ["ixcom_build.csh", "xrun_comp.csh"])
+            self.assertFalse((summary_ix.workdir / "analysis_rtl_top_vlan.csh").exists())
+
+            exec_fail: list[str] = []
+
+            def fail_analysis(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
+                sname = Path(cmd[-1]).name
+                exec_fail.append(sname)
+                return 3 if sname == "analysis_rtl_top_vlan.csh" else 0
+
+            with self.assertRaises(RunError):
+                run_build(cfg, "com_fail_ai", "analysis,ixcom", executor=fail_analysis)
+            self.assertEqual(exec_fail, ["analysis_rtl_top_vlan.csh"])
+
+            for bad in ("all,ixcom", "analysis,analysis", "analysis,", "analysis, ixcom"):
+                with self.subTest(bad=bad), self.assertRaisesRegex(BuildError, "Unsupported build action"):
+                    run_build(cfg, "com_bad_multi", bad)
+
+            toml_path = root / "soc_db.toml"
+            toml_path.write_text(
+                "\n".join(
+                    [
+                        "[database]",
+                        "name = 'soc_db'",
+                        "top = 'tb_dut_top'",
+                        "[env]",
+                        f"emu_root = '{tmp}'",
+                        "[emulator]",
+                        "active = 'z2'",
+                        "[emulator.machines.z2]",
+                        "host = 'emu_z2'",
+                        "[[analysis.module]]",
+                        "name = 'm1'",
+                        "verilog_filelist = ['rtl.f']",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            out_buf = io.StringIO()
+            with redirect_stdout(out_buf):
+                rc = cli_main(
+                    [
+                        "build",
+                        "--db",
+                        str(toml_path),
+                        "--comdir",
+                        "builds",
+                        "--act",
+                        "analysis,ixcom",
+                        "--gen-only",
+                    ]
+                )
+            self.assertEqual(rc, 0)
+            self.assertIn("OK (gen-only): build --act analysis,ixcom", out_buf.getvalue())
+            workdir = root / "builds" / "soc_db"
+            for expected in ("libmap.rc", "analysis_m1_vlan.csh", "ixcom_build.csh"):
+                self.assertTrue((workdir / expected).is_file())
+            self.assertFalse((workdir / "xrun_comp.csh").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

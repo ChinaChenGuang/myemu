@@ -143,10 +143,12 @@ foreach f ( kemu pyproject.toml TOML_SPEC.md TEMPLATE_SPEC.md )
         exit 1
     endif
 end
-if ( -f "$SCRIPT_DIR/DEPLOY_README.txt" ) then
-    cp -f "$SCRIPT_DIR/DEPLOY_README.txt" "$ABS_PREFIX/DEPLOY_README.txt"
-    if ( $status != 0 ) exit 1
-endif
+foreach opt_doc ( DEPLOY_README.txt README.md )
+    if ( -f "$SCRIPT_DIR/$opt_doc" ) then
+        cp -f "$SCRIPT_DIR/$opt_doc" "$ABS_PREFIX/$opt_doc"
+        if ( $status != 0 ) exit 1
+    endif
+end
 
 foreach d ( kemu_src templates tools tests examples )
     cp -r "$SCRIPT_DIR/$d" "$ABS_PREFIX/$d"
@@ -166,10 +168,14 @@ endif
 
 chmod 755 "$ABS_PREFIX/kemu"
 if ( $status != 0 ) exit 1
-if ( -f "$ABS_PREFIX/tools/emu_gen_computefarm" ) then
-    chmod 755 "$ABS_PREFIX/tools/emu_gen_computefarm"
+foreach tool_name ( emu_gen_computefarm emu_gen_verdi_lib emu_scan_log )
+    if ( ! -f "$ABS_PREFIX/tools/$tool_name" ) then
+        echo "ERROR: Missing required tool '$ABS_PREFIX/tools/$tool_name'"
+        exit 1
+    endif
+    chmod 755 "$ABS_PREFIX/tools/$tool_name"
     if ( $status != 0 ) exit 1
-endif
+end
 
 # Emit bin/ wrappers executing the validated Python path directly (avoids Linux 127-byte shebang limit)
 mkdir -p "$ABS_PREFIX/bin"
@@ -183,13 +189,15 @@ if ( $status != 0 ) exit 1
 chmod 755 "$ABS_PREFIX/bin/kemu"
 if ( $status != 0 ) exit 1
 
-cat << EOF > "$ABS_PREFIX/bin/emu_gen_computefarm"
+foreach tool_name ( emu_gen_computefarm emu_gen_verdi_lib emu_scan_log )
+    cat << EOF > "$ABS_PREFIX/bin/$tool_name"
 #!/bin/tcsh -f
-exec "${ABS_PYTHON}" "${ABS_PREFIX}/tools/emu_gen_computefarm" \$argv:q
+exec "${ABS_PYTHON}" "${ABS_PREFIX}/tools/${tool_name}" \$argv:q
 EOF
-if ( $status != 0 ) exit 1
-chmod 755 "$ABS_PREFIX/bin/emu_gen_computefarm"
-if ( $status != 0 ) exit 1
+    if ( $status != 0 ) exit 1
+    chmod 755 "$ABS_PREFIX/bin/$tool_name"
+    if ( $status != 0 ) exit 1
+end
 
 cat << EOF > "$ABS_PREFIX/setup_kemu.csh"
 # KEMU Rocky 8 csh/tcsh environment setup
@@ -223,11 +231,13 @@ if ( $SKIP_TEST == 0 ) then
         exit 1
     endif
 
-    "$ABS_PREFIX/bin/emu_gen_computefarm" --help >& /dev/null
-    if ( $status != 0 ) then
-        echo "ERROR: Deployed 'emu_gen_computefarm --help' failed"
-        exit 1
-    endif
+    foreach tool_name ( emu_gen_computefarm emu_gen_verdi_lib emu_scan_log )
+        "$ABS_PREFIX/bin/$tool_name" --help >& /dev/null
+        if ( $status != 0 ) then
+            echo "ERROR: Deployed '$tool_name --help' failed"
+            exit 1
+        endif
+    end
 
     # Isolate PYTHONPATH inside a subshell so deployed runtime tests load bundled deps cleanly
     if ( -d "$ABS_PREFIX/vendor" ) then
