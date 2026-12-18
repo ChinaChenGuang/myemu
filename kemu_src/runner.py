@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
-import os.path
+import io
+import os
+import re
 import shlex
+import signal
 import subprocess
+import threading
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +20,9 @@ CommandExecutor = Callable[[list[str], Path | None, Path | None], int]
 
 INTERACTIVE_BSUB_FLAGS = frozenset({"-I", "-Is", "-Ip"})
 SYNC_BSUB_FLAGS = INTERACTIVE_BSUB_FLAGS | frozenset({"-K"})
+ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+_ACTIVE_PROCS_LOCK = threading.Lock()
+_ACTIVE_PROCS: dict[int, tuple[subprocess.Popen[bytes], bool]] = {}
 
 
 class RunError(RuntimeError):
@@ -107,15 +115,92 @@ def build_exec_command(
     return cmd
 
 
+def strip_ansi(text: str) -> str:
+    """Remove ANSI CSI escape sequences (e.g. `\\x1b[0m`) from tool output."""
+    return ANSI_ESCAPE_RE.sub("", text)
+
+
+def _terminate_proc(proc: subprocess.Popen[bytes], *, use_pgrp: bool, sig: int) -> None:
+    """Send `sig` to a running subprocess or its process group, ignoring exit races."""
+    if proc.poll() is not None:
+        return
+    try:
+        if use_pgrp:
+            os.killpg(proc.pid, sig)
+        else:
+            proc.send_signal(sig)
+    except (ProcessLookupError, PermissionError, OSError):
+        pass
+
+
+def terminate_active_processes(*, grace_seconds: float = 0.5) -> None:
+    """Terminate all active child process groups (`SIGTERM`, then `SIGKILL` after grace period)."""
+    with _ACTIVE_PROCS_LOCK:
+        active = list(_ACTIVE_PROCS.values())
+    if not active:
+        return
+    for proc, use_pgrp in active:
+        _terminate_proc(proc, use_pgrp=use_pgrp, sig=signal.SIGTERM)
+    deadline = time.monotonic() + max(0.0, grace_seconds)
+    while time.monotonic() < deadline:
+        if all(proc.poll() is not None for proc, _ in active):
+            break
+        time.sleep(0.02)
+    for proc, use_pgrp in active:
+        if proc.poll() is None:
+            _terminate_proc(proc, use_pgrp=use_pgrp, sig=signal.SIGKILL)
+
+
 def _exec_command(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
-    """Execute `cmd` via `subprocess.run` without reading external env vars or invoking a shell."""
+    """Execute `cmd` via `Popen`, stripping ANSI from captured logs and isolating process groups."""
+    is_interactive = bool(set(cmd) & INTERACTIVE_BSUB_FLAGS)
+    use_pgrp = not is_interactive
+    popen_kwargs: dict[str, object] = {"cwd": cwd}
+    if use_pgrp:
+        popen_kwargs["stdin"] = subprocess.DEVNULL
+        popen_kwargs["process_group"] = 0
+
     if capture_log is not None:
         capture_log.parent.mkdir(parents=True, exist_ok=True)
-        with capture_log.open("w", encoding="utf-8", newline="\n") as fh:
-            proc = subprocess.run(cmd, cwd=cwd, stdout=fh, stderr=subprocess.STDOUT, check=False)
-            return proc.returncode
-    proc = subprocess.run(cmd, cwd=cwd, check=False)
-    return proc.returncode
+        proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            **popen_kwargs,
+        )
+    else:
+        proc = subprocess.Popen(cmd, **popen_kwargs)
+
+    with _ACTIVE_PROCS_LOCK:
+        _ACTIVE_PROCS[proc.pid] = (proc, use_pgrp)
+    try:
+        if capture_log is not None:
+            assert proc.stdout is not None
+            with capture_log.open("w", encoding="utf-8", newline="\n") as fh:
+                with io.TextIOWrapper(
+                    proc.stdout, encoding="utf-8", errors="replace", newline=""
+                ) as reader:
+                    for raw_line in reader:
+                        cleaned = strip_ansi(raw_line).replace("\r\n", "\n").replace("\r", "\n")
+                        fh.write(cleaned)
+                        fh.flush()
+        return proc.wait()
+    except BaseException:
+        _terminate_proc(proc, use_pgrp=use_pgrp, sig=signal.SIGTERM)
+        try:
+            proc.wait(timeout=0.5)
+        except subprocess.TimeoutExpired:
+            _terminate_proc(proc, use_pgrp=use_pgrp, sig=signal.SIGKILL)
+            proc.wait()
+        raise
+    finally:
+        if proc.stdout is not None:
+            try:
+                proc.stdout.close()
+            except OSError:
+                pass
+        with _ACTIVE_PROCS_LOCK:
+            _ACTIVE_PROCS.pop(proc.pid, None)
 
 
 def _resolve_run_path(path: Path, base: Path | None) -> Path:

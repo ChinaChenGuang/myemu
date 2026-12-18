@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -20,7 +21,14 @@ from kemu_src.render import (
     TemplateRenderer,
     build_env_header_context,
 )
-from kemu_src.runner import CommandExecutor, RunError, RunResult, RunTask, run_script
+from kemu_src.runner import (
+    CommandExecutor,
+    RunError,
+    RunResult,
+    RunTask,
+    run_script,
+    terminate_active_processes,
+)
 
 LIBMAPRC_FILENAME = "libmap.rc"
 CLK_MODULE_NAME = "ixcom_clks"
@@ -117,6 +125,8 @@ def _run_worklib_groups(
                 )
         return skipped
 
+    cancel_event = threading.Event()
+
     def _run_group(
         group: Sequence[RunTask],
     ) -> tuple[list[RunResult], list[RunResult], list[str]]:
@@ -124,6 +134,8 @@ def _run_worklib_groups(
         group_failures: list[RunResult] = []
         group_msgs: list[str] = []
         for task in group:
+            if cancel_event.is_set():
+                break
             try:
                 res = run_script(
                     task.script_path,
@@ -156,6 +168,8 @@ def _run_worklib_groups(
                 break
 
             group_results.append(res)
+            if cancel_event.is_set():
+                break
             if res.returncode != 0:
                 group_failures.append(res)
                 log_suffix = f", log={res.log_path}" if res.log_path is not None else ""
@@ -168,13 +182,23 @@ def _run_worklib_groups(
     all_msgs: list[str] = []
 
     worker_count = min(max_workers, len(groups))
-    with ThreadPoolExecutor(max_workers=worker_count) as pool:
+    pool = ThreadPoolExecutor(max_workers=worker_count)
+    interrupted = False
+    try:
         futures = [pool.submit(_run_group, group) for group in groups]
         for fut in futures:
             group_results, group_failures, group_msgs = fut.result()
             all_results.extend(group_results)
             all_failures.extend(group_failures)
             all_msgs.extend(group_msgs)
+    except KeyboardInterrupt:
+        interrupted = True
+        cancel_event.set()
+        pool.shutdown(wait=False, cancel_futures=True)
+        terminate_active_processes()
+        raise
+    finally:
+        pool.shutdown(wait=True, cancel_futures=interrupted)
 
     if all_failures:
         raise RunError(

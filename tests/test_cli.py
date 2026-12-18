@@ -134,6 +134,17 @@ class TestCli(unittest.TestCase):
         self.assertEqual(res.returncode, 0)
         self.assertIn("Usage: kemu", res.stdout)
 
+    def test_keyboard_interrupt_prints_clean_error_and_returns_130(self) -> None:
+        err = io.StringIO()
+        with mock.patch("kemu_src.cli._dispatch", side_effect=KeyboardInterrupt):
+            with mock.patch("kemu_src.cli.terminate_active_processes") as mock_term:
+                with redirect_stderr(err):
+                    rc = main(["build", "--db", _EXAMPLE_DB, "--comdir", "com", "--act", "all"])
+        self.assertEqual(rc, 130)
+        self.assertIn("ERROR: Interrupted by user (Ctrl+C)", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
+        mock_term.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

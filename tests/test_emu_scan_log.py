@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _TOOL_PATH = _REPO_ROOT / "tools" / "emu_scan_log"
@@ -335,6 +336,42 @@ class TestEmuScanLog(unittest.TestCase):
             self.assertEqual(scan_proc.returncode, 1)
             self.assertIn("SHELL: Command not found: 1", scan_proc.stdout)
             self.assertIn("ixcom_build.run.log", scan_proc.stdout)
+
+    def test_ansi_stripped_before_classification_and_keyboard_interrupt_returns_130(self) -> None:
+        self.assertEqual(
+            tool.classify_error_line(
+                "\x1b[0m\x1b[0mError! File/Directory (/emu/a.f) does not exist"
+            ),
+            "ERROR:",
+        )
+        self.assertEqual(
+            tool.classify_error_line("\x1b[0m-v: Command not found.\x1b[0m"),
+            "SHELL: Command not found",
+        )
+
+        res = tool.scan_log_lines(
+            [
+                "\x1b[0m\x1b[0mLoading cadence/wxe/2508.s003\n",
+                "\x1b[0m-v: Command not found.\x1b[0m\n",
+                "\x1b[0m\x1b[0m\n",
+            ],
+            path=Path("/tmp/a.run.log"),
+            display_path="a.run.log",
+            max_per_file=5,
+            context=1,
+        )
+        self.assertEqual(res.total_matches, 1)
+        self.assertEqual(res.excerpts[0].before, ("Loading cadence/wxe/2508.s003",))
+        self.assertEqual(res.excerpts[0].line, "-v: Command not found.")
+        self.assertEqual(res.excerpts[0].after, ("",))
+
+        err = io.StringIO()
+        with mock.patch.object(tool, "scan_path", side_effect=KeyboardInterrupt):
+            with redirect_stderr(err):
+                rc = tool.main(["--path", "/tmp/any"])
+        self.assertEqual(rc, 130)
+        self.assertIn("ERROR: Interrupted by user (Ctrl+C)", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
 
 
 if __name__ == "__main__":

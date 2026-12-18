@@ -19,6 +19,7 @@ from pathlib import Path
 
 LOG_SUFFIXES = frozenset({".log", ".err", ".msg"})
 SKIP_DIRS = frozenset({"WORK", "hw_lib", "verdi_lib", ".git", "__pycache__"})
+ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 
 ZERO_COUNT_PHRASE_RE = re.compile(
     r"(?:"
@@ -136,9 +137,14 @@ def discover_log_files(target: Path) -> list[Path]:
     return sorted(found, key=lambda item: item.relative_to(target).as_posix())
 
 
+def strip_ansi(text: str) -> str:
+    """Remove ANSI CSI escape sequences (e.g. `\\x1b[0m`) from log text."""
+    return ANSI_ESCAPE_RE.sub("", text)
+
+
 def classify_error_line(line: str) -> str | None:
     """Return normalized error code/category for high-signal error lines, else None."""
-    stripped = line.rstrip("\r\n")
+    stripped = strip_ansi(line).rstrip("\r\n")
     if not stripped.strip():
         return None
     if ECHO_LINE_RE.search(stripped):
@@ -260,7 +266,7 @@ def scan_log_lines(
     total_matches = 0
 
     for line_no, raw_line in enumerate(lines, start=1):
-        clean_line = raw_line.rstrip("\r\n")
+        clean_line = strip_ansi(raw_line).rstrip("\r\n")
         if pending:
             next_pending: list[_MutableExcerpt] = []
             for item in pending:
@@ -430,21 +436,25 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """CLI entrypoint: return 0 if clean, 1 if errors found, 2 on invalid args/I/O."""
-    parser = build_parser()
-    args = parser.parse_args(argv)
+    """CLI entrypoint: return 0 if clean, 1 if errors found, 2 on invalid args/I/O, 130 on Ctrl+C."""
     try:
-        summary = scan_path(
-            Path(args.path),
-            max_per_file=args.max_per_file,
-            context=args.context,
-        )
-    except CliError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
+        parser = build_parser()
+        args = parser.parse_args(argv)
+        try:
+            summary = scan_path(
+                Path(args.path),
+                max_per_file=args.max_per_file,
+                context=args.context,
+            )
+        except CliError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 2
 
-    print(format_report(summary), end="")
-    return 1 if summary.total_matches > 0 else 0
+        print(format_report(summary), end="")
+        return 1 if summary.total_matches > 0 else 0
+    except KeyboardInterrupt:
+        print("ERROR: Interrupted by user (Ctrl+C)", file=sys.stderr)
+        return 130
 
 
 if __name__ == "__main__":

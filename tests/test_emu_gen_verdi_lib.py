@@ -956,6 +956,66 @@ class TestEmuGenVerdiLib(unittest.TestCase):
         self.assertIn("--db DB", proc.stdout)
         self.assertIn("--comdir COMDIR", proc.stdout)
 
+    def test_modules_color_ansi_stripping_and_keyboard_interrupt_returns_130(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            mod = tool.VerdiModule(name="m1", worklib="w1", verilog_filelists=["/emu/a.f"])
+            default_inputs = tool.VerdiInputs(
+                db_name="db1",
+                emu_root=root,
+                env_vars={"FOO": "1"},
+                env_table={"EMU_ROOT": str(root), "FOO": "1"},
+                setup_scripts=[],
+                max_workers=2,
+                vlog_opts=[],
+                vhdl_opts=[],
+                define_list=[],
+                modules=[mod],
+            )
+            default_script = tool.render_compile_script(default_inputs, mod, "verilog", root)
+            self.assertIn("setenv MODULES_COLOR 'never'\n", default_script)
+
+            override_inputs = tool.VerdiInputs(
+                db_name="db1",
+                emu_root=root,
+                env_vars={"MODULES_COLOR": "always"},
+                env_table={"EMU_ROOT": str(root), "MODULES_COLOR": "always"},
+                setup_scripts=[],
+                max_workers=2,
+                vlog_opts=[],
+                vhdl_opts=[],
+                define_list=[],
+                modules=[mod],
+            )
+            override_script = tool.render_compile_script(override_inputs, mod, "verilog", root)
+            self.assertIn("setenv MODULES_COLOR 'always'\n", override_script)
+            self.assertNotIn("setenv MODULES_COLOR 'never'", override_script)
+
+            ansi_script = root / "ansi.csh"
+            ansi_script.write_text(
+                "#!/usr/bin/env tcsh\n"
+                "printf '\\033[0m\\033[0mLoading\\n\\033[31mOK\\033[0m\\r\\n'\n"
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            log_path = root / "ansi.run.log"
+            rc = tool._exec_command(["tcsh", "-f", str(ansi_script)], root, log_path)
+            self.assertEqual(rc, 0)
+            content = log_path.read_text(encoding="utf-8")
+            self.assertNotIn("\x1b", content)
+            self.assertNotIn("\r", content)
+            self.assertEqual(content, "Loading\nOK\n")
+
+            err = io.StringIO()
+            with mock.patch.object(tool, "load_verdi_inputs", side_effect=KeyboardInterrupt):
+                with mock.patch.object(tool, "terminate_active_processes") as mock_term:
+                    with redirect_stderr(err):
+                        rc_int = tool.main(["--db", "any", "--comdir", "com"])
+            self.assertEqual(rc_int, 130)
+            self.assertIn("ERROR: Interrupted by user (Ctrl+C)", err.getvalue())
+            self.assertNotIn("Traceback", err.getvalue())
+            mock_term.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()
