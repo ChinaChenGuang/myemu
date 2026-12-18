@@ -266,6 +266,54 @@ cpp_files = ['tb/${SUB}/avip.cpp']
                     ),
                     "at most 1 filelist per \\[\\[analysis\\.module\\]\\]",
                 ),
+                (
+                    "vlog_non_dot_f_sv.toml",
+                    (
+                        f"[database]\nname='x'\n[env]\nemu_root='/proj/emu'\n{_MIN_EMULATOR}"
+                        "[[analysis.module]]\nname='dut'\nverilog_filelist=['rtl/top.sv']\n"
+                    ),
+                    "must be a '\\*\\.f' filelist path",
+                ),
+                (
+                    "vlog_non_dot_f_list.toml",
+                    (
+                        f"[database]\nname='x'\n[env]\nemu_root='/proj/emu'\n{_MIN_EMULATOR}"
+                        "[[analysis.module]]\nname='dut'\nverilog_filelist=['rtl/rtl.list']\n"
+                    ),
+                    "must be a '\\*\\.f' filelist path",
+                ),
+                (
+                    "vlog_non_dot_f_upper.toml",
+                    (
+                        f"[database]\nname='x'\n[env]\nemu_root='/proj/emu'\n{_MIN_EMULATOR}"
+                        "[[analysis.module]]\nname='dut'\nverilog_filelist=['rtl/RTL.F']\n"
+                    ),
+                    "must be a '\\*\\.f' filelist path",
+                ),
+                (
+                    "vlog_empty_stem_dot_f.toml",
+                    (
+                        f"[database]\nname='x'\n[env]\nemu_root='/proj/emu'\n{_MIN_EMULATOR}"
+                        "[[analysis.module]]\nname='dut'\nverilog_filelist=['dir/.f']\n"
+                    ),
+                    "must be a '\\*\\.f' filelist path",
+                ),
+                (
+                    "vlog_trailing_slash_dot_f.toml",
+                    (
+                        f"[database]\nname='x'\n[env]\nemu_root='/proj/emu'\n{_MIN_EMULATOR}"
+                        "[[analysis.module]]\nname='dut'\nverilog_filelist=['rtl/a.f/']\n"
+                    ),
+                    "must be a '\\*\\.f' filelist path",
+                ),
+                (
+                    "vhdl_non_dot_f.toml",
+                    (
+                        f"[database]\nname='x'\n[env]\nemu_root='/proj/emu'\n{_MIN_EMULATOR}"
+                        "[[analysis.module]]\nname='dut'\nvhdl_filelist=['rtl/ip.vhd']\n"
+                    ),
+                    "must be a '\\*\\.f' filelist path",
+                ),
             ]
             for fname, body, pattern in cases:
                 stem = Path(fname).stem
