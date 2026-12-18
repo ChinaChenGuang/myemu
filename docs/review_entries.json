@@ -2034,7 +2034,10 @@
         "render-build_env_header",
         "runner-run_script",
         "build-render_vlan_task",
-        "build-run_worklib_groups"
+        "build-run_worklib_groups",
+        "tpl-libmaprc",
+        "tpl-gen_clk",
+        "tpl-analysis_vhan"
       ]
     },
     {
@@ -2072,7 +2075,12 @@
         "dbc-active_machine",
         "render-render_to_file",
         "render-build_env_header",
-        "runner-run_script"
+        "runner-run_script",
+        "tpl-compiler_options",
+        "tpl-tie_net",
+        "tpl-keep_net",
+        "tpl-stub_config",
+        "tpl-ixcom_build"
       ]
     },
     {
@@ -2102,7 +2110,8 @@
         "build-helpers",
         "render-build_env_header",
         "render-render_to_file",
-        "runner-run_script"
+        "runner-run_script",
+        "tpl-xrun_comp"
       ]
     },
     {
@@ -2167,7 +2176,8 @@
       "calls": [
         "render-build_env_header",
         "render-render_to_file",
-        "runner-dataclasses"
+        "runner-dataclasses",
+        "tpl-analysis_vlan"
       ]
     },
     {
@@ -2360,7 +2370,9 @@
         "render-render_to_file",
         "render-build_env_header",
         "runner-run_script",
-        "runner-dataclasses"
+        "runner-dataclasses",
+        "tpl-sim_csh",
+        "tpl-run_tcl"
       ],
       "tags": [
         "M4 仿真",
@@ -3625,31 +3637,34 @@
       "file": "tests/test_build_dict.py",
       "symbol": "离线知识字典构建与边界单测",
       "start_line": 1,
-      "end_line": 97,
+      "end_line": 223,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 0,
       "calls": [
         "kemu-entrypoint",
         "cli-main",
         "render-render_to_file",
-        "cf-probe_lsf_queues"
+        "cf-probe_lsf_queues",
+        "dict-markdown",
+        "dict-validator",
+        "dict-renderer_and_main"
       ],
       "tags": [
         "文档字典测试",
         "AST 同步检验",
         "死循环防回归"
       ],
-      "summary": "动态加载 docs/build_dict.py，测试 Markdown 特殊前缀不死循环，以及全量字典行号范围、AST 单测同步与调用图完整性。",
+      "summary": "覆盖 Markdown 防死循环边界、137 条源码与模板行号及 chunk 范围校验、AST 测试清单同步、无外网资源约束以及 Node.js 语法高亮与多级折叠实测。",
       "chunks": [
         {
-          "lines": "1-24",
+          "lines": "1-27",
           "title": "importlib 动态加载无 .py 包名约束的构建脚本",
           "what_written": "通过 importlib.util.spec_from_file_location 从 docs/build_dict.py 动态加载模块对象 build_dict。",
           "what_does": "不把 docs/ 变成 Python 包（不添 __init__.py）也能直接在 unittest 里导入测试 docs/build_dict.py 的函数。",
           "why_written": "保持 docs/ 目录纯粹只放文档与构建脚本。"
         },
         {
-          "lines": "27-97",
+          "lines": "31-223",
           "title": "Markdown 段落防死循环回归、字典调用图/AST 全量校验及未登记测试文件 Fail-Closed 防护",
           "what_written": "test_unmatched_block_prefixes_do_not_loop 测试 #hashtag、---foo 等容易卡住正则的边界；test_build_dictionary_data_validates_all_line_ranges 构建全量 payload 并校验段数、讲解数、单测数、术语数及上下游 called_by 关系；test_sync_and_validate_test_cases_rejects_unregistered_suite 构造临时目录中未在 review_entries.json 登记的 test_*.py 文件验证 fail-closed 报错。",
           "what_does": "确保每次跑全套 unittest 时，都能自动抓出字典里过期的源码行号、漏登记的测试用例或测试套件，以及断裂的调用链。",
@@ -4291,6 +4306,510 @@
           "why_written": "直接用 shebang 拉起脚本（而非手写传 -f）才能真实测出 Rocky 8 环境下 #!/bin/tcsh -f 是否真正生效。"
         }
       ]
+    },
+    {
+      "id": "tpl-env_header",
+      "file": "templates/shared/_env_header.csh.j2",
+      "symbol": "shared/_env_header.csh.j2（公共 tcsh 环境头）",
+      "start_line": 1,
+      "end_line": 24,
+      "stage": "L3.5 · Jinja2 渲染模板 (templates/)",
+      "depth": 1,
+      "calls": [],
+      "tags": [
+        "Jinja2 模板",
+        "tcsh",
+        "环境隔离",
+        "单引号转义"
+      ],
+      "summary": "所有生成 `.csh` 脚本共享的公共头部片段：声明 `#!/usr/bin/env tcsh`、导出 `EMU_ROOT` 与 `[env.vars]`（含单引号安全转义与 `XE_HOST`/`XE_HOST_FILE` 对称互斥清理）、按序 `source` 初始化脚本并切入 `workdir`。",
+      "chunks": [
+        {
+          "lines": "1-16",
+          "title": "Shebang、EMU_ROOT 导出、XE_HOST 互斥清理与环境变量单引号转义",
+          "what_written": "首行固定 `#!/usr/bin/env tcsh`；先 `setenv EMU_ROOT`；若 `env_vars` 含 `XE_HOST_FILE` 则先 `unsetenv XE_HOST`，若含 `XE_HOST` 则对称 `unsetenv XE_HOST_FILE`；循环 `env_vars.items()`（跳过 `EMU_ROOT`）并用 `replace(\"'\", \"'\\\\''\")` 安全转义单引号后输出 `setenv`。",
+          "what_does": "确保每条生成脚本运行期只认 `database.toml` 声明的隔离变量，并彻底防止宿主机残留的 `XE_HOST`/`XE_HOST_FILE` 冲突或环境变量含单引号破坏 tcsh 语法。",
+          "why_written": "依据 WXE 25.08 `emulator.pdf` P13–P15，`XE_HOST` 与 `XE_HOST_FILE` 互斥；对称 `unsetenv` 与单引号转义可将环境漂移风险归零。"
+        },
+        {
+          "lines": "17-24",
+          "title": "顺序 source 工具环境脚本与切入工作目录（均含显式 $status 检查）",
+          "what_written": "遍历 `setup_scripts` 生成 `source \"<script>\"` 并紧跟 `if ( $status != 0 ) exit $status`；若 `workdir` 非空则 `cd \"<workdir>\"` 同样校验 `$status`。",
+          "what_does": "保证任一环境脚本失败或目标目录不可进入时立即中止，绝不在错误目录或残缺环境下继续执行 EDA 命令。",
+          "why_written": "`tcsh` 没有类似 `bash set -e` 的全局失败即停机制，因此每条关键命令后必须显式检查 `$status`。"
+        }
+      ]
+    },
+    {
+      "id": "tpl-libmaprc",
+      "file": "templates/ixcom/libmaprc.j2",
+      "symbol": "ixcom/libmaprc.j2（逻辑库映射 libmap.rc）",
+      "start_line": 1,
+      "end_line": 11,
+      "stage": "L3.5 · Jinja2 渲染模板 (templates/)",
+      "depth": 0,
+      "calls": [],
+      "tags": [
+        "Jinja2 模板",
+        "libmaprc",
+        "WXE 25.08"
+      ],
+      "summary": "生成 IXCOM 混合语言多步编译必需的 `libmap.rc`：可选包含基础库映射 `include <default_libmaprc>`，声明默认 `WORK => ./WORK` 及各业务/时钟逻辑库映射。",
+      "chunks": [
+        {
+          "lines": "1-11",
+          "title": "基础库 include 与全部逻辑库目录映射",
+          "what_written": "当 `default_libmaprc` 非空时输出无引号的 `include {{ default_libmaprc }}`；固定输出 `WORK => ./WORK`，再遍历 `worklibs` 输出 `<name> => <path>`。",
+          "what_does": "为 `vlan`、`vhan` 与 `ixcom` 提供统一的逻辑库到物理目录映射表（如 `ixcom_clks => ./WORK/ixcom_clks`）。",
+          "why_written": "依据 WXE 25.08 `compileIXCOM.pdf` P31–P33，`libmaprc` 的 `include` 语句不接受引号包裹路径，因此模板保持无引号并由 `db_config.py` 禁止路径含空白字符。"
+        }
+      ]
+    },
+    {
+      "id": "tpl-gen_clk",
+      "file": "templates/ixcom/gen_clk.csh.j2",
+      "symbol": "ixcom/gen_clk.csh.j2（时钟生成 gen_clk.csh）",
+      "start_line": 1,
+      "end_line": 15,
+      "stage": "L3.5 · Jinja2 渲染模板 (templates/)",
+      "depth": 0,
+      "calls": [
+        "tpl-env_header"
+      ],
+      "tags": [
+        "Jinja2 模板",
+        "ixclkgen",
+        "WXE 25.08"
+      ],
+      "summary": "调用 `ixclkgen` 将 `clocks.qel` 转为可编译的 SystemVerilog 时钟模块 `./ixcom_clks.sv`（固定开启 `-use_ixc_clkgen` 与 `-hierarchy \"<top>.\"`）。",
+      "chunks": [
+        {
+          "lines": "1-15",
+          "title": "包含公共环境头并调用 ixclkgen 生成时钟模块",
+          "what_written": "首行 `{% include 'shared/_env_header.csh.j2' %}`；多行反斜杠拼接 `ixclkgen -input '{{ clocks_qel }}' -output <clk_module>.sv -module <clk_module> -timescale <clk_timescale> -use_ixc_clkgen -hierarchy \"<clk_hierarchy>\"`，并检查 `$status`。",
+          "what_does": "在 `<comdir>/<db_name>/` 下原地生成 `ixcom_clks.sv`，供后续独立时钟库 `analysis_ixcom_clks_vlan.csh` 编译。",
+          "why_written": "依据 WXE 25.08 `xecmdref.pdf` P993–P997 与 `compileIXCOM.pdf` P282，`-hierarchy` 必须带语言分隔符 `.`，`default(..., true)` 同时兜底未传与空串。"
+        }
+      ]
+    },
+    {
+      "id": "tpl-analysis_vlan",
+      "file": "templates/ixcom/analysis_vlan.csh.j2",
+      "symbol": "ixcom/analysis_vlan.csh.j2（Verilog/SV 分析 vlan）",
+      "start_line": 1,
+      "end_line": 28,
+      "stage": "L3.5 · Jinja2 渲染模板 (templates/)",
+      "depth": 0,
+      "calls": [
+        "tpl-env_header"
+      ],
+      "tags": [
+        "Jinja2 模板",
+        "vlan",
+        "WXE 25.08"
+      ],
+      "summary": "渲染单个 Verilog/SystemVerilog 模块（或独立时钟库 `ixcom_clks`）的 `vlan -sv` 分析脚本，编译到 `-work <worklib>`。",
+      "chunks": [
+        {
+          "lines": "1-12",
+          "title": "公共环境头、创建 ./WORK 与 vlan 固定骨架参数",
+          "what_written": "引入 `_env_header.csh.j2`，`mkdir -p ./WORK` 并检查 `$status`；启动 `vlan -sv -work <worklib> -libmaprc <libmaprc> -l analysis_<module>_vlan.log`。",
+          "what_does": "为每个业务 SV 模块及独立时钟模块提供隔离的工作库目标与独立编译日志。",
+          "why_written": "遵循 `xecmdref.pdf` P969–P972：`-ua`/`+dut` 属于 `ixcom` 阶段参数，不应写入 `vlan`。"
+        },
+        {
+          "lines": "13-28",
+          "title": "宏定义、透传选项、单引号 filelist / extra_sources 与退出码检查",
+          "what_written": "循环展开 `+define+<macro>`、`opts`、`-f '<fl>'` 与 `'<src>'`，利用 Jinja `loop.last` 精确控制末尾续行反斜杠 `\\`，最后用 `set rc = $status` 检查退出码。",
+          "what_does": "保证无论传入 `filelists`（业务模块）还是仅传 `extra_sources`（`./ixcom_clks.sv`），生成的 tcsh 续行语法均严密不断裂。",
+          "why_written": "单引号包裹路径可防止路径含特殊字符被 tcsh 误展开，精确控制 `\\` 杜绝末行悬挂续行导致后续命令错乱。"
+        }
+      ]
+    },
+    {
+      "id": "tpl-analysis_vhan",
+      "file": "templates/ixcom/analysis_vhan.csh.j2",
+      "symbol": "ixcom/analysis_vhan.csh.j2（VHDL 分析 vhan）",
+      "start_line": 1,
+      "end_line": 24,
+      "stage": "L3.5 · Jinja2 渲染模板 (templates/)",
+      "depth": 0,
+      "calls": [
+        "tpl-env_header"
+      ],
+      "tags": [
+        "Jinja2 模板",
+        "vhan",
+        "WXE 25.08"
+      ],
+      "summary": "渲染 VHDL 模块的 `vhan` 分析脚本：每个 filelist 单独发起一条带 `-work <worklib>` 与 `$status` 检查的 `vhan` 调用（续接调用附 `-append_log`）。",
+      "chunks": [
+        {
+          "lines": "1-24",
+          "title": "逐 filelist 独立 vhan 调用与 -append_log 日志追加",
+          "what_written": "引入 `_env_header.csh.j2` 并建 `./WORK`；外层 `{% for fl in filelists %}` 为每项单独生成一条 `vhan -work <worklib> -libmaprc ... -l analysis_<mod>_vhan.log ... -f '<fl>'` 命令，非首条自动补 `-append_log`，每条后立刻判断 `$rc != 0`。",
+          "what_does": "严格满足 `vhan` 单次调用只能针对单一 `-work` 逻辑库的约束，并确保任一失败立刻中止。",
+          "why_written": "依据 WXE 25.08 `xecmdref.pdf` P950–P951, P955–P957, P962–P963, P967–P968，绝不在单条 `vhan` 命令内混拼多个 `-f`。"
+        }
+      ]
+    },
+    {
+      "id": "tpl-compiler_options",
+      "file": "templates/ixcom/compilerOptions.qel.j2",
+      "symbol": "ixcom/compilerOptions.qel.j2（编译器 QEL 入口）",
+      "start_line": 1,
+      "end_line": 14,
+      "stage": "L3.5 · Jinja2 渲染模板 (templates/)",
+      "depth": 0,
+      "calls": [
+        "tpl-tie_net",
+        "tpl-keep_net"
+      ],
+      "tags": [
+        "Jinja2 模板",
+        "QEL",
+        "WXE 25.08"
+      ],
+      "summary": "生成工作目录下由 `ixcom` 自动读取的 `compilerOptions.qel`：逐行输出 `[ixcom].compiler_options`，并按需 `source ./tieNet.qel` 与 `source ./keepNet.qel`。",
+      "chunks": [
+        {
+          "lines": "1-14",
+          "title": "透传 QEL 编译指令并按需 source 子 QEL 文件",
+          "what_written": "循环原样输出 `compiler_options`；当 `tie_nets` / `keep_nets` 非空时分别追加 `source ./tieNet.qel` 和 `source ./keepNet.qel`。",
+          "what_does": "将编译期控制、tieNet 绑值与 keepNet 保留信号统一挂载进 `ixcom` 自动加载机制。",
+          "why_written": "依据 WXE 25.08 `compileIXCOM.pdf` P47–P48 与 `xecmdref.pdf` P997，`ixcom` 调用 `xeCompile` 时自动加载当前目录 `compilerOptions.qel`，无需修改系统 `compile.qel`。"
+        }
+      ]
+    },
+    {
+      "id": "tpl-tie_net",
+      "file": "templates/ixcom/tieNet.qel.j2",
+      "symbol": "ixcom/tieNet.qel.j2（信号绑值 tieNet.qel）",
+      "start_line": 1,
+      "end_line": 7,
+      "stage": "L3.5 · Jinja2 渲染模板 (templates/)",
+      "depth": 1,
+      "calls": [],
+      "tags": [
+        "Jinja2 模板",
+        "QEL",
+        "tieNet"
+      ],
+      "summary": "将 `[ixcom].tie_nets` 的二元列表逐项渲染为 `tieNet -add {<net> <val>}` 命令。",
+      "chunks": [
+        {
+          "lines": "1-7",
+          "title": "输出标准 Tcl 花括号格式的 tieNet -add 指令",
+          "what_written": "使用 `{{ \"{\" }}` 与 `{{ \"}\" }}` 显式输出 Tcl 花括号，拼出 `tieNet -add {<item[0]> <item[1]>}`。",
+          "what_does": "把配置中的网表路径和绑值（如 `1'b0`）无损转为 QEL 指令，由 `compilerOptions.qel` 自动 `source`。",
+          "why_written": "依据 WXE 25.08 `xecmdref.pdf` P501–P502；显式输出 `{`/`}` 避免与 Jinja2 双大括号语法产生歧义。"
+        }
+      ]
+    },
+    {
+      "id": "tpl-keep_net",
+      "file": "templates/ixcom/keepNet.qel.j2",
+      "symbol": "ixcom/keepNet.qel.j2（信号保留 keepNet.qel）",
+      "start_line": 1,
+      "end_line": 8,
+      "stage": "L3.5 · Jinja2 渲染模板 (templates/)",
+      "depth": 1,
+      "calls": [],
+      "tags": [
+        "Jinja2 模板",
+        "QEL",
+        "keepNet"
+      ],
+      "summary": "将 `[ixcom].keep_nets` 逐项渲染为 `keepNet -add {<net>}`，防止综合优化掉关键观测信号。",
+      "chunks": [
+        {
+          "lines": "1-8",
+          "title": "输出标准 Tcl 花括号格式的 keepNet -add 指令",
+          "what_written": "循环 `keep_nets`，输出 `keepNet -add {<net>}`。",
+          "what_does": "告诉 `xeCompile` 保留指定信号节点以便硬件调试抓波形或 force。",
+          "why_written": "依据 WXE 25.08 `xecmdref.pdf` P395–P396，通过 `compilerOptions.qel` 统一 `source` 加载。"
+        }
+      ]
+    },
+    {
+      "id": "tpl-stub_config",
+      "file": "templates/ixcom/stubConfig.j2",
+      "symbol": "ixcom/stubConfig.j2（实例裁剪 stubConfig）",
+      "start_line": 1,
+      "end_line": 8,
+      "stage": "L3.5 · Jinja2 渲染模板 (templates/)",
+      "depth": 0,
+      "calls": [],
+      "tags": [
+        "Jinja2 模板",
+        "instanceStubFile",
+        "WXE 25.08"
+      ],
+      "summary": "生成纯文本 `./stubConfig`（每行一条点分 RTL 实例路径，不含注释或 QEL 语法），供 `ixcom -instanceStubFile ./stubConfig` 使用。",
+      "chunks": [
+        {
+          "lines": "1-8",
+          "title": "逐行输出点分实例路径（纯文本无注释）",
+          "what_written": "头部采用 Jinja 注释 `{## ... ##}`（渲染时完全剔除），主体仅遍历 `instance_stubs` 逐行输出实例路径。",
+          "what_does": "向 `ixcom` 提供干净的实例级黑盒/桩裁剪列表。",
+          "why_written": "依据 WXE 25.08 `compileIXCOM.pdf` P40–P41，`-instanceStubFile` 要求纯文本实例路径文件，因此不能输出 `#` 注释行。"
+        }
+      ]
+    },
+    {
+      "id": "tpl-ixcom_build",
+      "file": "templates/ixcom/ixcom_build.csh.j2",
+      "symbol": "ixcom/ixcom_build.csh.j2（IXCOM 硬件编译）",
+      "start_line": 1,
+      "end_line": 49,
+      "stage": "L3.5 · Jinja2 渲染模板 (templates/)",
+      "depth": 0,
+      "calls": [
+        "tpl-env_header",
+        "tpl-compiler_options",
+        "tpl-stub_config"
+      ],
+      "tags": [
+        "Jinja2 模板",
+        "ixcom",
+        "WXE 25.08"
+      ],
+      "summary": "渲染 IXCOM 硬件编译脚本 `ixcom_build.csh`：预检 `libmap.rc`、处理 `XE_HOST_FILE`/`XE_HOST`/`XE_BOARDS`，并拼装 `+sv -ua +dut+... +1xua +targetTop+... -vaelabargs -bbcell -instanceStubFile` 等参数。",
+      "chunks": [
+        {
+          "lines": "1-24",
+          "title": "环境头、libmap.rc 存在性预检与机台/板卡环境变量导出",
+          "what_written": "引入 `_env_header.csh.j2` 并建 `./WORK`；检查 `libmap.rc` 不存在时直接打印中文/英文清晰 ERROR 并 `exit 1`；按 `et3confg` 优先于 `emu_host` 互斥设置 `XE_HOST_FILE`/`XE_HOST`，非空时导出 `XE_BOARDS`。",
+          "what_does": "在启动耗时编译前拦截缺失 `analysis` 产物的误操作，并锁定目标 Palladium 机台与板卡域。",
+          "why_written": "依据 WXE 25.08 `emulator.pdf` P13–P15：`XE_HOST` 与 `XE_HOST_FILE` 严禁同时设置。"
+        },
+        {
+          "lines": "26-49",
+          "title": "ixcom 主命令骨架、时钟联动、-vaelabargs 合并与裁剪选项",
+          "what_written": "固定骨架 `+sv -ua -libmaprc ... +dut+<top>[+<clk_module>] -top <top> +1xua +targetTop+<top>`；有 `clk_module` 时追加 `-top <clk_module>`、`-timescale` 并在 `-vaelabargs` 末尾自动拼入 `-iscDelay=<clk_module>`；遍历 `wipe_modules` 生成 `-bbcell`，按需附加 `-instanceStubFile ./stubConfig` 与 `opts`，最后落盘 `-l ixcom_build.log` 并校验 `$status`。",
+          "what_does": "一次编译完成硬件 RTL 综合、时钟绑定、黑盒裁剪与（在 `opts` 含 `-xmcompile` 时）导出 `xc_work/xrun.f`。",
+          "why_written": "依据 `compileIXCOM.pdf` P19/P40–P41/P45–P46/P162–P163/P282；把项目级开关留给 `opts` 透传，保持模板最小刚性骨架。"
+        }
+      ]
+    },
+    {
+      "id": "tpl-xrun_comp",
+      "file": "templates/ixcom/xrun_comp.csh.j2",
+      "symbol": "ixcom/xrun_comp.csh.j2（HVL 软模链接 xrun）",
+      "start_line": 1,
+      "end_line": 24,
+      "stage": "L3.5 · Jinja2 渲染模板 (templates/)",
+      "depth": 0,
+      "calls": [
+        "tpl-env_header"
+      ],
+      "tags": [
+        "Jinja2 模板",
+        "xrun",
+        "WXE 25.08"
+      ],
+      "summary": "渲染两步编译流的软件侧 `xrun -64 -elaborate` 脚本：前置检查 `xc_work/xrun.f`、固定输出 `-xmlibdirname hw_lib` 并透传 `[xrun].opts` 与单引号包裹的 `cpp_files`。",
+      "chunks": [
+        {
+          "lines": "1-24",
+          "title": "xc_work/xrun.f 预检与 xrun -elaborate 最小骨架",
+          "what_written": "引入 `_env_header.csh.j2`；检查 `xc_work/xrun.f` 存在性；固定执行 `xrun -64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib`，再展开 `opts`、单引号 `'<src>'`（`cpp_files`）与 `-l xrun_comp.log`，最后校验 `$status`。",
+          "what_does": "把硬件编译导出的 `xc_work/xrun.f` 与软件 TB/AVIP/DPI C++ 代码链接生成 `./hw_lib` 快照目录。",
+          "why_written": "依据 WXE 25.08 `compileIXCOM.pdf` P85–P88, P92, P155；模板不硬编码 `-top`（软件顶层与硬件 `[database].top` 不同，由 `[xrun].opts` 显式传入）。"
+        }
+      ]
+    },
+    {
+      "id": "tpl-sim_csh",
+      "file": "templates/ixcom/sim.csh.j2",
+      "symbol": "ixcom/sim.csh.j2（仿真启动脚本 sim.csh）",
+      "start_line": 1,
+      "end_line": 41,
+      "stage": "L3.5 · Jinja2 渲染模板 (templates/)",
+      "depth": 0,
+      "calls": [
+        "tpl-env_header",
+        "tpl-run_tcl"
+      ],
+      "tags": [
+        "Jinja2 模板",
+        "xeDebug",
+        "hw_lib 软链",
+        "WXE 25.08"
+      ],
+      "summary": "渲染运行期仿真脚本 `sim.csh`：互斥导出机台环境变量、前置检查 `<db_path>/hw_lib`、在会话目录自动维护 `./hw_lib` 软链（保留已有真实目录），并以 `xeDebug -xmlibdirname hw_lib ... --input run.tcl` 启动仿真。",
+      "chunks": [
+        {
+          "lines": "1-32",
+          "title": "机台环境变量互斥设置、hw_lib 预检与 tcsh -l 符号链接安全维护",
+          "what_written": "引入 `_env_header.csh.j2` 并互斥设置 `XE_HOST_FILE`/`XE_HOST`；校验 `<db_path>/hw_lib` 目录存在后，使用 tcsh 专有小写 `-l` 运算符判断：若 `./hw_lib` 是已有软链或不存在，执行 `ln -snf \"<db_path>/hw_lib\" ./hw_lib` 并查 `$status`；若为真实目录则原样保留。",
+          "what_does": "让任意 `<simdir>/<session>/` 目录无需手工建软链即可开箱运行 `xeDebug -xmlibdirname hw_lib`，复用会话切换数据库版本时自动更新软链指向。",
+          "why_written": "实测 tcsh 中 `-L` 不是符号链接判断符（会导致语法报错），小写 `-l` 才是 tcsh 标准软链测试运算符；保留已有真实目录则防止误删用户本地拷贝。"
+        },
+        {
+          "lines": "34-41",
+          "title": "xeDebug 统一启动入口与退出码回传",
+          "what_written": "拼接 `xeDebug -xmlibdirname hw_lib`，循环展开 `[sim].opts`，末尾传 `--input run.tcl`（空串兜底 `'run.tcl'`），并用 `set rc = $status` 透传退出码。",
+          "what_does": "统一以 `xeDebug` 启动 SA/ICE 硬件调试与跑控流程。",
+          "why_written": "依据 WXE 25.08 `xecmdref.pdf` P243–P249、`DebuggingDesigns.pdf` P15/P26–P28/P49–P50 与 `compileIXCOM.pdf` P92。"
+        }
+      ]
+    },
+    {
+      "id": "tpl-run_tcl",
+      "file": "templates/ixcom/run.tcl.j2",
+      "symbol": "ixcom/run.tcl.j2（xeDebug 运行控制 run.tcl）",
+      "start_line": 1,
+      "end_line": 42,
+      "stage": "L3.5 · Jinja2 渲染模板 (templates/)",
+      "depth": 1,
+      "calls": [],
+      "tags": [
+        "Jinja2 模板",
+        "Tcl",
+        "xeDebug",
+        "WXE 25.08"
+      ],
+      "summary": "生成 `xeDebug --input run.tcl` 执行脚本：先执行 `debug \"<db_path>\" -session <session_name>` 与 `host <emu_host>`，再按序渲染 `runtime_options`、可选 SDL `.tdf` 触发加载与用户 `.tcl` 脚本 `source`。",
+      "chunks": [
+        {
+          "lines": "1-20",
+          "title": "建立 SA 调试会话、绑定硬件机台与固定 Runtime XEL 选项",
+          "what_written": "先输出 Tcl 双引号包裹路径的 `debug \"{{ db_path }}\" -session {{ session_name }}` 与 `host {{ emu_host }}`；当 `runtime_options` 非空时逐行原样渲染。",
+          "what_does": "显式打开编译数据库并创建 `<username>_session_<MMDDHHMMSS>.session/` 子目录，再绑定机台与执行 `xeset`/`xc`/`run -swap` 等固定步骤。",
+          "why_written": "依据 `DebuggingDesigns.pdf` P49/P52 与 `xecmdref.pdf` P614–P615/P673，`xeDebug` 不像 `xrun -R` 会隐式打开数据库，必须显式先 `debug` 再 `host`。"
+        },
+        {
+          "lines": "21-42",
+          "title": "可选 SDL .tdf 触发器加载与用户仿真 Tcl 脚本安全 source",
+          "what_written": "当 `tdf_file` 非空时先用 Tcl `[file exists ...]` 检查文件存在再执行 `sdl -setFile` / `sdl -load` / `sdl -enable`；当 `tcl_file` 非空时同样先校验存在再 `source`，缺失均打印 ERROR 并 `exit 1`。",
+          "what_does": "在 `debug -session` 切换当前目录后，仍通过基于 `emu_root` 解析的绝对路径可靠加载触发器与仿真跑控脚本。",
+          "why_written": "依据 `xecmdref.pdf` P615/P821/P830/P836，前置 `file exists` 检查确保路径配置错误时给出清晰报错而非晦涩 Tcl 堆栈。"
+        }
+      ]
+    },
+    {
+      "id": "dict-markdown",
+      "file": "docs/build_dict.py",
+      "symbol": "Markdown 规范文档解析器（_format_inline / markdown_to_html）",
+      "start_line": 1,
+      "end_line": 227,
+      "stage": "L5.5 · 离线知识字典构建器 (docs/build_dict.py)",
+      "depth": 1,
+      "calls": [],
+      "tags": [
+        "离线字典",
+        "GFM Markdown",
+        "零第三方依赖"
+      ],
+      "summary": "定义路径常量、5 篇项目规范文档清单与零依赖 GFM Markdown 解析器（支持围栏代码块语言标记、表格、列表、引用与防死循环段落保底）。",
+      "chunks": [
+        {
+          "lines": "1-55",
+          "title": "模块职责说明、路径常量、DOC_FILES 清单与 GFM 正则集",
+          "what_written": "声明 `DOCS_DIR`/`REPO_ROOT`/`ENTRIES_FILE`/`EXAMPLE_TOML_FILE`/`OUTPUT_HTML_FILE`，配置 5 篇规范文档（含 `README.md`）以及标题/围栏/表格/列表匹配正则。",
+          "what_does": "集中维护所有输入输出路径与文档目录，新增文档只需在 `DOC_FILES` 追加一条元组。",
+          "why_written": "完全基于 Python 标准库（`ast`/`html`/`json`/`re`/`pathlib`），在无外网 Rocky 8 或开发机上开箱即运行。"
+        },
+        {
+          "lines": "57-98",
+          "title": "_format_inline() 行内语法转义保护与 _split_table_row() 单元格切分",
+          "what_written": "先用 `\\x00CODE{idx}\\x00` 占位符抽出反引号代码段，再对正文做 `html.escape` 与链接/粗体/斜体替换，最后回填；表格行按 `(?<!\\\\)\\|` 切分。",
+          "what_does": "防止行内代码中的 `*`/`[`/`<` 被当成 Markdown 或 HTML 误解析，同时正确处理表格单元格里的转义竖线。",
+          "why_written": "先保护再转义再回填是编写无依赖 Markdown 转换器避免 HTML 注入与格式错乱的最稳妥模式。"
+        },
+        {
+          "lines": "101-227",
+          "title": "markdown_to_html() 块级状态机与防死循环兜底",
+          "what_written": "按行遍历识别围栏代码块（保留 `language-<lang>` 类名）、水平线、标题、引用块、GFM 表格、无序/有序列表与段落；末尾 `if not para_lines:` 保底推进一行。",
+          "what_does": "把项目 5 篇 Markdown 文档转为语义化 HTML，其中代码块自动保留语言标识供前端高亮与折叠引擎接管。",
+          "why_written": "边界兜底彻底消除 `#hashtag` / `---foo` 等半匹配前缀触发死循环的隐患。"
+        }
+      ]
+    },
+    {
+      "id": "dict-validator",
+      "file": "docs/build_dict.py",
+      "symbol": "源码行号校验、调用链推导与 AST 单测同步",
+      "start_line": 230,
+      "end_line": 376,
+      "stage": "L5.5 · 离线知识字典构建器 (docs/build_dict.py)",
+      "depth": 1,
+      "calls": [
+        "dict-markdown"
+      ],
+      "tags": [
+        "离线字典",
+        "AST 校验",
+        "调用链图谱"
+      ],
+      "summary": "校验每条 `code_reviews` 的文件存在性、行号边界与 `calls` 引用，实时截取带行号源码并反向生成 `called_by`；同时通过 `ast` 强校验全部 `tests/test_*.py` 1:1 同步。",
+      "chunks": [
+        {
+          "lines": "230-297",
+          "title": "_load_and_validate_reviews()：源码实时切片与反向 called_by 构建",
+          "what_written": "逐条校验 `id` 唯一、`stage` 非空、`depth` 为非负整数、`start_line..end_line` 不越界并缓存截取源码行；随后遍历 `calls` 检测悬空引用并生成每个条目的 `called_by` 数组。",
+          "what_does": "保证离线字典永远展示仓库中真实的最新源码行，且上下游函数/模板跳转链路双向一致。",
+          "why_written": "源码实时切片而非把代码死拷贝进 JSON，防止代码迭代后文档与源码脱节。"
+        },
+        {
+          "lines": "300-376",
+          "title": "_collect_live_test_spans() / _sync_and_validate_test_cases() / build_dictionary_data()",
+          "what_written": "用 `ast.parse` 扫描全部 `tests/test_*.py` 的 `test_*` 方法行号，强制要求 `review_entries.json` 中的 `test_cases` 无遗漏、无多余、无重复；`build_dictionary_data()` 统一装配 6 大区块数据。",
+          "what_does": "只要新增或删改任何单测方法，构建字典与 `test_build_dict.py` 就会立刻提醒同步文档。",
+          "why_written": "将“文档同步”变成可自动化验证的硬约束，彻底根除测试文档过期问题。"
+        }
+      ]
+    },
+    {
+      "id": "dict-renderer_and_main",
+      "file": "docs/build_dict.py",
+      "symbol": "_HTML_TEMPLATE / render_html() / main()（高亮、折叠与行内注解引擎）",
+      "start_line": 379,
+      "end_line": 2021,
+      "stage": "L5.5 · 离线知识字典构建器 (docs/build_dict.py)",
+      "depth": 0,
+      "calls": [
+        "dict-markdown",
+        "dict-validator"
+      ],
+      "tags": [
+        "语法高亮",
+        "代码折叠",
+        "行内注解",
+        "暗亮双主题"
+      ],
+      "summary": "离线单页 HTML 模板与前端核心引擎：采用原生 raw 字符串避免正则转义冲突，内置亮/暗双主题 CSS、单遍防 XSS 多语言高亮器、缩进/段落级代码折叠引擎、行内三维注解抽屉及侧边栏层级折叠导航。",
+      "chunks": [
+        {
+          "lines": "379-747",
+          "title": "原生 raw 模板声明与亮/暗双主题 CSS（含 12 类语法 Token 调色板）",
+          "what_written": "使用 `_HTML_TEMPLATE = r\"\"\"...\"\"\"` 定义整页骨架；在 `:root` 与 `html[data-theme=\"dark\"]` 中定义 GitHub Light / Dark 风格语法变量（`--tok-kw`~`--tok-flag`）以及工具栏、折叠槽、行内注解卡片与脉冲高亮样式。",
+          "what_does": "切换亮/暗主题时整个页面与代码块语法配色无缝联动，无需任何外部 CSS 文件。",
+          "why_written": "用 raw 字符串 + `__KB_JSON_PAYLOAD__` 替换替代 f-string，彻底消除 `{{`/`}}` 翻倍与 JS 正则 `\\b`/`\\s` 转义陷阱。"
+        },
+        {
+          "lines": "749-1025",
+          "title": "离线单遍词法语法高亮器（highlightLines / 跨行三引号状态机）",
+          "what_written": "实现 `detectLang()` 与单遍正则扫描器（Python / TOML / tcsh / Tcl / Jinja2 / JSON）；对 Python/TOML 通过 `findUnclosedTripleQuote()` 维护跨行三引号状态，对字符串内部 `${VAR}` 做变量二次着色；所有明文片段均经 `esc()` 单次转义。",
+          "what_does": "在不引入外部 Prism/Highlight.js 的前提下，高质量高亮全仓库所有源码、模板、示例 TOML 与文档代码块，且 100% 免疫 HTML 注入。",
+          "why_written": "单遍扫描绝不在已生成的 `<span class=...>` 上二次正则替换，避免破坏 HTML 标签属性。"
+        },
+        {
+          "lines": "1026-1499",
+          "title": "多级代码折叠引擎（computeFoldRanges）与行内三维注解组件（renderCodeWidget）",
+          "what_written": "`computeFoldRanges()` 分别识别 Python 缩进语法块/多行 docstring/顶层 import、TOML `[section]` 块及 tcsh/Jinja 控制块；`renderCodeWidget()` 生成统一工具栏（注解模式切换、全块折展、整框收起、纯源码复制）与嵌入式 `.inline-annot` 三维注解抽屉，并提供 `jumpToCodeLines()` 双向定位高亮与 `enhanceMarkdownCodeBlocks()`。",
+          "what_does": "读者既可直接展开行内三维注解边看代码边读原理，也可一键收起不关注的函数块、折叠详解卡片或复制纯净源码。",
+          "why_written": "把“代码浏览”“结构折叠”“逐块三维讲解”融合在同一交互视图中，大幅降低新手阅读大型工程脚本的认知负担。"
+        },
+        {
+          "lines": "1500-2021",
+          "title": "侧边栏自然层级排序折叠、各主视图渲染与 render_html() / main()",
+          "what_written": "`parseStageRank()` 按 `L0 -> L6` 自然数值排序并支持阶段分组折叠；`renderExamplePage()` 为 `ixcom_database.toml` 8 个段挂载行内说明；`renderReviewPage()` 联动源码与详解卡片；`render_html()` 转义 `</` 为 `<\\/` 防 `</script>` 截断；`main()` 落盘并打印统计。",
+          "what_does": "完成全站导航、全文实时搜索与单文件离线 HTML 输出。",
+          "why_written": "对嵌入 JSON 的 `</` 做安全转义是把任意源码安全塞进 `<script>` 的必备防线。"
+        }
+      ]
     }
   ],
   "test_cases": [
@@ -4430,21 +4949,21 @@
     {
       "suite": "tests/test_build_dict.py",
       "name": "test_unmatched_block_prefixes_do_not_loop",
-      "lines": "30-42",
+      "lines": "34-46",
       "scenario": "Markdown 转换器遇到形似标题/分隔线但非块级的文本（#hashtag、#、---foo、***bar）",
       "expected": "不陷入无限循环，正确按普通段落输出 HTML"
     },
     {
       "suite": "tests/test_build_dict.py",
       "name": "test_build_dictionary_data_validates_all_line_ranges",
-      "lines": "44-63",
+      "lines": "48-67",
       "scenario": "离线知识字典全量构建与源码/测试 AST 行号、数量一致性校验",
       "expected": "8 段示例、>=79 条代码解析、58 个测试案例及 4 篇文档校验通过且无硬编码过期计数"
     },
     {
       "suite": "tests/test_build_dict.py",
       "name": "test_sync_and_validate_test_cases_rejects_unregistered_suite",
-      "lines": "65-97",
+      "lines": "69-101",
       "scenario": "磁盘 tests/ 目录新增未在 review_entries.json 登记的 test_*.py 文件",
       "expected": "_sync_and_validate_test_cases 拒绝静默跳过并抛出 ValueError（fail-closed）"
     },
@@ -5014,6 +5533,20 @@
       "lines": "196-263",
       "scenario": "测试 deploy.csh --help、缺 --prefix/未知选项/自覆写/坏 python 报错，以及向已安装目录覆盖重部署",
       "expected": "--help 返回 0，4 种错误场景返回 2，覆盖重部署自动清除托管目录下的陈旧文件"
+    },
+    {
+      "suite": "tests/test_build_dict.py",
+      "name": "test_all_templates_and_build_dict_covered_with_valid_chunk_ranges",
+      "lines": "103-142",
+      "scenario": "校验全部 13 个 Jinja2 模板与 docs/build_dict.py 均已纳入 code_reviews、全量 chunk 行号严格符合 a-b 边界，且 pipelineNodes 全部节点有效。",
+      "expected": "零遗漏模板或构建器文件、零越界或非标准行号格式、零断链导航节点。"
+    },
+    {
+      "suite": "tests/test_build_dict.py",
+      "name": "test_offline_syntax_highlight_code_folding_and_js_syntax",
+      "lines": "144-223",
+      "scenario": "校验渲染 HTML 零外网 CDN 引用、包含高亮/折叠/行内注解钩子，并通过 node --check 与 Node.js 实跑验证 Python 多行 docstring、XSS 转义、TOML/tcsh 高亮及缩进/段落折叠。",
+      "expected": "嵌入式 JS 零语法错误，高亮与折叠结果完全匹配预期且尖括号安全转义。"
     }
   ],
   "glossary": [
