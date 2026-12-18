@@ -22,8 +22,9 @@ SKIP_DIRS = frozenset({"WORK", "hw_lib", "verdi_lib", ".git", "__pycache__"})
 
 ZERO_COUNT_PHRASE_RE = re.compile(
     r"(?:"
-    r"\b(?:total\s+)?(?:errors?|error\(s\)|fatals?|fatal\(s\))\s*:\s*0\b"
+    r"\b(?:total\s+(?:errors?|error\(s\)|fatals?|fatal\(s\))|(?:errors|error\(s\)|fatals|fatal\(s\)))\s*:\s*0\b"
     r"|\b0\s+(?:error(?:s|\(s\))?|fatal(?:s|\(s\))?)\b"
+    r"|\b(?:error|fatal)\s*:\s*0\s*$"
     r")",
     re.IGNORECASE,
 )
@@ -34,7 +35,8 @@ NONZERO_FATAL_COUNT_RE = re.compile(
     r")",
     re.IGNORECASE,
 )
-STANDALONE_FATAL_RE = re.compile(r"\bFATAL\b")
+STANDALONE_FATAL_RE = re.compile(r"^\s*(?:\*{2,3}\s*)?FATAL(?:\s*$|\s+[-!])")
+MIXED_SUMMARY_FATAL_RE = re.compile(r"(?:^|[,;])\s*FATAL(?:\s*$|\s+[-!:])")
 ECHO_LINE_RE = re.compile(r"^\s*echo\b")
 CADENCE_CODE_RE = re.compile(r"(?:^|[\s:])(\*[EF],[A-Za-z0-9_]+)")
 PALLADIUM_CODE_RE = re.compile(r"\b((?:ERROR|FATAL|Error|Fatal)\s*\([A-Za-z0-9_.-]+\))")
@@ -142,42 +144,48 @@ def classify_error_line(line: str) -> str | None:
     if ECHO_LINE_RE.search(stripped):
         return None
 
-    # Strip only zero-count clauses so mixed lines like "Errors: 0, Fatals: 1" remain visible.
+    # Strip only explicit summary zero-count clauses so "ERROR: 0 ..." lines remain intact
+    # while mixed lines like "Errors: 0, Fatals: 1" stay visible.
     cleaned = ZERO_COUNT_PHRASE_RE.sub("", stripped)
+    has_zero_summary = cleaned != stripped
     if not cleaned.strip():
         return None
+    target = cleaned.lstrip(" ,;") if has_zero_summary else stripped
 
-    cadence_match = CADENCE_CODE_RE.search(cleaned)
+    cadence_match = CADENCE_CODE_RE.search(target)
     if cadence_match:
         return cadence_match.group(1)
 
-    palladium_match = PALLADIUM_CODE_RE.search(cleaned)
+    palladium_match = PALLADIUM_CODE_RE.search(target)
     if palladium_match:
         return " ".join(palladium_match.group(1).split())
 
-    synopsys_match = SYNOPSYS_CODE_RE.search(cleaned)
+    synopsys_match = SYNOPSYS_CODE_RE.search(target)
     if synopsys_match:
         return synopsys_match.group(1)
 
-    lsf_term = LSF_TERM_RE.search(cleaned)
+    lsf_term = LSF_TERM_RE.search(target)
     if lsf_term:
         return f"LSF: {lsf_term.group(1)}"
 
-    if LSF_EXIT_RE.search(cleaned):
+    if LSF_EXIT_RE.search(target):
         return "LSF: Exited with non-zero code"
 
     for pattern, label in SHELL_PATTERNS:
-        if pattern.search(cleaned):
+        if pattern.search(target):
             return label
 
-    if NONZERO_FATAL_COUNT_RE.search(cleaned):
+    if NONZERO_FATAL_COUNT_RE.search(target):
         return "FATAL:"
 
-    prefix_match = PREFIX_ERROR_RE.search(cleaned.lstrip(" ,;"))
+    prefix_match = PREFIX_ERROR_RE.search(target)
     if prefix_match:
         return f"{prefix_match.group(1).upper()}:"
 
-    if STANDALONE_FATAL_RE.search(cleaned):
+    if STANDALONE_FATAL_RE.search(target):
+        return "FATAL:"
+
+    if has_zero_summary and MIXED_SUMMARY_FATAL_RE.search(target):
         return "FATAL:"
 
     return None

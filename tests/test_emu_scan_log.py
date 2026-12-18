@@ -53,7 +53,14 @@ class TestEmuScanLog(unittest.TestCase):
             ("Errors: 0, Warnings: 2, Fatals: 1", "FATAL:"),
             ("0 errors, 1 fatal", "FATAL:"),
             ("Total errors: 0 FATAL", "FATAL:"),
+            ("Errors: 0, Warnings: 2, FATAL", "FATAL:"),
             ("Errors: 0, FATAL: connection lost", "FATAL:"),
+            ("FATAL", "FATAL:"),
+            ("*** FATAL - simulation aborted", "FATAL:"),
+            ("ERROR: 0 connection failed", "ERROR:"),
+            ("FATAL: 0 connections lost", "FATAL:"),
+            ("ERROR: 0 - file missing", "ERROR:"),
+            ("ERROR: 0x1F bad opcode", "ERROR:"),
         ]
         for line, expected_code in matched_cases:
             with self.subTest(line=line):
@@ -64,6 +71,7 @@ class TestEmuScanLog(unittest.TestCase):
             "   ",
             "xmvlog: 0 errors, 12 warnings",
             "Errors: 0",
+            "Error: 0",
             "Total errors: 0",
             "Verilog error(s): 0",
             "Fatals: 0, 0 fatals",
@@ -73,6 +81,11 @@ class TestEmuScanLog(unittest.TestCase):
             "  -ignr_warnmax ILOBJUE \\",
             "assign bus_error_i = 1'b0;",
             'echo "ERROR: IXCOM snapshot directory not found"',
+            "INFO: this option controls FATAL handling",
+            "localparam FATAL = 0;",
+            "# define FATAL 1",
+            "routine ended without FATAL",
+            "INFO: 0 errors without FATAL",
         ]
         for line in ignored_cases:
             with self.subTest(ignored=line):
