@@ -17,11 +17,11 @@ vlan -sv \
   {{ opt }} \
 {% endfor %}
 {% for fl in filelists %}
-  -f {{ fl }}{% if not loop.last or extra_sources %} \{% endif %}
+  -f '{{ fl }}'{% if not loop.last or extra_sources %} \{% endif %}
 
 {% endfor %}
 {% for src in extra_sources %}
-  {{ src }}{% if not loop.last %} \{% endif %}
+  '{{ src }}'{% if not loop.last %} \{% endif %}
 
 {% endfor %}
 set rc = $status

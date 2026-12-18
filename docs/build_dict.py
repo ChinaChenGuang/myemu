@@ -17,6 +17,7 @@ EXAMPLE_TOML_FILE = REPO_ROOT / "examples" / "ixcom_database.toml"
 OUTPUT_HTML_FILE = DOCS_DIR / "kemu_dictionary.html"
 
 DOC_FILES: list[tuple[str, str, str]] = [
+    ("doc-readme", "README.md", "快速上手与工具速查 (README)"),
     ("doc-toml-spec", "TOML_SPEC.md", "TOML 配置规范 (8-Section)"),
     ("doc-template-spec", "TEMPLATE_SPEC.md", "Jinja2 模板变量契约"),
     ("doc-plan", "PLAN.md", "开发路线图与里程碑 (M0–M7)"),
@@ -723,7 +724,7 @@ function renderExamplePage() {{
     {{ id: "cli-main", label: "L1 cli.main() 调度" }},
     {{ id: "dbc-load_db_config", label: "L2 db_config.load_db_config()" }},
     {{ id: "render-render_to_file", label: "L3 TemplateRenderer.render_to_file()" }},
-    {{ id: "runner-run_parallel", label: "L4 runner.run_parallel() / run_script()" }},
+    {{ id: "runner-run_script", label: "L4 runner.run_script() tcsh -f / LSF" }},
     {{ id: "build-run_build", label: "L4.5 build.run_build() M3 构建编排" }},
     {{ id: "cf-main", label: "L5 tools/emu_gen_computefarm 集群探测" }},
     {{ id: "test_cli-header", label: "L6 tests/ 单元测试解析" }},

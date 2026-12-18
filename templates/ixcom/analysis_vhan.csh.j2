@@ -18,7 +18,7 @@ vhan \
 {% for opt in opts %}
   {{ opt }} \
 {% endfor %}
-  -f {{ fl }}
+  -f '{{ fl }}'
 set rc = $status
 if ( $rc != 0 ) exit $rc
 {% endfor %}

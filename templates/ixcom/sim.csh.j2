@@ -22,6 +22,13 @@ if ( ! -d "{{ db_path }}/hw_lib" ) then
     echo "ERROR: IXCOM snapshot directory not found: {{ db_path }}/hw_lib"
     exit 1
 endif
+if ( -l "./hw_lib" ) then
+    ln -snf "{{ db_path }}/hw_lib" ./hw_lib
+    if ( $status != 0 ) exit $status
+else if ( ! -e "./hw_lib" ) then
+    ln -snf "{{ db_path }}/hw_lib" ./hw_lib
+    if ( $status != 0 ) exit $status
+endif
 {% endif %}
 
 xeDebug \

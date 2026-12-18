@@ -48,7 +48,7 @@
 | `emu_root` | string | **是** | - | 项目根目录绝对路径（相对路径与 `${EMU_ROOT}` 的唯一锚点）；脚本开头导出 `setenv EMU_ROOT` |
 | `setup_scripts` | list[str] | 否 | `[]` | 在 `setenv` 之后、`cd` 之前按序 `source` 的脚本列表（相对 `emu_root` 或绝对路径） |
 | `bsub` | bool | 否 | `false` | 全局 LSF 开关；`false` 本地 `tcsh` 直接执行，`true` 走 `bsub` 提交 |
-| `queues` | list[str] | 否 | `[]` | 全局 LSF 队列列表（供 `bsub -q` 及 `tools/emu_gen_computefarm` 使用） |
+| `queues` | list[str] | 否 | `[]` | 全局 LSF 队列列表（供 `bsub -q` 及 `tools/emu_gen_computefarm` 使用；每项必须非空且禁止包含空白字符） |
 | `bsub_opts` | list[str] | 否 | `[]` | 全局 `bsub` 附加参数（如 `['-Is']`） |
 
 `[env.vars]`（可选，自由键值表；键名须满足 `[A-Za-z_][A-Za-z0-9_]*`）：定义需要在 `.csh` 头部 `setenv` 导出、或在 TOML 中用 `${VAR}` 引用的变量（如版本号、`XE_SA_FAST_DOWNLOAD`、`DBE_HOST`、`TCLLIB` 开关等）；禁止定义与 `[env].emu_root` 冲突的 `EMU_ROOT`，且不可同时设置 `XE_HOST` 与 `XE_HOST_FILE`（`emulator.pdf` P14）。
@@ -69,20 +69,20 @@
 
 ### 2.4 `[analysis]` 与 `[[analysis.module]]` — 模块分析（`vlan` / `vhan`）
 
-对应 `kemu build --act analysis`（生成 `libmap.rc` 并并发执行 `vlan` / `vhan`，`compileIXCOM.pdf` P31–P33、`xecmdref.pdf` P950, P969）。
+对应 `kemu build --act` 包含 `analysis`（如 `analysis`、`analysis,ixcom`、`all`；生成 `libmap.rc` 并并发执行 `vlan` / `vhan`，`compileIXCOM.pdf` P31–P33、`xecmdref.pdf` P950, P969）。
 
 `[analysis]` 字段：
 
 | 字段 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|
 | `max_workers` | int | 否 | `4` | `[[analysis.module]]` 并发编译线程上限 |
-| `default_libmaprc` | string | 否 | `''` | 可选，标准库映射文件（如 `STD`/`IEEE`/`AXIS`），非空时在 `libmap.rc` 开头生成 `include <path>`（`compileIXCOM.pdf` P31–P33） |
+| `default_libmaprc` | string | 否 | `''` | 可选，标准库映射文件（如 `STD`/`IEEE`/`AXIS`），非空时在 `libmap.rc` 开头生成 `include <path>`（禁止包含空白字符，`compileIXCOM.pdf` P31–P33） |
 | `vlog_opts` | list[str] | 否 | `[]` | 所有 Verilog/SV 模块共享的 `vlan` 额外选项（模板已内置 `-sv` 与 `-libmaprc libmap.rc`） |
 | `vhdl_opts` | list[str] | 否 | `[]` | 所有 VHDL 模块共享的 `vhan` 额外选项（模板已内置 `-libmaprc libmap.rc`） |
-| `define_list` | list[str] | 否 | `[]` | 共享宏定义（写纯宏名如 `'PALLADIUM'`，模板自动拼 `+define+`，`xecmdref.pdf` P969） |
+| `define_list` | list[str] | 否 | `[]` | 共享宏定义（写纯宏名如 `'PALLADIUM'`，每项必须非空且禁止包含空白字符，模板自动拼 `+define+`，`xecmdref.pdf` P969） |
 
 `[[analysis.module]]` 单项字段（当 `--act` 包含 `analysis` 或为 `all` 时至少配置 1 项）：
-- `name`（必填，模块间唯一）、`worklib`（默认同 `name`，写入 `libmap.rc`）、`verilog_filelist` / `vhdl_filelist`（至少填一项；**只能填写 `.f` 后缀的 filelist 路径（`*.f`，且文件名主干非空）**，禁止填写 `.v`/`.sv`/`.vhd`/`.vhdl`/`.list`/`.fl`/`.F` 等其他格式；直接消费 DE 交付的干净可编译 `.f` filelist，`kemu` 不做 filelist 清洗；`vhan -f` 见 `xecmdref.pdf` P956–P957，`vlan -f` 见 `xecmdref.pdf` P971–P972）、模块级 `define_list` / `vlog_opts` / `vhdl_opts`（追加在全局之后）。
+- `name`（必填，模块间唯一）、`worklib`（默认同 `name`，写入 `libmap.rc`）、`verilog_filelist` / `vhdl_filelist`（至少填一项；**只能填写 `.f` 后缀的 filelist 路径（`*.f`，且文件名主干非空）**，禁止填写 `.v`/`.sv`/`.vhd`/`.vhdl`/`.list`/`.fl`/`.F` 等其他格式；直接消费 DE 交付的干净可编译 `.f` filelist，`kemu` 不做 filelist 清洗；`vhan -f` 见 `xecmdref.pdf` P956–P957，`vlan -f` 见 `xecmdref.pdf` P971–P972）、模块级 `define_list`（每项禁止包含空白字符）/ `vlog_opts` / `vhdl_opts`（追加在全局之后）。
 - **VHDL 单库约束（`xecmdref.pdf` P950–P951, P955–P957）**：单次 `vhan` 调用仅能通过 `-work <library>` 编译到单一逻辑库，因此每个 `[[analysis.module]]` 的 `vhdl_filelist` **最多只能配置 1 项**；若存在多个独立 VHDL 逻辑库（如 `gdc_lib`、`isp_lib`、`linflex3_lib`），必须分别声明为多个 `[[analysis.module]]`，以便全部自动注册到 `libmap.rc` 并按 `max_workers` 并发执行各自独立的 `analysis_<mod>_vhan.csh`。
 - **调度与保留名约束**：`analysis` 阶段按 `worklib` 分组执行——同一 `worklib` 内任务严格串行（首错即跳过同库后续任务，避免并行写库冲突），不同 `worklib` 之间按 `max_workers` 并发执行；当 `[ixcom].clocks_qel` 非空时，`[[analysis.module]]` 的 `name` 与 `worklib` 均不得使用保留名 `ixcom_clks`。
 
@@ -119,11 +119,11 @@
 
 ### 2.7 `[sim]` — 运行期仿真（`xeDebug`）
 
-对应 `kemu sim --db <db_name> --db-path <path> --simdir <path> --session <name> [--gen-only]`，固定以 `xeDebug -xmlibdirname hw_lib ... --input run.tcl` 启动（`xeDebug` 语法与选项见 `xecmdref.pdf` P243–P249；SA 模式运行步骤见 `DebuggingDesigns.pdf` P15, P26–P28, P49–P50；`xeDebug <input_tcl>` 与 `xrun -R -input <input_tcl>` 为同一快照的两个可选运行入口，见 `compileIXCOM.pdf` P92）。`--db-path` 用于前置检查 `<db_path>/hw_lib` 是否存在，并作为 `run.tcl` 中 `debug <db_path> -session <session_name>` 的 `<dbPath>`；`--session` 作为 `<session_name>` 传入，约定格式 `<username>_session_<MMDDHHMMSS>`（如 `chen_session_1216190342`，M4 `sim.py` 用 `pwd.getpwuid(os.getuid()).pw_name` 获取 `<username>`，不读外部 `os.environ`），`debug -session` 会在运行目录创建 `<session_name>.session/` 并切换为当前目录以归集 `xe.msg`、波形等产物（`xecmdref.pdf` P614–P615）。`sim.csh` 命令行仍通过 `-xmlibdirname hw_lib` 定位快照，运行目录需自行提供 `hw_lib`。日志由 `xeDebug` 默认写入 `xeDebug.log`（`xecmdref.pdf` P248）。
+对应 `kemu sim --db <db_name> --db-path <path> --simdir <path> --session <session_dir> [--gen-only]`，固定以 `xeDebug -xmlibdirname hw_lib ... --input run.tcl` 启动（`xeDebug` 语法与选项见 `xecmdref.pdf` P243–P249；SA 模式运行步骤见 `DebuggingDesigns.pdf` P15, P26–P28, P49–P50；`xeDebug <input_tcl>` 与 `xrun -R -input <input_tcl>` 为同一快照的两个可选运行入口，见 `compileIXCOM.pdf` P92）。CLI `--session <session_dir>` 决定外层运行目录 `<simdir>/<session_dir>/`；`--db-path` 用于前置检查 `<db_path>/hw_lib` 是否存在并在运行目录自动创建/更新 `./hw_lib -> <db_path>/hw_lib` 软链，同时作为 `run.tcl` 中 `debug "<db_path>" -session <session_name>` 的 `<dbPath>`；`<session_name>` 由 `sim.py` 通过 `pwd.getpwuid(os.getuid()).pw_name`（不读外部 `os.environ`）自动生成为 `<username>_session_<MMDDHHMMSS>`（如 `chen_session_1216190342`），`debug -session` 会在运行目录内创建 `<session_name>.session/` 并切换为当前目录以归集 `xe.msg`、波形等产物（`xecmdref.pdf` P614–P615）。日志由 `xeDebug` 默认写入 `xeDebug.log`（`xecmdref.pdf` P248）。
 
 | 字段 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|
-| `tcl_file` | string | 否 | `''` | 在 `run.tcl` 中 `source` 的用户仿真 Tcl 脚本（波形 dump、跑控等统一在其中维护）；`run.tcl` 固定先执行 `debug <db_path> -session <session_name>` 与 `host <emu_host>` 建立 SA 调试会话与主机上下文（分别来自 `--db-path`、`--session` 与 `[emulator.machines][active].host`；`tdf_file`/`tcl_file` 均为基于 `emu_root` 解析的绝对路径，不受 `debug -session` 切换工作目录影响；`xeDebug` 不像 `xrun -R` 那样隐式执行 `debug .` / `host .`，`DebuggingDesigns.pdf` P49/P52、`xecmdref.pdf` P614–P615/P673、`emulator.pdf` P14–P15） |
+| `tcl_file` | string | 否 | `''` | 在 `run.tcl` 中 `source` 的用户仿真 Tcl 脚本（波形 dump、跑控等统一在其中维护）；`run.tcl` 固定先执行 `debug "<db_path>" -session <session_name>` 与 `host <emu_host>` 建立 SA 调试会话与主机上下文（分别来自 `--db-path`、自动生成的 `<username>_session_<MMDDHHMMSS>` 与 `[emulator.machines][active].host`；`tdf_file`/`tcl_file` 均为基于 `emu_root` 解析的绝对路径，不受 `debug -session` 切换工作目录影响；`xeDebug` 不像 `xrun -R` 那样隐式执行 `debug .` / `host .`，`DebuggingDesigns.pdf` P49/P52、`xecmdref.pdf` P614–P615/P673、`emulator.pdf` P14–P15） |
 | `tdf_file` | string | 否 | `''` | 可选，引用手工编写的 SDL `.tdf` 触发文件（渲染 `sdl -setFile` / `sdl -load` / `sdl -enable`） |
 | `runtime_options` | list[str] | 否 | `[]` | 可选，写入 `run.tcl` 的固定 Runtime XEL 配置行（逐行原样渲染在 `host <emu_host>` 之后、`tdf_file`/`tcl_file` 之前，支持 `${VAR}` 展开）；用于按模式设置固定步骤，例如 SA 的 `xeset allowExtraForcing warn`、`xeset mtHost {host1 host2}`（或 `xeset mtHost "LSF 10 bsub -q dpaq"`，`xecmdref.pdf` P919 要求带参数；裸 `xeset mtHost` 仅查询不启用）、`xc on -xt0 -zt0 -tbrun`、`run -swap`（`DebuggingDesigns.pdf` P49/P53/P57、`xecmdref.pdf` P798/P801/P892/P919/P1215）或 ICE 的 `download` / `configPM -vd|-stb|-la`（`DebuggingDesigns.pdf` P31） |
 | `opts` | list[str] | 否 | `[]` | 透传给 `xeDebug` 的运行期选项，如 `-fsdb`（Novas/Verdi 波形，`-shm` 为默认 SimVision，启动后不可切换，`xecmdref.pdf` P244–P246）、`-gui`、`--ncsim`、`-xmfatal NOTEXP`、`+AUTOTERM`、`'-sv_lib <so>'`（SA 模式 AVIP 所需的 `.so`，ICE 模式不需要；路径相对运行目录或绝对路径）。其中 `--ncsim` / `+AUTOTERM` / `-xmlibdirname` 未收录于本地手册的 `xeDebug` 选项集，属工程实测参数 |
@@ -133,14 +133,14 @@
 ### 2.8 `[release]` — 发布打包配置
 
 对应 `kemu release --db <db_name> --comdir <path> --type <tar|DB>`（收集 `<comdir>/<database.name>/` 下的文件，缺失任意 `include` 项即报错中止）：
-- `dest_dir`（必填）、`db_prefix`（默认 `'database'`）、`include`（必填）、`exclude`（通配符排除列表）。
+- `dest_dir`（必填）、`db_prefix`（默认 `'database'`）、`include`（必填，相对路径模式，支持 `**` 跨目录递归匹配）、`exclude`（可选，基于 `fnmatchcase` 匹配相对路径及祖先目录前缀的单层通配列表，刻意不支持 `**` 递归语法；`include`/`exclude` 均禁止空串、首尾空白、绝对路径与 `..`）。
 - 输出：`--type tar` → `<dest_dir>/<db_prefix>_<name>_<yymmddhhmm>.tar.gz`；`--type DB` → `<dest_dir>/<db_prefix>_<name>_<yymmddhhmm>/`。
 
 ---
 
 ## 3. 校验规则与完整示例
 
-- **严格字段校验**：除自由键值表 `[env.vars]`（key 满足 `[A-Za-z_][A-Za-z0-9_]*`）与 `[emulator.machines]`（key 满足 `[A-Za-z0-9_-]+`）外，任意 Section 写入未定义字段直接报错并提示合法键列表；所有命名类字段（`database.name`、`analysis.module[].name`/`worklib`、`ixcom.wipe_modules[]`、`release.db_prefix`、`--session`）仅允许 `[A-Za-z0-9_-]+`；`verilog_filelist` / `vhdl_filelist` 仅允许 `*.f` 文件列表路径（禁止其他后缀或目录路径）；配置文件名主干须与 `[database].name` 严格一致，否则加载报错。
+- **严格字段校验**：除自由键值表 `[env.vars]`（key 满足 `[A-Za-z_][A-Za-z0-9_]*`）与 `[emulator.machines]`（key 满足 `[A-Za-z0-9_-]+`）外，任意 Section 写入未定义字段直接报错并提示合法键列表；所有命名类字段（`database.name`、`analysis.module[].name`/`worklib`、`ixcom.wipe_modules[]`、`release.db_prefix`、`--session`）仅允许 `[A-Za-z0-9_-]+`；所有字符串列表字段禁止包含空串/纯空白元素与控制字符，所有路径字段禁止包含引号或控制字符；`verilog_filelist` / `vhdl_filelist` 仅允许 `*.f` 文件列表路径（禁止其他后缀或目录路径）；配置文件名主干须与 `[database].name` 严格一致，否则加载报错。
 - **按需校验**：各子命令仅校验当前执行阶段必需的 Section（如 `build --act analysis` 不校验 `[release]`；`build --act analysis,ixcom` 会同时校验 `analysis` 与 `ixcom` 所需字段；`release` 不校验 `[database].top` 与 `[[analysis.module]]`）。
 - 完整示例见：[examples/ixcom_database.toml](./examples/ixcom_database.toml)
 - 模板渲染字段契约见：[TEMPLATE_SPEC.md](./TEMPLATE_SPEC.md)

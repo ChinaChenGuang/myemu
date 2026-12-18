@@ -7,7 +7,7 @@
 ## 1. 模板与 `tools/` 的边界原则
 
 1. **何时写 Jinja2 模板（`templates/`）**：仅用于**主体骨架固定、少量参数随 `database.toml` / 构建目标 / `session` 变化**的文件（如各阶段 `.csh` 执行脚本、`libmap.rc`、`compilerOptions.qel`、`tieNet.qel`、`keepNet.qel`、`stubConfig`、`run.tcl`）。
-2. **何时放独立脚本（`tools/`）**：如果某个文件在**整个项目周期或仅当 CRG / 环境表更新时生成一次**（如解析 DE CRG 时钟表格生成 `clocks.qel`、生成集群级 `computeFarm.json`、构建 `verdi_lib`），**不要做成 Jinja2 模板**，直接在 `tools/` 下提供独立脚本生成。
+2. **何时放独立脚本（`tools/`）**：如果某个文件在**整个项目周期或仅当 CRG / 环境表更新时生成一次**，或属于**独立排错辅助工具**（如解析 DE CRG 时钟表格生成 `clocks.qel`、生成集群级 `computeFarm.json`、构建 `verdi_lib`、扫描编译/仿真报错日志 `emu_scan_log`），**不要做成 Jinja2 模板**，直接在 `tools/` 下提供独立脚本。
 
 ---
 
@@ -98,15 +98,15 @@
    - `cpp_files` (`list[str]`): `[xrun].cpp_files`（已按 `emu_root` 解析路径）。
 8. **`ixcom/sim.csh.j2`**
    - `emu_host` (`str`), `et3confg` (`str`): 来自 `[emulator.machines][active]`。
-   - `db_path` (`str`): CLI `--db-path` 解析后的绝对路径（模板仅做 `<db_path>/hw_lib` 存在性前置检查，不进入命令行；运行目录需自行提供 `hw_lib`）。
+   - `db_path` (`str`): CLI `--db-path` 解析后的绝对路径（模板前置检查 `<db_path>/hw_lib` 存在后，若当前运行目录不存在真实目录 `./hw_lib` 则自动创建/更新软链 `ln -snf "<db_path>/hw_lib" ./hw_lib`，使 `xeDebug -xmlibdirname hw_lib` 开箱可跑）。
    - `opts` (`list[str]`): `[sim].opts`（运行期 `xeDebug` 选项，如 `-fsdb`、`-gui`、`--ncsim`、`-xmfatal NOTEXP`、`+AUTOTERM`、`'-sv_lib <so>'`（SA 模式 AVIP 才需要））。
    - `run_tcl` (`str`): 固定传 `'run.tcl'`，模板以 `--input` 传入。
 9. **`ixcom/run.tcl.j2`**
-   - 固定前缀 `debug {{ db_path }} -session {{ session_name }}` / `host {{ emu_host }}`（`xeDebug` 不会隐式建立 SA 调试会话与主机上下文，见 `DebuggingDesigns.pdf` P49/P52、`xecmdref.pdf` P614–P615/P673、`emulator.pdf` P14–15）。
+   - 固定前缀 `debug "{{ db_path }}" -session {{ session_name }}` / `host {{ emu_host }}`（`xeDebug` 不会隐式建立 SA 调试会话与主机上下文，见 `DebuggingDesigns.pdf` P49/P52、`xecmdref.pdf` P614–P615/P673、`emulator.pdf` P14–15）。
    - `db_name` (`str`): `[database].name`。
    - `db_path` (`str`): CLI `--db-path` 解析后的绝对路径，传给 `debug` 作为 `<dbPath>`。
    - `emu_host` (`str`): 来自 `[emulator.machines][active].host`，传给 `host` 作为目标机台 `<hostname>`。
-   - `session_name` (`str`): CLI `--session` 的会话名，按 `<username>_session_<timestamp>` 生成，其中 `<timestamp>` 为 `MMDDHHMMSS`（如 `chen_session_1216190342`；M4 `sim.py` 用 `pwd.getpwuid(os.getuid()).pw_name` 获取 `<username>`，不读外部 `os.environ`）。`debug -session` 会在运行目录创建 `<session_name>.session/` 并切换为当前目录以归集 `xe.msg`、波形等产物；`tdf_file` 与 `tcl_file` 为基于 `emu_root` 解析后的绝对路径，因此 `sdl` 与 `source` 不受目录切换影响（`xecmdref.pdf` P615）。
+   - `session_name` (`str`): 由 `sim.py` 通过 `pwd.getpwuid(os.getuid()).pw_name`（不读外部 `os.environ`）自动生成的 `<username>_session_<MMDDHHMMSS>`（如 `chen_session_1216190342`；注意 CLI `--session` 仅用于命名外层工作目录 `<simdir>/<session>/`）。`debug -session` 会在运行目录内创建 `<session_name>.session/` 并切换为当前目录以归集 `xe.msg`、波形等产物；`tdf_file` 与 `tcl_file` 为基于 `emu_root` 解析后的绝对路径，因此 `sdl` 与 `source` 不受目录切换影响（`xecmdref.pdf` P615）。
    - `runtime_options` (`list[str]`): `[sim].runtime_options`（固定 Runtime XEL 配置行，已展开 `${VAR}`；非空时逐行原样渲染在 `host {{ emu_host }}` 之后、`tdf_file`/`tcl_file` 之前，用于 ICE/SA 模式固定步骤，如 SA 的 `xeset allowExtraForcing warn` / `xeset mtHost {host1 host2}`（参数化写法，`xecmdref.pdf` P919） / `xc on -xt0 -zt0 -tbrun` / `run -swap`（`DebuggingDesigns.pdf` P49/P53/P57、`xecmdref.pdf` P798/P801/P892/P919/P1215）或 ICE 的 `download` / `configPM -vd|-stb|-la`（`DebuggingDesigns.pdf` P31））。
    - `tdf_file` (`str`): `[sim].tdf_file`（已解析路径；空串则不渲染 `sdl` 段）。
    - `tcl_file` (`str`): `[sim].tcl_file`（已解析路径；空串则不渲染 `source` 段）。
