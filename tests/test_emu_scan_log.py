@@ -50,6 +50,10 @@ class TestEmuScanLog(unittest.TestCase):
             ("argv: Subscript out of range.", "TCSH: Subscript out of range"),
             ("Exited with exit code 137.", "LSF: Exited with non-zero code"),
             ("TERM_MEMLIMIT: job killed after reaching LSF memory limit", "LSF: TERM_MEMLIMIT"),
+            ("Errors: 0, Warnings: 2, Fatals: 1", "FATAL:"),
+            ("0 errors, 1 fatal", "FATAL:"),
+            ("Total errors: 0 FATAL", "FATAL:"),
+            ("Errors: 0, FATAL: connection lost", "FATAL:"),
         ]
         for line, expected_code in matched_cases:
             with self.subTest(line=line):
@@ -116,6 +120,32 @@ class TestEmuScanLog(unittest.TestCase):
             single = tool.discover_log_files(comdir / "ixcom_build.log")
             self.assertEqual(single, [comdir / "ixcom_build.log"])
 
+            if os.geteuid() != 0:
+                locked_root = root / "locked_root"
+                locked_root.mkdir()
+                (locked_root / "a.log").write_text("ok\n", encoding="utf-8")
+                locked_root.chmod(0o000)
+                try:
+                    with self.assertRaisesRegex(tool.CliError, "Failed to scan directory"):
+                        tool.discover_log_files(locked_root)
+                    err_buf = io.StringIO()
+                    with redirect_stderr(err_buf):
+                        rc_locked = tool.main(["--path", str(locked_root)])
+                    self.assertEqual(rc_locked, 2)
+                    self.assertIn("Failed to scan directory", err_buf.getvalue())
+                finally:
+                    locked_root.chmod(0o755)
+
+                locked_sub = comdir / "locked_sub"
+                locked_sub.mkdir()
+                (locked_sub / "b.log").write_text("ok\n", encoding="utf-8")
+                locked_sub.chmod(0o000)
+                try:
+                    with self.assertRaisesRegex(tool.CliError, "Failed to scan directory"):
+                        tool.discover_log_files(comdir)
+                finally:
+                    locked_sub.chmod(0o755)
+
     def test_scan_log_lines_context_non_utf8_and_late_unseen_code_preservation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             log_path = Path(tmp) / "ixcom_build.log"
@@ -143,6 +173,38 @@ class TestEmuScanLog(unittest.TestCase):
             self.assertEqual(res.excerpts[0].after, ("after 1",))
             self.assertEqual(res.excerpts[1].before, ("before fatal",))
             self.assertEqual(res.excerpts[1].after, ("after fatal",))
+
+            # Full unique non-fatal slots yield to a late unseen fatal error.
+            res_fatal = tool.scan_log_lines(
+                [
+                    "xmvlog: *E,AAA first unique\n",
+                    "xmvlog: *E,BBB second unique\n",
+                    "xmvlog: *F,CCC late fatal\n",
+                ],
+                path=log_path,
+                display_path="ixcom_build.log",
+                max_per_file=2,
+                context=0,
+            )
+            self.assertEqual(res_fatal.total_matches, 3)
+            self.assertEqual(res_fatal.code_counts, {"*E,AAA": 1, "*E,BBB": 1, "*F,CCC": 1})
+            self.assertEqual([ex.code for ex in res_fatal.excerpts], ["*E,AAA", "*F,CCC"])
+
+            # Same-severity unique slots keep the first max_per_file while total_matches/code_counts record all.
+            res_equal = tool.scan_log_lines(
+                [
+                    "xmvlog: *E,AAA first\n",
+                    "xmvlog: *E,BBB second\n",
+                    "xmvlog: *E,CCC third\n",
+                ],
+                path=log_path,
+                display_path="ixcom_build.log",
+                max_per_file=2,
+                context=0,
+            )
+            self.assertEqual(res_equal.total_matches, 3)
+            self.assertEqual(res_equal.code_counts, {"*E,AAA": 1, "*E,BBB": 1, "*E,CCC": 1})
+            self.assertEqual([ex.code for ex in res_equal.excerpts], ["*E,AAA", "*E,BBB"])
 
     def test_format_report_clean_and_truncated_output(self) -> None:
         clean = tool.ScanSummary(

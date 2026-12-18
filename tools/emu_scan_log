@@ -20,17 +20,21 @@ from pathlib import Path
 LOG_SUFFIXES = frozenset({".log", ".err", ".msg"})
 SKIP_DIRS = frozenset({"WORK", "hw_lib", "verdi_lib", ".git", "__pycache__"})
 
-ZERO_ERROR_RE = re.compile(
+ZERO_COUNT_PHRASE_RE = re.compile(
     r"(?:"
-    r"\b0\s+error(?:s|\(s\))?\b"
-    r"|\berrors?\s*:\s*0\b"
-    r"|\btotal\s+errors?\s*:\s*0\b"
-    r"|\berror\(s\)\s*:\s*0\b"
-    r"|\b0\s+fatal(?:s|\(s\))?\b"
-    r"|\bfatals?\s*:\s*0\b"
+    r"\b(?:total\s+)?(?:errors?|error\(s\)|fatals?|fatal\(s\))\s*:\s*0\b"
+    r"|\b0\s+(?:error(?:s|\(s\))?|fatal(?:s|\(s\))?)\b"
     r")",
     re.IGNORECASE,
 )
+NONZERO_FATAL_COUNT_RE = re.compile(
+    r"(?:"
+    r"\b(?:total\s+)?(?:fatals?|fatal\(s\))\s*:\s*[1-9]\d*\b"
+    r"|\b[1-9]\d*\s+fatal(?:s|\(s\))?\b"
+    r")",
+    re.IGNORECASE,
+)
+STANDALONE_FATAL_RE = re.compile(r"\bFATAL\b")
 ECHO_LINE_RE = re.compile(r"^\s*echo\b")
 CADENCE_CODE_RE = re.compile(r"(?:^|[\s:])(\*[EF],[A-Za-z0-9_]+)")
 PALLADIUM_CODE_RE = re.compile(r"\b((?:ERROR|FATAL|Error|Fatal)\s*\([A-Za-z0-9_.-]+\))")
@@ -97,6 +101,11 @@ class _MutableExcerpt:
     after: list[str] = field(default_factory=list)
 
 
+def _raise_walk_error(exc: OSError) -> None:
+    """Propagate `os.walk` traversal errors so unreadable dirs fail closed."""
+    raise exc
+
+
 def discover_log_files(target: Path) -> list[Path]:
     """Return deterministic log paths from a file or directory (without following symlinks)."""
     if not target.exists():
@@ -108,7 +117,9 @@ def discover_log_files(target: Path) -> list[Path]:
 
     found: list[Path] = []
     try:
-        for current, dirnames, filenames in os.walk(target, topdown=True, followlinks=False):
+        for current, dirnames, filenames in os.walk(
+            target, topdown=True, followlinks=False, onerror=_raise_walk_error
+        ):
             dirnames[:] = sorted(name for name in dirnames if name not in SKIP_DIRS)
             current_dir = Path(current)
             for fname in sorted(filenames):
@@ -130,37 +141,51 @@ def classify_error_line(line: str) -> str | None:
         return None
     if ECHO_LINE_RE.search(stripped):
         return None
-    if ZERO_ERROR_RE.search(stripped):
+
+    # Strip only zero-count clauses so mixed lines like "Errors: 0, Fatals: 1" remain visible.
+    cleaned = ZERO_COUNT_PHRASE_RE.sub("", stripped)
+    if not cleaned.strip():
         return None
 
-    cadence_match = CADENCE_CODE_RE.search(stripped)
+    cadence_match = CADENCE_CODE_RE.search(cleaned)
     if cadence_match:
         return cadence_match.group(1)
 
-    palladium_match = PALLADIUM_CODE_RE.search(stripped)
+    palladium_match = PALLADIUM_CODE_RE.search(cleaned)
     if palladium_match:
         return " ".join(palladium_match.group(1).split())
 
-    synopsys_match = SYNOPSYS_CODE_RE.search(stripped)
+    synopsys_match = SYNOPSYS_CODE_RE.search(cleaned)
     if synopsys_match:
         return synopsys_match.group(1)
 
-    lsf_term = LSF_TERM_RE.search(stripped)
+    lsf_term = LSF_TERM_RE.search(cleaned)
     if lsf_term:
         return f"LSF: {lsf_term.group(1)}"
 
-    if LSF_EXIT_RE.search(stripped):
+    if LSF_EXIT_RE.search(cleaned):
         return "LSF: Exited with non-zero code"
 
     for pattern, label in SHELL_PATTERNS:
-        if pattern.search(stripped):
+        if pattern.search(cleaned):
             return label
 
-    prefix_match = PREFIX_ERROR_RE.search(stripped)
+    if NONZERO_FATAL_COUNT_RE.search(cleaned):
+        return "FATAL:"
+
+    prefix_match = PREFIX_ERROR_RE.search(cleaned.lstrip(" ,;"))
     if prefix_match:
         return f"{prefix_match.group(1).upper()}:"
 
+    if STANDALONE_FATAL_RE.search(cleaned):
+        return "FATAL:"
+
     return None
+
+
+def _is_fatal_code(code: str) -> bool:
+    """Identify fatal/abort error codes prioritized over non-fatal errors when full."""
+    return code.startswith(("*F,", "FATAL", "Fatal-[", "LSF:", "SHELL:", "TCSH:"))
 
 
 def _select_excerpt(
@@ -174,41 +199,36 @@ def _select_excerpt(
     max_per_file: int,
     context: int,
 ) -> None:
-    """Record match up to `max_per_file`, reserving slots for late unseen error codes."""
-    if len(kept) < max_per_file:
-        entry = _MutableExcerpt(
-            line_no=line_no,
-            code=code,
-            before=before,
-            line=line,
-            remaining_after=context,
-        )
-        kept.append(entry)
-        if context > 0:
-            pending.append(entry)
-        return
-
-    kept_codes = Counter(item.code for item in kept)
-    if code in kept_codes:
-        return
-
-    # Evict the most recent duplicate of an earlier code so new error codes remain visible.
-    for idx in range(len(kept) - 1, -1, -1):
-        if kept_codes[kept[idx].code] > 1:
-            removed = kept.pop(idx)
-            if removed in pending:
-                pending.remove(removed)
-            entry = _MutableExcerpt(
-                line_no=line_no,
-                code=code,
-                before=before,
-                line=line,
-                remaining_after=context,
-            )
-            kept.append(entry)
-            if context > 0:
-                pending.append(entry)
+    """Record match up to `max_per_file`, evicting duplicates and yielding non-fatals to unseen fatals."""
+    if len(kept) >= max_per_file:
+        kept_codes = Counter(item.code for item in kept)
+        if code in kept_codes:
             return
+        evict_idx = next(
+            (idx for idx in range(len(kept) - 1, -1, -1) if kept_codes[kept[idx].code] > 1),
+            None,
+        )
+        if evict_idx is None and _is_fatal_code(code):
+            evict_idx = next(
+                (idx for idx in range(len(kept) - 1, -1, -1) if not _is_fatal_code(kept[idx].code)),
+                None,
+            )
+        if evict_idx is None:
+            return
+        removed = kept.pop(evict_idx)
+        if removed in pending:
+            pending.remove(removed)
+
+    entry = _MutableExcerpt(
+        line_no=line_no,
+        code=code,
+        before=before,
+        line=line,
+        remaining_after=context,
+    )
+    kept.append(entry)
+    if context > 0:
+        pending.append(entry)
 
 
 def scan_log_lines(

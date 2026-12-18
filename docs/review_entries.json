@@ -4007,7 +4007,7 @@
       "file": "tools/emu_scan_log",
       "symbol": "模块常量 / 正则模式 / 数据模型 / discover_log_files()",
       "start_line": 1,
-      "end_line": 125,
+      "end_line": 136,
       "stage": "L5 · 独立集群工具 (tools/emu_scan_log)",
       "depth": 0,
       "calls": [],
@@ -4017,14 +4017,14 @@
         "独立工具",
         "符号链接安全"
       ],
-      "summary": "定义 EDA/Shell/LSF 错误与零误报正则、冻结数据模型，以及不跟随符号链接的日志发现函数 discover_log_files()。",
+      "summary": "定义 EDA/Shell/LSF 错误、零计数剥离与非零 Fatal 正则、冻结数据模型，以及 fail-closed 的日志发现函数 discover_log_files()。",
       "chunks": [
         {
-          "lines": "1-125",
-          "title": "零依赖标准库导入、错误指纹正则与日志发现",
-          "what_written": "仅用标准库 os/re/argparse/deque/Counter；定义 ZERO_ERROR_RE（0 errors/Errors: 0）、CADENCE_CODE_RE（*E,*F）、PALLADIUM_CODE_RE（ERROR (...)）、SYNOPSYS_CODE_RE（Error-[...]）、LSF 与 shell 报错模式，并跳过 WORK/hw_lib/verdi_lib 等目录及符号链接收集 .log/.err/.msg。",
-          "what_does": "避免扫描二进制数据库目录，也不会被 +max_error_count+1000、-rtlchk error 或符号链接目录误导。",
-          "why_written": "保持零 kemu_src 耦合与 O(1) 内存友好的纯独立 CLI 设计。"
+          "lines": "1-136",
+          "title": "零依赖标准库导入、错误指纹正则与 fail-closed 日志发现",
+          "what_written": "定义 ZERO_COUNT_PHRASE_RE（只匹配单独的 0 errors/Errors: 0 子句）、NONZERO_FATAL_COUNT_RE（Fatals: 1 / 1 fatal）、STANDALONE_FATAL_RE（独立大写 FATAL）、CADENCE_CODE_RE、PALLADIUM_CODE_RE、SYNOPSYS_CODE_RE、LSF 与 shell 模式；discover_log_files 向 os.walk 传入 onerror=_raise_walk_error 并在跳过 WORK/hw_lib/verdi_lib 与符号链接的同时对不可读目录抛出 CliError。",
+          "what_does": "避免扫描二进制目录和符号链接，不会被命令行开关误导，也不会因目录 chmod 000 静默吞掉 PermissionError 返回退出码 0。",
+          "why_written": "保持零 kemu_src 耦合、O(1) 内存设计与严格的 fail-closed 退出码契约。"
         }
       ]
     },
@@ -4032,8 +4032,8 @@
       "id": "sl-scanner",
       "file": "tools/emu_scan_log",
       "symbol": "classify_error_line() / scan_log_lines() / scan_path()",
-      "start_line": 126,
-      "end_line": 337,
+      "start_line": 137,
+      "end_line": 357,
       "stage": "L5 · 独立集群工具 (tools/emu_scan_log)",
       "depth": 1,
       "calls": [
@@ -4044,14 +4044,14 @@
         "O(1) 流式扫描",
         "错误聚合"
       ],
-      "summary": "实现分级错误分类器与 O(1) 内存流式扫描：支持任意大日志上下文截取、保留晚发未见错误码，并按文件聚合统计。",
+      "summary": "实现分级错误分类器与 O(1) 内存流式扫描：在剥离零计数子句后识别混合 Fatal 行，并在满 --max 时淘汰重复码及非致命错误以保留晚发致命报错。",
       "chunks": [
         {
-          "lines": "126-337",
-          "title": "高信噪比错误分类、去重保尾摘录与全目录扫描",
-          "what_written": "classify_error_line 先排除 echo 与零错误总结行，再按优先级返回标准化错误码；_select_excerpt 在满 --max 时淘汰先前重复错误码以保留尾部新错；scan_log_lines 用 deque(maxlen=context) 与 pending 后置上下文队列实现流式扫描；scan_path 以 errors='replace' 容错非 UTF-8 字节。",
-          "what_does": "即使 ixcom_build.log 前面有成百上千条同类提示，最后一行致命 *F/FATAL 根因也不会被截断漏报。",
-          "why_written": "大仿真日志动辄百 MB，逐行流式与保尾策略确保速度、低内存与高诊断信噪比。"
+          "lines": "137-357",
+          "title": "高信噪比错误分类、重复与非致命让位淘汰及流式扫描",
+          "what_written": "classify_error_line 先跳过 echo 行，仅用 ZERO_COUNT_PHRASE_RE.sub 剥离零计数子句，再依次匹配各类错误码、非零 Fatal 汇总、ERROR:/FATAL: 前缀与独立 FATAL；_select_excerpt 在满 --max 时优先淘汰前面重复错误码，若全为唯一错误码且新到达 _is_fatal_code 致命错误，则淘汰最近的非致命错误；scan_log_lines 用 deque(maxlen=context) 与 pending 队列流式截取上下文。",
+          "what_does": "保证 Errors: 0, Warnings: 2, Fatals: 1 / 0 errors, 1 fatal / Total errors: 0 FATAL 不再被误过滤，且满 --max 的全唯一非致命噪声后方出现致命根因时仍能保留在摘录中。",
+          "why_written": "大仿真日志动辄百 MB 且常见前段非致命报错刷屏，逐行流式与致命优先级淘汰确保速度、低内存与根因不漏报。"
         }
       ]
     },
@@ -4059,8 +4059,8 @@
       "id": "sl-cli",
       "file": "tools/emu_scan_log",
       "symbol": "format_report() / build_parser() / main()",
-      "start_line": 338,
-      "end_line": 423,
+      "start_line": 358,
+      "end_line": 443,
       "stage": "L5 · 独立集群工具 (tools/emu_scan_log)",
       "depth": 0,
       "calls": [
@@ -4074,7 +4074,7 @@
       "summary": "格式化终端摘要报告并实现仅 --path/--max/--context 的严格 CLI 入口（0=无错，1=有错，2=参数或 I/O 错误）。",
       "chunks": [
         {
-          "lines": "338-423",
+          "lines": "358-443",
           "title": "错误码排行榜、片段排版与退出码契约",
           "what_written": "format_report 输出扫描统计、按频次降序的 Top Error Codes、逐文件上下文摘录及 --max 重跑提示；build_parser 关闭前缀缩写；main 将 CliError 映射为 2、有错映射为 1、全干净映射为 0。",
           "what_does": "让工程师跑完 build/sim 失败后一条命令就能直接看到所有日志中的关键错误位置和频次统计。",
@@ -4087,7 +4087,7 @@
       "file": "tests/test_emu_scan_log.py",
       "symbol": "TestEmuScanLog 全量分类、发现、流式扫描与 CLI 测试",
       "start_line": 1,
-      "end_line": 256,
+      "end_line": 318,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -4100,14 +4100,14 @@
         "日志筛选",
         "CLI"
       ],
-      "summary": "验证全类 EDA/Shell/LSF 错误匹配与零误报过滤、目录排除/防符号链接、非 UTF-8 流式截断保尾与 CLI 退出码。",
+      "summary": "验证全类错误匹配与混合零计数/Fatal 识别、不可读目录退出码 2 防护、非 UTF-8 截断保尾及全唯一占位下致命错误优先保留。",
       "chunks": [
         {
-          "lines": "1-256",
-          "title": "分类边界、目录遍历、O(1) 截断保尾与可执行端到端冒烟",
-          "what_written": "动态载入 tools/emu_scan_log，子用例覆盖 15 种错误特征与 13 种伪阳性场景；测试 WORK/hw_lib/verdi_lib/符号链接跳过；用含无效字节与尾部致命错的字节流验证 --max 2 保尾；最后测试 0/1/2 退出码、缩写拒绝与 subprocess 实跑。",
-          "what_does": "确保工具在复杂真实日志目录、大文件噪声与编码混杂下都不会漏报或崩溃。",
-          "why_written": "脱离真实 EDA 工具离线验证正则准确率与性能边界。"
+          "lines": "1-318",
+          "title": "分类边界、不可读目录权限、O(1) 淘汰保尾与端到端冒烟",
+          "what_written": "覆盖 19 种错误特征（含 Errors: 0, Fatals: 1 / 0 errors, 1 fatal / Total errors: 0 FATAL）与 13 种伪阳性场景；测试 WORK/hw_lib/符号链接跳过及 chmod 000 根目录与子目录抛 CliError 并返回退出码 2；测试重复淘汰与全唯一非致命占满 --max 2 时让位于 *F,CCC；最后测试 0/1/2 退出码与 subprocess 实跑。",
+          "what_does": "锁定协作评审指出的 3 类边界缺陷均被彻底修复且不再回归。",
+          "why_written": "脱离真实 EDA 工具离线验证正则准确率、权限错误处理与摘录优先级边界。"
         }
       ]
     }
