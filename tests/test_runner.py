@@ -4,12 +4,21 @@ from __future__ import annotations
 
 import os
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from kemu_src.db_config import EnvSection
-from kemu_src.runner import RunError, RunTask, build_exec_command, run_script
+from kemu_src.runner import (
+    RunError,
+    RunTask,
+    build_exec_command,
+    run_script,
+    strip_ansi,
+    terminate_active_processes,
+)
 
 
 def _env(
@@ -300,6 +309,100 @@ class TestRunner(unittest.TestCase):
                         log_path=root / "denied" / "batch.log",
                         executor=spy_exec,
                     )
+
+    def test_run_script_strips_ansi_escape_codes_from_run_log(self) -> None:
+        self.assertEqual(
+            strip_ansi("\x1b[0m\x1b[0mLoading cadence/wxe/2508.s003"),
+            "Loading cadence/wxe/2508.s003",
+        )
+        self.assertEqual(strip_ansi("\x1b[31;1mError!\x1b[0m"), "Error!")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / "ansi.csh"
+            script.write_text(
+                "#!/usr/bin/env tcsh\n"
+                "printf '\\033[0m\\033[0mLoading cadence/wxe/2508.s003\\n'\n"
+                "printf '\\033[31;1m// Log started\\033[0m\\r\\n'\n"
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            log_path = root / "ansi.run.log"
+            res = run_script(script, _env(bsub=False), cwd=root, log_path=log_path)
+            self.assertEqual(res.returncode, 0)
+            content = log_path.read_text(encoding="utf-8")
+            self.assertNotIn("\x1b", content)
+            self.assertNotIn("\r", content)
+            self.assertEqual(content, "Loading cadence/wxe/2508.s003\n// Log started\n")
+
+    def test_terminate_active_processes_kills_process_group(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pid_file = root / "child.pid"
+            script = root / "sleep_group.csh"
+            script.write_text(
+                "#!/usr/bin/env tcsh\n"
+                f"/bin/sh -c 'sleep 30 & echo $! > \"{pid_file}\"; wait'\n",
+                encoding="utf-8",
+            )
+            log_path = root / "sleep_group.run.log"
+            results: list[object] = []
+
+            def _worker() -> None:
+                results.append(
+                    run_script(script, _env(bsub=False), cwd=root, log_path=log_path, check=False)
+                )
+
+            thread = threading.Thread(target=_worker, daemon=True)
+            thread.start()
+            try:
+                deadline = time.monotonic() + 3.0
+                child_pid = 0
+                while time.monotonic() < deadline:
+                    if pid_file.is_file():
+                        raw = pid_file.read_text(encoding="utf-8").strip()
+                        if raw.isdigit():
+                            child_pid = int(raw)
+                            break
+                    time.sleep(0.02)
+                self.assertGreater(child_pid, 0, "Grandchild process did not write its PID")
+
+                def _is_alive(pid: int) -> bool:
+                    try:
+                        os.kill(pid, 0)
+                    except ProcessLookupError:
+                        return False
+                    stat_path = Path(f"/proc/{pid}/stat")
+                    if stat_path.is_file():
+                        try:
+                            after_comm = (
+                                stat_path.read_text(encoding="utf-8").rsplit(")", 1)[-1].split()
+                            )
+                            if after_comm and after_comm[0] in {"Z", "X"}:
+                                return False
+                        except OSError:
+                            return False
+                    return True
+
+                self.assertTrue(_is_alive(child_pid), "Grandchild process should be running")
+
+                terminate_active_processes(grace_seconds=0.5)
+                thread.join(timeout=3.0)
+                self.assertFalse(thread.is_alive(), "Runner thread did not exit after termination")
+
+                dead = False
+                reap_deadline = time.monotonic() + 1.0
+                while time.monotonic() < reap_deadline:
+                    if not _is_alive(child_pid):
+                        dead = True
+                        break
+                    time.sleep(0.02)
+                self.assertTrue(dead, f"Grandchild PID {child_pid} survived terminate_active_processes")
+                self.assertEqual(len(results), 1)
+                self.assertNotEqual(getattr(results[0], "returncode", 0), 0)
+            finally:
+                terminate_active_processes(grace_seconds=0.2)
+                thread.join(timeout=1.0)
 
 
 if __name__ == "__main__":
