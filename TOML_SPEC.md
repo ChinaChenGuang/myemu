@@ -48,7 +48,7 @@
 | `emu_root` | string | **是** | - | 项目根目录绝对路径（相对路径与 `${EMU_ROOT}` 的唯一锚点）；脚本开头导出 `setenv EMU_ROOT` |
 | `setup_scripts` | list[str] | 否 | `[]` | 在 `setenv` 之后、`cd` 之前按序 `source` 的脚本列表（相对 `emu_root` 或绝对路径） |
 | `bsub` | bool | 否 | `false` | 全局 LSF 开关；`false` 本地 `tcsh` 直接执行，`true` 走 `bsub` 提交 |
-| `queues` | list[str] | 否 | `[]` | 全局 LSF 队列列表（供 `bsub -q` 及 `tools/emu_gen_computefarm` 使用） |
+| `queues` | list[str] | 否 | `[]` | 全局 LSF 队列列表（供 `bsub -q` 及 `tools/emu_gen_computefarm` 使用；每项必须非空且禁止包含空白字符） |
 | `bsub_opts` | list[str] | 否 | `[]` | 全局 `bsub` 附加参数（如 `['-Is']`） |
 
 `[env.vars]`（可选，自由键值表；键名须满足 `[A-Za-z_][A-Za-z0-9_]*`）：定义需要在 `.csh` 头部 `setenv` 导出、或在 TOML 中用 `${VAR}` 引用的变量（如版本号、`XE_SA_FAST_DOWNLOAD`、`DBE_HOST`、`TCLLIB` 开关等）；禁止定义与 `[env].emu_root` 冲突的 `EMU_ROOT`，且不可同时设置 `XE_HOST` 与 `XE_HOST_FILE`（`emulator.pdf` P14）。
@@ -76,13 +76,13 @@
 | 字段 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|
 | `max_workers` | int | 否 | `4` | `[[analysis.module]]` 并发编译线程上限 |
-| `default_libmaprc` | string | 否 | `''` | 可选，标准库映射文件（如 `STD`/`IEEE`/`AXIS`），非空时在 `libmap.rc` 开头生成 `include <path>`（`compileIXCOM.pdf` P31–P33） |
+| `default_libmaprc` | string | 否 | `''` | 可选，标准库映射文件（如 `STD`/`IEEE`/`AXIS`），非空时在 `libmap.rc` 开头生成 `include <path>`（禁止包含空白字符，`compileIXCOM.pdf` P31–P33） |
 | `vlog_opts` | list[str] | 否 | `[]` | 所有 Verilog/SV 模块共享的 `vlan` 额外选项（模板已内置 `-sv` 与 `-libmaprc libmap.rc`） |
 | `vhdl_opts` | list[str] | 否 | `[]` | 所有 VHDL 模块共享的 `vhan` 额外选项（模板已内置 `-libmaprc libmap.rc`） |
-| `define_list` | list[str] | 否 | `[]` | 共享宏定义（写纯宏名如 `'PALLADIUM'`，模板自动拼 `+define+`，`xecmdref.pdf` P969） |
+| `define_list` | list[str] | 否 | `[]` | 共享宏定义（写纯宏名如 `'PALLADIUM'`，每项必须非空且禁止包含空白字符，模板自动拼 `+define+`，`xecmdref.pdf` P969） |
 
 `[[analysis.module]]` 单项字段（当 `--act` 包含 `analysis` 或为 `all` 时至少配置 1 项）：
-- `name`（必填，模块间唯一）、`worklib`（默认同 `name`，写入 `libmap.rc`）、`verilog_filelist` / `vhdl_filelist`（至少填一项；**只能填写 `.f` 后缀的 filelist 路径（`*.f`，且文件名主干非空）**，禁止填写 `.v`/`.sv`/`.vhd`/`.vhdl`/`.list`/`.fl`/`.F` 等其他格式；直接消费 DE 交付的干净可编译 `.f` filelist，`kemu` 不做 filelist 清洗；`vhan -f` 见 `xecmdref.pdf` P956–P957，`vlan -f` 见 `xecmdref.pdf` P971–P972）、模块级 `define_list` / `vlog_opts` / `vhdl_opts`（追加在全局之后）。
+- `name`（必填，模块间唯一）、`worklib`（默认同 `name`，写入 `libmap.rc`）、`verilog_filelist` / `vhdl_filelist`（至少填一项；**只能填写 `.f` 后缀的 filelist 路径（`*.f`，且文件名主干非空）**，禁止填写 `.v`/`.sv`/`.vhd`/`.vhdl`/`.list`/`.fl`/`.F` 等其他格式；直接消费 DE 交付的干净可编译 `.f` filelist，`kemu` 不做 filelist 清洗；`vhan -f` 见 `xecmdref.pdf` P956–P957，`vlan -f` 见 `xecmdref.pdf` P971–P972）、模块级 `define_list`（每项禁止包含空白字符）/ `vlog_opts` / `vhdl_opts`（追加在全局之后）。
 - **VHDL 单库约束（`xecmdref.pdf` P950–P951, P955–P957）**：单次 `vhan` 调用仅能通过 `-work <library>` 编译到单一逻辑库，因此每个 `[[analysis.module]]` 的 `vhdl_filelist` **最多只能配置 1 项**；若存在多个独立 VHDL 逻辑库（如 `gdc_lib`、`isp_lib`、`linflex3_lib`），必须分别声明为多个 `[[analysis.module]]`，以便全部自动注册到 `libmap.rc` 并按 `max_workers` 并发执行各自独立的 `analysis_<mod>_vhan.csh`。
 - **调度与保留名约束**：`analysis` 阶段按 `worklib` 分组执行——同一 `worklib` 内任务严格串行（首错即跳过同库后续任务，避免并行写库冲突），不同 `worklib` 之间按 `max_workers` 并发执行；当 `[ixcom].clocks_qel` 非空时，`[[analysis.module]]` 的 `name` 与 `worklib` 均不得使用保留名 `ixcom_clks`。
 

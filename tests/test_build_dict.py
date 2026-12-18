@@ -57,6 +57,7 @@ class TestBuildDict(unittest.TestCase):
         self.assertIn("cli-dispatch", review_by_id["release-run_release"]["called_by"])
         self.assertIn("cf-main", review_by_id["cf-probe_lsf_queues"]["called_by"])
         rendered = build_dict.render_html(payload)
+        self.assertNotIn("runner-" + "run_parallel", rendered)
         self.assertNotIn("全部 " + "15 个单测总表", rendered)
         self.assertIn("全部 ${KB.test_cases.length} 个单测总表", rendered)
         self.assertIn("代码调用链路全景", rendered)

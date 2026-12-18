@@ -631,6 +631,10 @@ def _parse_ixcom(
             raise ConfigError(
                 f"[ixcom].tie_nets[{idx}] must be a 2-element list of non-empty strings [net, value]"
             )
+        if any(ord(ch) < 32 for x in expanded_pair for ch in x):
+            raise ConfigError(
+                f"[ixcom].tie_nets[{idx}] must not contain control characters"
+            )
         tie_nets.append(expanded_pair)
 
     keep_nets = _expand_nonempty_list(

@@ -463,6 +463,7 @@ z2 = { host = 'z2' }
                 ("space_libmaprc", f"{header}[env]\nemu_root = '/proj/emu'\n{_MIN_EMULATOR}[analysis]\ndefault_libmaprc = 'my dir/libmap.rc'\n", "must not contain whitespace"),
                 ("blank_define", f"{header}[env]\nemu_root = '/proj/emu'\n{_MIN_EMULATOR}[analysis]\ndefine_list = ['']\n", "must not be empty"),
                 ("space_define", f"{header}[env]\nemu_root = '/proj/emu'\n{_MIN_EMULATOR}[analysis]\ndefine_list = ['A B']\n", "must not contain whitespace"),
+                ("ctrl_tie_nets", f'{header}[env]\nemu_root = "/proj/emu"\n{_MIN_EMULATOR}[ixcom]\ntie_nets = [["tb.sig", "1\\u0001"]]\n', "must not contain control characters"),
                 ("blank_sim_opt", f"{header}[env]\nemu_root = '/proj/emu'\n{_MIN_EMULATOR}[sim]\nopts = ['   ']\n", "must not be empty"),
             ]
             for label, body, pattern in bad_configs:

@@ -27,7 +27,7 @@ def _env(
 
 
 class TestRunner(unittest.TestCase):
-    """Test local tcsh execution, LSF bsub command generation, concurrency, and `--gen-only`."""
+    """Test local tcsh -f execution, LSF bsub command generation, and `--gen-only`."""
 
     def test_build_exec_command_local_tcsh(self) -> None:
         script = Path("/tmp/work/build.csh")
@@ -129,7 +129,7 @@ class TestRunner(unittest.TestCase):
                         script, _env(bsub=True, bsub_opts=[flag_opt]), log_path=log
                     )
 
-    def test_gen_only_skips_execution_single_and_parallel(self) -> None:
+    def test_gen_only_skips_execution_local_and_lsf(self) -> None:
         invoked: list[list[str]] = []
 
         def fake_exec(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:

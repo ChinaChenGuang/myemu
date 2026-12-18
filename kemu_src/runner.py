@@ -18,7 +18,7 @@ SYNC_BSUB_FLAGS = INTERACTIVE_BSUB_FLAGS | frozenset({"-K"})
 
 
 class RunError(RuntimeError):
-    """Raised when command construction, script execution, or parallel batch execution fails."""
+    """Raised when command construction or tcsh/LSF script execution fails."""
 
     def __init__(self, message: str, *, failures: tuple[RunResult, ...] = ()) -> None:
         super().__init__(message)
