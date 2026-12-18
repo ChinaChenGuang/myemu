@@ -81,7 +81,7 @@
 | `vhdl_opts` | list[str] | 否 | `[]` | 所有 VHDL 模块共享的 `vhan` 额外选项（模板已内置 `-libmaprc libmap.rc`） |
 | `define_list` | list[str] | 否 | `[]` | 共享宏定义（写纯宏名如 `'PALLADIUM'`，模板自动拼 `+define+`，`xecmdref.pdf` P969） |
 
-`[[analysis.module]]` 单项字段（`build --act analysis|all` 时至少配置 1 项）：
+`[[analysis.module]]` 单项字段（当 `--act` 包含 `analysis` 或为 `all` 时至少配置 1 项）：
 - `name`（必填，模块间唯一）、`worklib`（默认同 `name`，写入 `libmap.rc`）、`verilog_filelist` / `vhdl_filelist`（至少填一项；**只能填写 `.f` 后缀的 filelist 路径（`*.f`，且文件名主干非空）**，禁止填写 `.v`/`.sv`/`.vhd`/`.vhdl`/`.list`/`.fl`/`.F` 等其他格式；直接消费 DE 交付的干净可编译 `.f` filelist，`kemu` 不做 filelist 清洗；`vhan -f` 见 `xecmdref.pdf` P956–P957，`vlan -f` 见 `xecmdref.pdf` P971–P972）、模块级 `define_list` / `vlog_opts` / `vhdl_opts`（追加在全局之后）。
 - **VHDL 单库约束（`xecmdref.pdf` P950–P951, P955–P957）**：单次 `vhan` 调用仅能通过 `-work <library>` 编译到单一逻辑库，因此每个 `[[analysis.module]]` 的 `vhdl_filelist` **最多只能配置 1 项**；若存在多个独立 VHDL 逻辑库（如 `gdc_lib`、`isp_lib`、`linflex3_lib`），必须分别声明为多个 `[[analysis.module]]`，以便全部自动注册到 `libmap.rc` 并按 `max_workers` 并发执行各自独立的 `analysis_<mod>_vhan.csh`。
 - **调度与保留名约束**：`analysis` 阶段按 `worklib` 分组执行——同一 `worklib` 内任务严格串行（首错即跳过同库后续任务，避免并行写库冲突），不同 `worklib` 之间按 `max_workers` 并发执行；当 `[ixcom].clocks_qel` 非空时，`[[analysis.module]]` 的 `name` 与 `worklib` 均不得使用保留名 `ixcom_clks`。
@@ -90,7 +90,7 @@
 
 ### 2.5 `[ixcom]` — IXCOM 编译配置（`ixcom` / `ixclkgen`）
 
-对应 `kemu build --db <db_name> --comdir <path> --act <analysis|ixcom|xrun|all> [--gen-only]`（硬件模式固定启用 `+1xua`）。
+对应 `kemu build --db <db_name> --comdir <path> --act <analysis|ixcom|xrun|all|stage1,stage2,...> [--gen-only]`（支持逗号分隔的无重复多阶段顺序执行，如 `analysis,ixcom`；硬件模式固定启用 `+1xua`）。
 
 | 字段               | 类型            | 必填 | 默认值 | 说明                                                                                                                                                                                                                                                                                                                                                          |
 |--------------------|-----------------|------|--------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -141,6 +141,6 @@
 ## 3. 校验规则与完整示例
 
 - **严格字段校验**：除自由键值表 `[env.vars]`（key 满足 `[A-Za-z_][A-Za-z0-9_]*`）与 `[emulator.machines]`（key 满足 `[A-Za-z0-9_-]+`）外，任意 Section 写入未定义字段直接报错并提示合法键列表；所有命名类字段（`database.name`、`analysis.module[].name`/`worklib`、`ixcom.wipe_modules[]`、`release.db_prefix`、`--session`）仅允许 `[A-Za-z0-9_-]+`；`verilog_filelist` / `vhdl_filelist` 仅允许 `*.f` 文件列表路径（禁止其他后缀或目录路径）；配置文件名主干须与 `[database].name` 严格一致，否则加载报错。
-- **按需校验**：各子命令仅校验当前执行阶段必需的 Section（如 `build --act analysis` 不校验 `[release]`；`release` 不校验 `[database].top` 与 `[[analysis.module]]`）。
+- **按需校验**：各子命令仅校验当前执行阶段必需的 Section（如 `build --act analysis` 不校验 `[release]`；`build --act analysis,ixcom` 会同时校验 `analysis` 与 `ixcom` 所需字段；`release` 不校验 `[database].top` 与 `[[analysis.module]]`）。
 - 完整示例见：[examples/ixcom_database.toml](./examples/ixcom_database.toml)
 - 模板渲染字段契约见：[TEMPLATE_SPEC.md](./TEMPLATE_SPEC.md)
