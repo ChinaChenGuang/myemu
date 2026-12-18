@@ -608,8 +608,8 @@
       "id": "dbc-load_db_config",
       "file": "kemu_src/db_config.py",
       "symbol": "load_db_config()",
-      "start_line": 660,
-      "end_line": 699,
+      "start_line": 676,
+      "end_line": 715,
       "tags": [
         "公开入口",
         "流水线总控",
@@ -618,14 +618,14 @@
       "summary": "配置加载主入口：解析 TOML -> 检查顶层 8 段白名单 -> 先 env 后 database 校验文件名一致 -> 组装 8 段返回 DbConfig。",
       "chunks": [
         {
-          "lines": "660-673",
+          "lines": "676-689",
           "title": "读文件解析 TOML，捕获语法错误，并检查顶层段名白名单",
           "what_written": "先 resolve_db_file 定位；try/except tomllib.TOMLDecodeError 转换为 ConfigError(...) from exc；再用 set(raw_root.keys()) - ALLOWED_SECTIONS 拦截未知顶层段。",
           "what_does": "把底层文件读取与 TOML 语法报错包装成友好 ConfigError，并在进入具体解析前拦住任何旧段名/错别字段名。",
           "why_written": "cli.py 只捕获 ConfigError 返回退出码 2，统一转换异常类型能避免终端打印一大段 Python 堆栈。"
         },
         {
-          "lines": "675-699",
+          "lines": "691-715",
           "title": "按依赖顺序解析 8 个段，并强制文件名主干 == [database].name",
           "what_written": "先元组解包 env, env_table = _parse_env(raw_root)；再解析 database 并检查 database.name != db_path.stem（PR #17 规则）；随后依次解析剩余 6 段并组装返回只读 DbConfig。",
           "what_does": "保证所有段共享同一份干净 env_table 与 emu_root，并防止复制 TOML 后忘改 name 覆盖错数据库目录。",
@@ -674,8 +674,8 @@
       "id": "dbc-parse_env",
       "file": "kemu_src/db_config.py",
       "symbol": "_parse_env()",
-      "start_line": 325,
-      "end_line": 378,
+      "start_line": 341,
+      "end_line": 394,
       "tags": [
         "段解析",
         "[env]",
@@ -684,21 +684,21 @@
       "summary": "配置解析流水线的地基：校验 [env] 与 [env.vars]，确立绝对路径基准并生成共享变量表 env_table。",
       "chunks": [
         {
-          "lines": "325-339",
+          "lines": "341-355",
           "title": "校验必填 [env] 与字面绝对路径 emu_root",
           "what_written": "取出 [env] 检查非空并用 _check_keys 检查键；读取 emu_root_raw 依次禁止空串、含 '$' 符号、非绝对路径，最后用 normpath 包为 Path。",
           "what_does": "强制确立全配置唯一的静态绝对路径坐标原点。",
           "why_written": "emu_root 是所有变量和相对路径的源头，不允许在自身里引用任何变量，否则会产生先有鸡还是先有蛋的依赖循环或泄漏外部环境变量。"
         },
         {
-          "lines": "341-358",
+          "lines": "357-374",
           "title": "提取 [env.vars]、冲突检测与自上而下顺序展开",
           "what_written": "禁止定义 EMU_ROOT 及同时定义 XE_HOST 与 XE_HOST_FILE；初始化 env_vars={} 与 env_table={\"EMU_ROOT\": str(emu_root)}，按序遍历每条变量，先用 VAR_NAME_RE.fullmatch(key) 校验合法 shell 变量名，再检查值为 str 后展开并同时存入两个字典。",
           "what_does": "支持下面定义的变量引用上面刚定义的变量，并提前拦住重复根路径或互斥 Palladium 主机变量。",
           "why_written": "拆分 env_vars 与 env_table 使模板不会重复 setenv EMU_ROOT；自上而下边展开边入表天然杜绝循环引用死循环。"
         },
         {
-          "lines": "360-378",
+          "lines": "376-394",
           "title": "解析 setup_scripts / bsub / queues / bsub_opts 并返回二元组",
           "what_written": "setup_scripts 走 _resolve_path_str（用 enumerate 标出下标），bsub 走 _as_bool，queues 与 bsub_opts 走 _expand_vars；最后返回 (EnvSection(...), env_table)。",
           "what_does": "区分路径脚本与纯调度参数，打包产出 EnvSection 和供其余 7 段使用的 env_table。",
@@ -721,8 +721,8 @@
       "id": "dbc-parse_database",
       "file": "kemu_src/db_config.py",
       "symbol": "_parse_database()",
-      "start_line": 381,
-      "end_line": 389,
+      "start_line": 397,
+      "end_line": 405,
       "tags": [
         "段解析",
         "[database]"
@@ -730,7 +730,7 @@
       "summary": "解析必填 [database] 段：严格校验静态数据库名称 name，并展开顶层模块名 top。",
       "chunks": [
         {
-          "lines": "381-389",
+          "lines": "397-405",
           "title": "强制段存在、validate_name 校验 name、_expand_vars 展开 top",
           "what_written": "取出 [database] 检查非空及白名单键；name 直接套 validate_name（未调用 _expand_vars）；top 调用 _expand_vars；组装返回 DatabaseSection。",
           "what_does": "确保每个库都有合法且静态的数据库标识名，同时允许 top 先留空（留给 validate_for_command 在 build 时按需必填）。",
@@ -751,8 +751,8 @@
       "id": "dbc-parse_emulator",
       "file": "kemu_src/db_config.py",
       "symbol": "_parse_emulator()",
-      "start_line": 392,
-      "end_line": 429,
+      "start_line": 408,
+      "end_line": 445,
       "tags": [
         "段解析",
         "[emulator]",
@@ -761,14 +761,14 @@
       "summary": "解析 [emulator] 与 [emulator.machines]，加载期即强制 active 必填并核对机台定义（Review 中收紧）。",
       "chunks": [
         {
-          "lines": "392-402",
+          "lines": "408-418",
           "title": "强制 [emulator] 与 [emulator].active 非空",
           "what_written": "取出 [emulator] 检查存在和白名单；读取 active 并展开变量，若为空则立刻 raise ConfigError。",
           "what_does": "确保配置文件加载时就必须指定明确的目标硬件机台别名。",
           "why_written": "在 Review 第 75-76 轮确认后收紧：IXCOM 流程不再支持网表与硬件 DB 分离，加载期强制指定 active 可杜绝漏配直接进入后续流程。"
         },
         {
-          "lines": "404-429",
+          "lines": "420-445",
           "title": "遍历机台字典、检查字段并核对 active 交叉引用",
           "what_written": "遍历 machines_raw 检查别名合法、子项是 dict、白名单键名（host, et3confg）、host 非空展开、et3confg 走 _resolve_optional_path；最后检查 if active not in machines: 报错。",
           "what_does": "逐台验证机台参数完整（注意官方拼写 et3confg 无 i），并保证 active 不会指向未定义机台。",
@@ -790,31 +790,31 @@
       "id": "dbc-parse_analysis",
       "file": "kemu_src/db_config.py",
       "symbol": "_parse_analysis()",
-      "start_line": 432,
-      "end_line": 530,
+      "start_line": 448,
+      "end_line": 546,
       "tags": [
         "段解析",
         "[analysis]",
         "Code Review 改进"
       ],
-      "summary": "解析 [analysis] 全局参数与 [[analysis.module]] 表数组，包含模块名唯一性与 VHDL 单库约束检查。",
+      "summary": "解析 [analysis] 全局参数与 [[analysis.module]] 表数组，包含模块名唯一性、`*.f` filelist 约束与 VHDL 单库约束检查。",
       "chunks": [
         {
-          "lines": "432-460",
+          "lines": "448-476",
           "title": "解析可选段 [analysis] 全局设置与线程下限校验",
           "what_written": "允许省略 [analysis]；读取 max_workers（默认 4）并要求 >= 1；default_libmaprc 走可选路径；vlog_opts/vhdl_opts/define_list 逐项展开变量。",
           "what_does": "准备好全局并行度、默认 libmap.rc 与跨模块共享的宏和编译器选项。",
           "why_written": "max_workers < 1 会在后续并发池创建时崩溃，需提前拦截；严格区分路径字段与命令行参数字符串。"
         },
         {
-          "lines": "462-497",
-          "title": "提取表数组 [[analysis.module]]、检查重名、filelist 必填与 VHDL 单库上限",
-          "what_written": "校验 module 必须是列表（防少写中括号写成单表）；用 seen_names 集合拦截重复 module.name；worklib 缺省回落为 name；要求 verilog_filelist 与 vhdl_filelist 至少填一项，且对 len(vhdl_flists) > 1 抛出 ConfigError。",
-          "what_does": "防范 TOML 漏写双括号，防止同名模块覆盖脚本/日志，并在配置阶段拦截将多个不同 -work 的 VHDL filelist 混填在同一个模块里。",
-          "why_written": "单次 vhan 调用只能编译到单一 -work 逻辑库；强制 1 个 [[analysis.module]] 最多 1 个 vhdl_filelist，才能让多 VHDL 库自动写入 libmap.rc 并按 max_workers 并发编译。"
+          "lines": "478-513",
+          "title": "提取表数组 [[analysis.module]]、检查重名、`*.f` filelist 与 VHDL 单库上限",
+          "what_written": "校验 module 必须是列表；用 seen_names 拦截重复 module.name；worklib 缺省回落为 name；verilog_filelist 与 vhdl_filelist 走 _resolve_filelist_path() 严格限制仅允许 *.f 路径且至少填一项，同时对 len(vhdl_flists) > 1 抛出 ConfigError。",
+          "what_does": "拦截非 .f 后缀或目录路径、同名模块覆盖及将多个不同 -work 的 VHDL filelist 混填在同一模块中的错误配置。",
+          "why_written": "强制 `*_filelist` 仅接受 `*.f` 与单模块最多 1 个 VHDL filelist，确保与 vlan/vhan `-f <options_file>` 与单 `-work` 语义一致。"
         },
         {
-          "lines": "499-530",
+          "lines": "515-546",
           "title": "收集模块专属选项并保持与全局分离存储",
           "what_written": "展开模块专属 define_list/vlog_opts/vhdl_opts，追加进 modules 列表，最终返回 AnalysisSection。",
           "what_does": "完整保留每个模块各自的附加参数和文件清单。",
@@ -839,8 +839,8 @@
       "id": "dbc-parse_ixcom",
       "file": "kemu_src/db_config.py",
       "symbol": "_parse_ixcom()",
-      "start_line": 533,
-      "end_line": 598,
+      "start_line": 549,
+      "end_line": 614,
       "tags": [
         "段解析",
         "[ixcom]",
@@ -849,21 +849,21 @@
       "summary": "解析 [ixcom] 的 9 个字段，区分模块名、RTL 层次路径、二维 tie_nets 对和 clocks_qel 文件路径。",
       "chunks": [
         {
-          "lines": "533-556",
+          "lines": "549-572",
           "title": "解析可选段 [ixcom]、boards/vaelab_opts/wipe_modules/instance_stubs/compiler_options",
           "what_written": "用 _as_table 和 _check_keys 检查可选段；wipe_modules 经展开后再套 validate_name；instance_stubs 与 compiler_options 只做 _expand_vars。",
           "what_does": "精准校验黑盒裁剪模块名，同时允许点分 RTL 层次（a.b.c）和 QEL 指令行原样保留点号/空格。",
           "why_written": "wipe_modules 是模块定义名（给 -bbcell 用）不能含点号；而 instance_stubs 是层次路径且写进纯文本 stubConfig，必须允许点号。"
         },
         {
-          "lines": "558-575",
+          "lines": "574-591",
           "title": "严格检查二维列表 tie_nets ([net, value])",
           "what_written": "确认外层是 list，先检查 pair 是 2 元字符串列表，随后先调用 _expand_vars 展开为 expanded_pair，最后对展开结果检查 all(x.strip() for x in expanded_pair)。",
           "what_does": "防止写出残缺、多余元素或纯空格的 tie_nets 规则，报错精确到下标 tie_nets[idx]。",
           "why_written": "_as_str_list 只支持一维列表；先展开再判空可防止 [env.vars] 中定义 EMPTY='' 或 SPACE='   ' 经由 ${EMPTY} 绕过非空校验。"
         },
         {
-          "lines": "577-598",
+          "lines": "593-614",
           "title": "解析 keep_nets / clocks_qel / opts 并打包返回",
           "what_written": "keep_nets 和 opts 只做变量展开；clocks_qel 作为磁盘文件路径走 _resolve_optional_path；打包返回 IxcomSection。",
           "what_does": "全段中只有 clocks_qel 会基于 emu_root 规范化为绝对路径，其余命令行参数与信号名保留原意。",
@@ -886,8 +886,8 @@
       "id": "dbc-parse_xrun",
       "file": "kemu_src/db_config.py",
       "symbol": "_parse_xrun()",
-      "start_line": 601,
-      "end_line": 612,
+      "start_line": 617,
+      "end_line": 628,
       "tags": [
         "段解析",
         "[xrun]"
@@ -895,7 +895,7 @@
       "summary": "解析精简后的 [xrun] 段：区分命令行选项 opts 与真实 C/C++ 源文件路径列表 cpp_files。",
       "chunks": [
         {
-          "lines": "601-612",
+          "lines": "617-628",
           "title": "可选段白名单检查，分别展开 opts 与解析 cpp_files 路径",
           "what_written": "允许省略 [xrun]；opts 逐项用 _expand_vars；cpp_files 用 enumerate 逐项走 _resolve_path_str 展开并转为绝对路径，最后返回 XrunSection。",
           "what_does": "确保 xrun_comp.csh 在任何编译目录执行时，都能准确找到列表里的每一个 .c/.cpp 文件且禁止空路径条目。",
@@ -916,8 +916,8 @@
       "id": "dbc-parse_sim",
       "file": "kemu_src/db_config.py",
       "symbol": "_parse_sim()",
-      "start_line": 615,
-      "end_line": 634,
+      "start_line": 631,
+      "end_line": 650,
       "tags": [
         "段解析",
         "[sim]"
@@ -925,7 +925,7 @@
       "summary": "解析 [sim] 段：解析可选调试脚本 tcl_file、触发文件 tdf_file、固定 Runtime 配置行 runtime_options 与 xeDebug 命令行选项 opts。",
       "chunks": [
         {
-          "lines": "615-634",
+          "lines": "631-650",
           "title": "解析可选文件路径、固定 Runtime 配置行与命令行参数",
           "what_written": "允许省略 [sim]；tcl_file 与 tdf_file 均走 _resolve_optional_path，runtime_options 与 opts 走 _expand_vars，最后返回 SimSection。",
           "what_does": "将仿真用到的外部调试/触发文件提前转成绝对路径，并保留为空时走交互默认流程的灵活性。",
@@ -947,8 +947,8 @@
       "id": "dbc-parse_release",
       "file": "kemu_src/db_config.py",
       "symbol": "_parse_release()",
-      "start_line": 637,
-      "end_line": 657,
+      "start_line": 653,
+      "end_line": 673,
       "tags": [
         "段解析",
         "[release]"
@@ -956,7 +956,7 @@
       "summary": "解析 [release] 段：规范化目标发布目录 dest_dir、前缀 db_prefix 与相对包含/排除通配符列表。",
       "chunks": [
         {
-          "lines": "637-657",
+          "lines": "653-673",
           "title": "路径 vs 标识符 vs 相对通配符模式分流处理",
           "what_written": "dest_dir 走 _resolve_optional_path；db_prefix 用 _as_str(..., default='database') 套 validate_name；include 与 exclude 仅做 _expand_vars；返回 ReleaseSection。",
           "what_does": "准备好发布归档目录、安全包名前缀，以及针对构建目录内部文件的包含/排除匹配模式。",
@@ -978,21 +978,22 @@
     {
       "id": "dbc-resolve_optional_path",
       "file": "kemu_src/db_config.py",
-      "symbol": "_resolve_optional_path()",
+      "symbol": "_resolve_optional_path() / _resolve_filelist_path()",
       "start_line": 316,
-      "end_line": 322,
+      "end_line": 338,
       "tags": [
         "路径规范化",
-        "早返回"
+        "早返回",
+        "*.f 校验"
       ],
-      "summary": "可选路径的轻量包装：原始值为空直接放行返回 ''，非空则全权委托 _resolve_path_str()。",
+      "summary": "封装可选路径包装与 `*.f` filelist 强校验解析：拦截空串、尾部斜杠、非 `.f` 后缀与无主干 `.f`。",
       "chunks": [
         {
-          "lines": "316-322",
-          "title": "Guard clause 空串早返回与非空严格解析",
-          "what_written": "if not raw: return ''；其余情况直接 return _resolve_path_str(raw, emu_root, env_table, field_name)。",
-          "what_does": "允许未配置的可选路径保持 ''，一旦填写了路径（哪怕是 '${EMPTY_VAR}'）就走完整变量与绝对路径检查。",
-          "why_written": "比在 _resolve_path_str() 里加 allow_empty 布尔开关职责更清晰；且 raw='${EMPTY}' 非空时会进入 _resolve_path_str 并在展开变空时报错，不放过变量配置失误。"
+          "lines": "316-338",
+          "title": "可选路径早返回与 filelist *.f 严格路径解析",
+          "what_written": "_resolve_optional_path 对空值早返回 ''，非空委托 _resolve_path_str；_resolve_filelist_path 先检查展开后非空白且无尾部斜杠，解析绝对路径后再强制 basename 以 .f 结尾且不等于 '.f'。",
+          "what_does": "保证可留空字段与 `*_filelist` 各自精准受控，杜绝 `.sv`/`.vhd`/`.list`/`.F` 等非法 filelist 进入编译脚本。",
+          "why_written": "尾部斜杠在 os.path.normpath 后会被剥除，因此先在 normpath 前拦截末尾 '/' 或 '\\\\' 才能准确阻断误填目录。"
         }
       ],
       "stage": "L2 · 配置加载与严格校验 (db_config.py)",
@@ -1239,8 +1240,8 @@
       "id": "dbc-validate_for_command",
       "file": "kemu_src/db_config.py",
       "symbol": "validate_for_command()",
-      "start_line": 702,
-      "end_line": 724,
+      "start_line": 718,
+      "end_line": 740,
       "tags": [
         "公开入口",
         "按需校验",
@@ -1249,14 +1250,14 @@
       "summary": "按当前调用的 CLI 子命令（build / sim / release）执行命令级按需必填检查，并兜底拦截未知命令。",
       "chunks": [
         {
-          "lines": "702-722",
+          "lines": "718-738",
           "title": "分流校验 build / sim / release 各自真正依赖的必填项",
           "what_written": "返回类型为 None；build 要求 database.top（若 act 为 analysis/all 则还要求 analysis.modules 非空，ixcom/all 再查 active_machine）；sim 查 active_machine；release 只要求 dest_dir 与 include 非空。",
           "what_does": "让不同命令互不干扰——跑 release 不需要写 top/module，跑 build 不必先配 [release]。",
           "why_written": "把“通用静态合法性”与“命令按需必填性”分两层校验，兼顾严格性与日常配置便利；保留 cfg.active_machine() 调用也对手工构造 DbConfig 的单元测试形成双保险。"
         },
         {
-          "lines": "724-724",
+          "lines": "740-740",
           "title": "未知子命令兜底报错",
           "what_written": "若三个 if 均未命中，抛出 ConfigError(f\"Unsupported command for validation: '{command}'\")。",
           "what_does": "防止未来新增子命令却忘补校验规则时被静默放行。",
@@ -1920,8 +1921,8 @@
       "id": "build-run_build",
       "file": "kemu_src/build.py",
       "symbol": "run_build()",
-      "start_line": 529,
-      "end_line": 574,
+      "start_line": 544,
+      "end_line": 589,
       "tags": [
         "M3",
         "构建编排",
@@ -1930,14 +1931,14 @@
       "summary": "M3 构建总入口：校验 `--act` 与前置配置、解析 `<comdir>/<database.name>` 工作目录，并顺序执行对应构建阶段。",
       "chunks": [
         {
-          "lines": "529-550",
+          "lines": "544-565",
           "title": "动作白名单、命令前置校验与工作目录/渲染器初始化",
           "what_written": "先判断 act in VALID_BUILD_ACTIONS，不合法抛 BuildError；调用 validate_for_command(cfg, 'build', act=act)；调用 resolve_build_workdir(cfg, comdir) 得 workdir；构造 TemplateRenderer；若 act=='all' 展开为 ('analysis', 'ixcom', 'xrun')。",
           "what_does": "即使外部 Python 调用绕过了 CLI 直接调 run_build()，依然能拿到严格的前置校验与唯一工作目录 <comdir>/<name>。",
           "why_written": "把顺序阶段写成元组循环 ('analysis', 'ixcom', 'xrun') if act == 'all' else (act,)，前序任意阶段失败即异常中断，避免 ixcom 失败后继续跑 xrun。"
         },
         {
-          "lines": "552-574",
+          "lines": "567-589",
           "title": "分阶段调度并汇总 BuildSummary",
           "what_written": "按 stages 依次分派 run_analysis_stage / run_ixcom_stage / run_xrun_stage，收集 generated_files 与 run_results，最终返回只读 BuildSummary。",
           "what_does": "串联完整构建流水线，把产出的全部脚本/QEL/libmap.rc 路径和脚本运行记录结构化返回给 CLI 或单测。",
@@ -1959,14 +1960,14 @@
       "file": "kemu_src/build.py",
       "symbol": "run_analysis_stage()",
       "start_line": 238,
-      "end_line": 382,
+      "end_line": 397,
       "tags": [
         "M3",
         "analysis",
         "ixcom_clks 独立库",
         "并发调度"
       ],
-      "summary": "渲染 `libmap.rc`、按需执行 `gen_clk.csh`、校验 VHDL 单库上限并将各模块 `vhan`/`vlan` 及独立 `ixcom_clks` 时钟库按 worklib 组并发调度。",
+      "summary": "渲染 `libmap.rc`、按需执行 `gen_clk.csh`、校验 `*.f` filelist 与 VHDL 单库上限，并将各模块 `vhan`/`vlan` 及独立 `ixcom_clks` 时钟库按 worklib 组并发调度。",
       "chunks": [
         {
           "lines": "238-274",
@@ -1983,11 +1984,11 @@
           "why_written": "后续 analysis_ixcom_clks_vlan.csh 需要读取 gen_clk.csh 生成的 ./ixcom_clks.sv，因此时钟生成必须在 worklib 并发分析组启动前串行完成。"
         },
         {
-          "lines": "305-382",
-          "title": "校验单库 vhan 约束并按 worklib 分组并发执行 vhan/vlan 与独立时钟任务",
-          "what_written": "遍历 modules 按 mod.worklib 分桶：先防御性检查 len(mod.vhdl_filelist) <= 1（超限抛 BuildError），再生成 vhan 和 vlan（extra_sources=[]）脚本；若 has_clocks 则额外通过 _render_vlan_task 渲染 analysis_ixcom_clks_vlan.csh（worklib='ixcom_clks'，extra_sources=['./ixcom_clks.sv']）放入独立分组；最后交由 _run_worklib_groups 执行。",
-          "what_does": "确保每条 vhan 脚本只编译到唯一 -work 逻辑库，并实现跨 worklib 并发、同 worklib 内先 vhan 后 vlan 串行，且让 ixcom_clks.sv 独立落入 WORK/ixcom_clks 库。",
-          "why_written": "单次 vhan 只能指定一个 -work；且同库并发写入 WORK/<lib> 会锁库或损坏中间文件；按模块拆分 VHDL 库、按 worklib 分组并发可兼顾语义正确性与效率。"
+          "lines": "305-397",
+          "title": "校验 *.f / 单库 vhan 约束并按 worklib 分组并发执行 vhan/vlan 与独立时钟任务",
+          "what_written": "遍历 modules 先防御性检查 vhdl_filelist/verilog_filelist 每项必须是以 *.f 结尾且主干非空的路径（否则抛 BuildError）以及 len(mod.vhdl_filelist) <= 1，再按 mod.worklib 分桶生成 vhan 和 vlan（extra_sources=[]）脚本；若 has_clocks 则额外通过 _render_vlan_task 渲染 analysis_ixcom_clks_vlan.csh（worklib='ixcom_clks'，extra_sources=['./ixcom_clks.sv']）放入独立分组；最后交由 _run_worklib_groups 执行。",
+          "what_does": "确保直调 Python API 时也守住 `*.f` 与单 `-work` 契约，并实现跨 worklib 并发、同 worklib 内先 vhan 后 vlan 串行。",
+          "why_written": "双层防御避免手工构造 AnalysisModule 绕过配置校验；同库串行加独立时钟库兼顾安全性与并发效率。"
         }
       ],
       "stage": "L4.5 · M3 构建编排 (build.py)",
@@ -2005,8 +2006,8 @@
       "id": "build-run_ixcom_stage",
       "file": "kemu_src/build.py",
       "symbol": "run_ixcom_stage()",
-      "start_line": 385,
-      "end_line": 489,
+      "start_line": 400,
+      "end_line": 504,
       "tags": [
         "M3",
         "ixcom",
@@ -2015,14 +2016,14 @@
       "summary": "渲染可选 QEL（`tieNet`/`keepNet`/`compilerOptions`）与 `stubConfig` 并清理陈旧残留文件，最后渲染执行 `ixcom_build.csh`。",
       "chunks": [
         {
-          "lines": "385-453",
+          "lines": "400-468",
           "title": "按需生成 QEL / stubConfig，配置清空时主动删除旧文件",
           "what_written": "依次判断 tie_nets、keep_nets、（compiler_options|tie_nets|keep_nets）和 instance_stubs 是否非空：非空则渲染对应 QEL/stubConfig 文件，为空则调用 _remove_stale_file() 删掉工作目录里的旧文件。",
           "what_does": "确保同一编译目录复用时，删掉 TOML 里的 QEL 或 stub 配置后，目录下不会残存上次的 compilerOptions.qel 导致 ixcom 误读。",
           "why_written": "ixcom 会自动检测当前目录 ./compilerOptions.qel，残留文件会造成极隐蔽的配置漂移（stale artifact bug），必须在为空时显式清理。"
         },
         {
-          "lines": "454-489",
+          "lines": "469-504",
           "title": "组装硬件编译上下文并执行 ixcom_build.csh",
           "what_written": "读取 active_machine() 的 host 与 et3confg，构造 ixcom_build 上下文（含 clk_module / clk_timescale、vaelab_opts、wipe_modules、instance_stubs、opts），渲染 ixcom_build.csh 并由 run_script(..., check=True) 执行。",
           "what_does": "把硬件网表编译所需全部开关、环境变量与裁剪规则渲染为清晰 tcsh 脚本并执行或按 --gen-only 跳过。",
@@ -2043,8 +2044,8 @@
       "id": "build-run_xrun_stage",
       "file": "kemu_src/build.py",
       "symbol": "run_xrun_stage()",
-      "start_line": 492,
-      "end_line": 526,
+      "start_line": 507,
+      "end_line": 541,
       "tags": [
         "M3",
         "xrun",
@@ -2053,7 +2054,7 @@
       "summary": "渲染 SA 软件/AVIP Elaboration 脚本 `xrun_comp.csh` 并执行。",
       "chunks": [
         {
-          "lines": "492-526",
+          "lines": "507-541",
           "title": "渲染并调度 xrun_comp.csh",
           "what_written": "确保 workdir 存在，基于 build_env_header_context 注入 opts 与 cpp_files，渲染 ixcom/xrun_comp.csh.j2 到 xrun_comp.csh 并调用 run_script(..., check=True)。",
           "what_does": "生成固定骨架包含 xrun -64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib 的软件侧编译脚本，透传项目级参数与 C++ 文件并运行。",
@@ -3179,7 +3180,7 @@
       "file": "tests/test_db_config.py",
       "symbol": "字段约束、按需校验与换行符尾注防御测试",
       "start_line": 181,
-      "end_line": 354,
+      "end_line": 402,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3194,17 +3195,17 @@
         "按需校验",
         "\\A...\\Z 边界"
       ],
-      "summary": "批量验证路径/键名/布尔型整数防误判/tie_nets 展开后判空/重名模块/VHDL 单库上限/按需校验与 \\n 尾字符拦截。",
+      "summary": "批量验证路径/键名/布尔型整数防误判/tie_nets 展开后判空/重名模块/`*.f` filelist 约束/VHDL 单库上限/按需校验与 \\n 尾字符拦截。",
       "chunks": [
         {
-          "lines": "181-275",
-          "title": "14 种典型非法配置参数表驱动测试",
-          "what_written": "用一个 cases 元组列表一次性覆盖：相对 emu_root、[env.vars] 禁止 EMU_ROOT、XE_HOST 与 XE_HOST_FILE 互斥、[env.vars] 非法键名、max_workers=true、tie_nets 展开后为空或纯空格、wipe_modules 非法字符、模块缺 filelist、重复模块名及单模块多 vhdl_filelist。",
+          "lines": "181-323",
+          "title": "20 种典型非法配置参数表驱动测试",
+          "what_written": "用一个 cases 元组列表一次性覆盖：相对 emu_root、[env.vars] 禁止 EMU_ROOT、XE_HOST 与 XE_HOST_FILE 互斥、[env.vars] 非法键名、max_workers=true、tie_nets 展开后为空或纯空格、wipe_modules 非法字符、模块缺 filelist、重复模块名、单模块多 vhdl_filelist 以及非 *.f/.F/空主干/尾斜杠 filelist。",
           "what_does": "表驱动循环逐一写入临时 TOML 并断言精确的 ConfigError 正则。",
           "why_written": "表驱动测试结构紧凑，新增一种非法场景只需追加一行元组。"
         },
         {
-          "lines": "277-354",
+          "lines": "325-402",
           "title": "按命令分阶段按需校验与尾部 \\n 拦截",
           "what_written": "test_on_demand_validation 检验 release 不强求 [database].top、build --act ixcom 不强求 [[analysis.module]]；test_trailing_newline_in_name_rejected 验证 'dut\\n' 被 NAME_RE(\\A...\\Z) 拒绝。",
           "what_does": "确保不同阶段互不卡死（按需校验），同时防止正则 $ 放过尾部换行符导致生成带换行的非法目录名。",
@@ -3480,7 +3481,7 @@
       "file": "tests/test_build.py",
       "symbol": "TestBuild 全量 M3 编排、时钟独立库与 CLI 端到端测试",
       "start_line": 94,
-      "end_line": 480,
+      "end_line": 500,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3513,14 +3514,14 @@
           "why_written": "防止未来改动把同库任务错改成并发或因一个 worklib 报错提前漏跑其他无依赖库。"
         },
         {
-          "lines": "281-352",
-          "title": "多 VHDL worklib 独立模块并发与单模块多 filelist 拒绝测试",
-          "what_written": "用 gdc_lib/isp_lib/linflex3_lib 验证 libmap.rc 全注册、各自生成单 `-work` 的独立 vhan 脚本并用 Barrier(3) 并发执行；另测手工传入 2 个 vhdl_filelist 时抛 BuildError。",
-          "what_does": "确保多 VHDL 库严格按 1 module = 1 worklib 拆分、并发编译并防御单条 vhan 拼接多 -f 的错误。",
-          "why_written": "对应 Issue #30 修复 `vhan` 单库编译语义。"
+          "lines": "281-372",
+          "title": "多 VHDL worklib 独立模块并发、多 vhdl_filelist 及非 *.f filelist 拒绝测试",
+          "what_written": "用 gdc_lib/isp_lib/linflex3_lib 验证 libmap.rc 全注册、各自生成单 `-work` 的独立 vhan 脚本并用 Barrier(3) 并发执行；另测手工传入 2 个 vhdl_filelist 或非 *.f/空主干/尾斜杠 filelist 时抛 BuildError。",
+          "what_does": "确保多 VHDL 库严格按 1 module = 1 worklib 拆分、并发编译并防御单条 vhan 拼接多 -f 与非法后缀。",
+          "why_written": "对应 Issue #30 与 `*.f` 严格校验修复。"
         },
         {
-          "lines": "354-480",
+          "lines": "374-500",
           "title": "陈旧 QEL/stub 清理、all 顺序短路、--gen-only 与 CLI 端到端闭环",
           "what_written": "先后两次运行 run_ixcom_stage 确认清空配置后旧 tieNet/keepNet/compilerOptions/stubConfig 自动删除；验证 run_build --act all 按 analysis->ixcom->xrun 执行且 ixcom 失败不跑 xrun；最后通过 cli_main 实跑 --gen-only 校验产出文件、+x 权限及错误退出码 2。",
           "what_does": "覆盖从 Python API 到 ./kemu build 命令行的完整 M3 闭环。",
@@ -3829,6 +3830,304 @@
           "what_written": "验证 lshosts/lsload 缺主机报错、两队列共享主机时 maxCumulativeThreads 只算一次（空闲 84 / 全满 160）、mkdir/os.replace/unlink 失败返回 2 且不留 .tmp 或损坏文件，最后用 subprocess 实跑 examples/ixcom_database.toml。",
           "what_does": "验证从算法去重到落盘安全及真实脚本可执行的端到端可靠性。",
           "why_written": "确保集群工具在共享队列与磁盘异常场景下依然精确、安全、可执行。"
+        }
+      ]
+    },
+    {
+      "id": "vl-dataclasses",
+      "file": "tools/emu_gen_verdi_lib",
+      "symbol": "模块常量 / ConfigError / ToolError / Verdi 数据模型",
+      "start_line": 1,
+      "end_line": 108,
+      "stage": "L5 · 独立集群工具 (tools/emu_gen_verdi_lib)",
+      "depth": 0,
+      "calls": [],
+      "tags": [
+        "M7",
+        "verdi_lib",
+        "独立工具",
+        "数据模型"
+      ],
+      "summary": "定义 Verdi Lib 生成工具的环境隔离常量、配置/执行异常以及 VerdiModule/VerdiInputs/CompileJob/CompileResult 冻结数据类。",
+      "chunks": [
+        {
+          "lines": "1-108",
+          "title": "工具职责说明、白名单常量、异常与数据类",
+          "what_written": "模块文档把 Makefile `lib`/`lib_vhdl` 目标映射到 database.toml 的 [env]+[analysis]+[[analysis.module]]，明确 vhdlcom/vericom 固定命令骨架、VHDL 先于 Verilog 的两阶段顺序，以及 vlog_opts/vhdl_opts 仅校验不透传；定义 8-Section 顶层白名单与各段合法键集合、${VAR} 校验正则、ConfigError/ToolError，以及模块配置、输入汇总、编译任务和运行结果数据类。",
+          "what_does": "为独立脚本提供与 kemu 核心规范一致的严格配置骨架，并用不可变数据类在解析、渲染、调度各阶段之间传递契约。",
+          "why_written": "tools/ 工具不导入 kemu_src，需要自带精简但严格的数据结构与错误边界，同时保持不含任何 Palladium 未核验参数。"
+        }
+      ]
+    },
+    {
+      "id": "vl-parsers",
+      "file": "tools/emu_gen_verdi_lib",
+      "symbol": "TOML 路径规范化与严格类型/变量解析助手",
+      "start_line": 109,
+      "end_line": 246,
+      "stage": "L5 · 独立集群工具 (tools/emu_gen_verdi_lib)",
+      "depth": 1,
+      "calls": [],
+      "tags": [
+        "M7",
+        "环境隔离",
+        "${VAR} 展开",
+        "fail-closed"
+      ],
+      "summary": "实现 resolve_db_file、${VAR} 严格展开、emu_root 相对路径规范化、`*.f` filelist 校验，以及未知键/类型/非空列表校验助手。",
+      "chunks": [
+        {
+          "lines": "109-246",
+          "title": "路径补全、变量展开、*.f 路径约束与强类型取值",
+          "what_written": "resolve_db_file 自动补 .toml 并校验文件存在；_expand_vars 拒绝裸 $VAR、未闭合 ${ 与未定义变量，仅查 EMU_ROOT+[env.vars]；_resolve_path_str 将相对路径挂到 emu_root；_resolve_filelist_path 额外要求无尾部斜杠、basename 以 .f 结尾且主干非空；_expand_nonempty_list 展开并拒绝空白选项；其余 _check_keys/_as_* 执行严格键名和类型检查。",
+          "what_does": "把配置中的所有路径与变量在读取期规范化，任何畸形字段或非 .f 后缀 filelist 都会立即抛出 ConfigError 而不是带病进入 tcsh 脚本。",
+          "why_written": "严格环境隔离要求脚本路径只来自 database.toml；fail-closed 解析避免静默吞掉拼写错误、目录路径或外部环境变量。"
+        }
+      ]
+    },
+    {
+      "id": "vl-load_inputs",
+      "file": "tools/emu_gen_verdi_lib",
+      "symbol": "_load_env_and_database() / _parse_analysis() / load_verdi_inputs()",
+      "start_line": 247,
+      "end_line": 441,
+      "stage": "L5 · 独立集群工具 (tools/emu_gen_verdi_lib)",
+      "depth": 1,
+      "calls": [
+        "vl-dataclasses",
+        "vl-parsers"
+      ],
+      "tags": [
+        "M7",
+        "TOML 校验",
+        "环境隔离",
+        "analysis.module"
+      ],
+      "summary": "按项目规范解析 [database]、[env]/[env.vars] 与 [analysis]/[[analysis.module]]，校验文件名主干、`*.f` filelist 约束以及 vlog_opts/vhdl_opts 的类型/${VAR} 语法（仅保留校验但不参与编译命令渲染），并拒绝单个模块配置多个 vhdl_filelist，生成 VerdiInputs。",
+      "chunks": [
+        {
+          "lines": "247-402",
+          "title": "[env]/[database] 校验、变量顺序展开与 analysis 模块解析",
+          "what_written": "_load_env_and_database 校验绝对 emu_root、EMU_ROOT 冲突、XE_HOST/XE_HOST_FILE 互斥、vars 键名与链式展开，并在变量表建立后解析 setup_scripts 及校验 bsub/queues/bsub_opts/top；_parse_analysis 校验 max_workers>=1、default_libmaprc 变量语法与全局/模块 define_list，同时保留 vlog_opts/vhdl_opts 的类型与 ${VAR} 展开校验，verilog_filelist/vhdl_filelist 统一走 _resolve_filelist_path() 限定 *.f，逐模块校验唯一 name、worklib 默认同名、至少一个 filelist，并拒绝多个 vhdl_filelist。",
+          "what_does": "把完整 database.toml 的使用子集收敛为强类型 VerdiInputs，同时允许未消费的合法 Section 存在（顶层仍做 8-Section 白名单）。",
+          "why_written": "与 kemu_src/db_config.py 的字段语义保持一致，避免工具成为绕过规范的第二套宽松解析器。"
+        },
+        {
+          "lines": "403-441",
+          "title": "load_verdi_inputs() 读取文件、TOML 错误包装并组装",
+          "what_written": "包装 read_text/UTF-8/tomllib 异常为 ConfigError；校验顶层 Section 白名单；依次调用环境/数据库解析和 analysis 解析并返回冻结 VerdiInputs。",
+          "what_does": "为 CLI 与测试提供唯一配置加载入口，所有配置错误统一走退出码 2。",
+          "why_written": "把磁盘编码与 TOML 语法错误都转成可读的配置错误，而不是泄漏 Python 堆栈。"
+        }
+      ]
+    },
+    {
+      "id": "vl-render",
+      "file": "tools/emu_gen_verdi_lib",
+      "symbol": "resolve_verdi_workdir() / render_compile_script() / 输出目录清理",
+      "start_line": 442,
+      "end_line": 557,
+      "stage": "L5 · 独立集群工具 (tools/emu_gen_verdi_lib)",
+      "depth": 1,
+      "calls": [
+        "vl-dataclasses"
+      ],
+      "tags": [
+        "M7",
+        "tcsh",
+        "verdi_lib",
+        "脚本渲染"
+      ],
+      "summary": "解析 <comdir>/<db_name>，渲染带严格 env header 与固定命令骨架的 vhdlcom/vericom tcsh 脚本，并安全重置 verdi_lib 目录。",
+      "chunks": [
+        {
+          "lines": "442-532",
+          "title": "工作目录解析、tcsh 引号转义与 vhdlcom/vericom 命令生成",
+          "what_written": "resolve_verdi_workdir 基于 emu_root 解析相对/变量/绝对 --comdir 并拼上 db_name；_quote_tcsh 用单引号转义所有动态值；render_compile_script 输出 #!/usr/bin/env tcsh 头部（setenv EMU_ROOT/[env.vars]、XE_HOST_FILE 时 unsetenv XE_HOST，XE_HOST 时对称 unsetenv XE_HOST_FILE、source setup_scripts、cd workdir、每步 $status 检查），并渲染固定骨架：vhdlcom -work <quoted verdi_lib/worklib> -f <quoted filelist> 与 vericom -sv -work <quoted> '+define+<macro>' -f <quoted filelist> +max_error_count+1000；vlog_opts/vhdl_opts 被显式忽略不透传。",
+          "what_does": "生成工程师可直接阅读和重跑的 tcsh 脚本：VHDL 与 Verilog 命令骨架固定，宏与 filelist 全部经 _quote_tcsh 引用，并对称清理互斥的 XE_HOST/XE_HOST_FILE 环境变量。",
+          "why_written": "对齐 Makefile lib 目标并彻底隔离 Cadence vlan/vhan 专有参数，避免真实配置下 Synopsys vericom/vhdlcom 因不兼容选项报错；同时保持 KEMU 的 tcsh 与环境隔离硬约束。"
+        },
+        {
+          "lines": "533-557",
+          "title": "可执行脚本写入与 verdi_lib 安全重建",
+          "what_written": "_write_script 以 UTF-8/LF 写入并设 0755，OSError 转 ToolError；_prepare_output_dir 创建工作目录，遇到 verdi_lib 是符号链接或普通文件时先删除链接/文件，遇到目录用 shutil.rmtree 清理后重建。",
+          "what_does": "复刻 Makefile `rm -rf verdi_lib; mkdir verdi_lib` 语义，且若 verdi_lib 是外部符号链接则只解除链接不误删外部目标。",
+          "why_written": "每次生成前清理陈旧库避免残留污染，同时 fail-closed 处理权限与磁盘异常。"
+        }
+      ]
+    },
+    {
+      "id": "vl-runner",
+      "file": "tools/emu_gen_verdi_lib",
+      "symbol": "_prepare_compile_jobs() / _run_worklib_groups() / run_verdi_lib()",
+      "start_line": 558,
+      "end_line": 689,
+      "stage": "L5 · 独立集群工具 (tools/emu_gen_verdi_lib)",
+      "depth": 1,
+      "calls": [
+        "vl-dataclasses",
+        "vl-render"
+      ],
+      "tags": [
+        "M7",
+        "并发调度",
+        "故障隔离",
+        "tcsh 执行"
+      ],
+      "summary": "按语言阶段与 worklib 分组编译任务：先全部 VHDL 后全部 Verilog/SV，阶段内跨 worklib 按 max_workers 并发、同 worklib 串行首错短路，并通过 `tcsh -f <script>` 执行与汇总失败。",
+      "chunks": [
+        {
+          "lines": "558-639",
+          "title": "两阶段任务准备、tcsh -f 执行器封装与单库串行执行",
+          "what_written": "_prepare_compile_jobs 按模块语言分别生成 verdi_lib_<module>_<lang>.csh 与 .run.log，并输出 VHDL、Verilog 两个按 worklib 聚合的有序分组；_exec_command 用 subprocess.run 执行命令并把合并输出写入日志，OSError 转 ToolError；_run_one_job 以 [\"tcsh\", \"-f\", script] 启动生成脚本并把异常转为 -1 失败结果；_run_worklib_group 顺序执行单库任务，遇到非零立即停止。",
+          "what_does": "保证所有 VHDL 任务先完成再启动 Verilog/SV 任务，且同一阶段内同一 verdi_lib/<worklib> 不会被两个编译命令并发写入，并把每个任务退出码与日志路径带回汇总层。",
+          "why_written": "对齐参考 Makefile lib: lib_vhdl 的两阶段依赖，避免混合语言工程跨 worklib 竞态；tcsh -f 防止用户 rc 文件干扰，同时保留同库串行与首错即停。"
+        },
+        {
+          "lines": "640-689",
+          "title": "阶段内跨 worklib 线程并发、失败聚合与 run_verdi_lib 两阶段入口",
+          "what_written": "_run_worklib_groups 以 min(max_workers, group_count) 创建 ThreadPoolExecutor 并用 pool.map 保持分组顺序，汇总该阶段成功结果与失败项，若存在失败则拼接 module/language/worklib/rc/log/error 详情抛 ToolError；run_verdi_lib 串起输出目录清理、两阶段脚本准备，先执行 VHDL 阶段，全部成功后再执行 Verilog 阶段。",
+          "what_does": "阶段内一个 worklib 失败不会取消同阶段其它 worklib 的任务并集中报告；而 VHDL 阶段任一失败会立即抛出，不会启动任何 Verilog/SV 任务。",
+          "why_written": "与参考 Makefile 的两阶段库依赖和 kemu build analysis 的 worklib 分组语义一致，并保证失败日志足以定位具体编译器任务。"
+        }
+      ]
+    },
+    {
+      "id": "vl-cli",
+      "file": "tools/emu_gen_verdi_lib",
+      "symbol": "build_parser() & main() CLI 入口",
+      "start_line": 690,
+      "end_line": 727,
+      "stage": "L5 · 独立集群工具 (tools/emu_gen_verdi_lib)",
+      "depth": 0,
+      "calls": [
+        "vl-dataclasses",
+        "vl-load_inputs",
+        "vl-render",
+        "vl-runner"
+      ],
+      "tags": [
+        "M7",
+        "CLI",
+        "退出码"
+      ],
+      "summary": "提供仅 --db/--comdir 的严格命令行接口，按配置错误 2、执行错误 1、成功 0 的约定返回退出码并输出 verdi_lib 路径。",
+      "chunks": [
+        {
+          "lines": "690-727",
+          "title": "固定 CLI 参数、ConfigError/ToolError 分流与成功输出",
+          "what_written": "build_parser 只注册必填 --db 与 --comdir 且关闭参数缩写；main 依次调用 load_verdi_inputs、resolve_verdi_workdir、run_verdi_lib，ConfigError 打印 ERROR 返回 2，ToolError 返回 1，成功时在 stderr 打印任务数并在 stdout 输出 <workdir>/verdi_lib 路径。",
+          "what_does": "让脚本可被人类或上层自动化稳定调用，stdout 仅保留生成目录路径便于命令替换。",
+          "why_written": "与 tools/emu_gen_computefarm 保持一致的独立工具 CLI 风格和可区分退出码。"
+        }
+      ]
+    },
+    {
+      "id": "test_vl-config",
+      "file": "tests/test_emu_gen_verdi_lib.py",
+      "symbol": "verdi_lib 配置解析、严格校验与工作目录测试",
+      "start_line": 1,
+      "end_line": 434,
+      "stage": "L6 · 单元测试代码解析 (tests/)",
+      "depth": 0,
+      "calls": [
+        "vl-dataclasses",
+        "vl-parsers",
+        "vl-load_inputs",
+        "vl-render"
+      ],
+      "tags": [
+        "M7 测试",
+        "TOML 校验",
+        "环境隔离"
+      ],
+      "summary": "动态加载无 .py 后缀的 tools/emu_gen_verdi_lib，并覆盖配置解析、环境隔离、非法配置拒绝与 --comdir 解析。",
+      "chunks": [
+        {
+          "lines": "1-38",
+          "title": "无后缀工具动态加载脚手架",
+          "what_written": "通过 SourceFileLoader + spec_from_loader 将 tools/emu_gen_verdi_lib 载入为模块 tool，供单测直接调用内部函数。",
+          "what_does": "无需给独立脚本添加 .py 后缀或改造导入路径即可测试。",
+          "why_written": "保持 tools/ 目录可执行脚本命名简洁，与 computeFarm 单测方式一致。"
+        },
+        {
+          "lines": "39-434",
+          "title": "配置成功解析、25+ 非法配置分支与 comdir 解析测试",
+          "what_written": "第一个测试构造带链式 ${VAR}、setup_scripts、全局/模块 vlog_opts/vhdl_opts 与 define_list 的 TOML 并污染宿主机 os.environ，断言选项仍通过 schema/类型/${VAR} 展开校验；第二个测试用子用例覆盖缺失 Section、未知键、非法 emu_root/vars、重复模块、单模块多 vhdl_filelist、非 *.f/大写 .F/空主干/尾斜杠 filelist、空 filelist、坏 TOML 与 UTF-8；第三个测试验证相对、../、${OUT_SUB}、绝对路径及非法 --comdir。",
+          "what_does": "锁定工具与 TOML_SPEC 一致的校验边界，并证明输出路径只来自 database.toml。",
+          "why_written": "防止环境变量泄漏、非 .f 源码误填或配置拼写错误静默生成错误命令。"
+        }
+      ]
+    },
+    {
+      "id": "test_vl-render_and_schedule",
+      "file": "tests/test_emu_gen_verdi_lib.py",
+      "symbol": "脚本渲染、并发/串行调度与 I/O 故障测试",
+      "start_line": 435,
+      "end_line": 774,
+      "stage": "L6 · 单元测试代码解析 (tests/)",
+      "depth": 1,
+      "calls": [
+        "vl-render",
+        "vl-runner",
+        "vl-dataclasses"
+      ],
+      "tags": [
+        "M7 测试",
+        "并发屏障",
+        "故障隔离",
+        "tcsh 脚本"
+      ],
+      "summary": "使用假执行器验证固定命令骨架与选项隔离、verdi_lib 清理、VHDL→Verilog 两阶段顺序、阶段内跨 worklib 并发/同库串行、失败隔离、XE_HOST 对称清理及 I/O 异常收口。",
+      "chunks": [
+        {
+          "lines": "435-568",
+          "title": "固定脚本骨架、选项隔离、陈旧输出清理、权限与调用参数断言",
+          "what_written": "加载含 XE_HOST_FILE、setup_scripts、全局/模块 vlog_opts/vhdl_opts 与 define_list 的配置，预置陈旧 verdi_lib 文件并注入记录执行器，断言旧文件被清理、脚本权限 0755/LF、tcsh header 严格 setenv/source/cd、_quote_tcsh 单引号格式，vhdlcom 仅含 -work/-f、vericom -sv 按 +define+ 后 -f 再固定 +max_error_count+1000 且不透传任何 opts；另用 XE_HOST 配置验证输出 unsetenv XE_HOST_FILE 且不 unsetenv XE_HOST。",
+          "what_does": "把生成脚本的固定命令骨架、参数隔离与环境变量互斥清理钉死在单测里，任何重新透传专有选项的回归都会立刻失败。",
+          "why_written": "确保 Makefile lib 目标映射关系、Synopsys 命令兼容性与 KEMU tcsh/环境隔离规范可回归验证。"
+        },
+        {
+          "lines": "569-774",
+          "title": "两阶段 Barrier 真并发、VHDL/Verilog 失败隔离、符号链接安全与异常转换",
+          "what_written": "用两个 Barrier(2) 分别验证 VHDL 阶段与 Verilog 阶段内不同 worklib 并发，且所有 VHDL 事件先于 Verilog、同库模块按配置顺序串行；分别模拟 VHDL 首任务返回 4 与 Verilog 首任务返回 5，验证 VHDL 失败时完全不启动 Verilog、Verilog 阶段失败时仅跳过同库后续任务而其它库继续并汇总为 ToolError；另测 workdir 普通文件、verdi_lib 符号链接不删外部目标、chmod 拒绝、执行器抛 OSError（首阶段即失败）以及非法 language/缺 filelist。",
+          "what_does": "验证两阶段调度依赖、阶段内并发隔离、同库串行与错误转换均能给出可定位信息且不破坏外部数据。",
+          "why_written": "混合语言库依赖与并发库写入最容易产生隐性竞态或误删，需专门回归保护。"
+        }
+      ]
+    },
+    {
+      "id": "test_vl-cli",
+      "file": "tests/test_emu_gen_verdi_lib.py",
+      "symbol": "CLI 退出码、可执行帮助与假编译器端到端测试",
+      "start_line": 775,
+      "end_line": 961,
+      "stage": "L6 · 单元测试代码解析 (tests/)",
+      "depth": 1,
+      "calls": [
+        "vl-cli",
+        "vl-runner"
+      ],
+      "tags": [
+        "M7 测试",
+        "CLI",
+        "端到端 tcsh"
+      ],
+      "summary": "验证 main() 成功/编译失败/配置错误退出码与参数缩写拒绝，并通过真实 tcsh + 假 vhdlcom/vericom 完成端到端执行。",
+      "chunks": [
+        {
+          "lines": "775-835",
+          "title": "main() 成功输出、退出码 1/2 与 allow_abbrev 校验",
+          "what_written": "用 mock 替换 _exec_command 测试 --db 自动补 .toml 的成功路径、tcsh -f 执行参数、stdout 仅输出 verdi_lib 路径、stderr 任务计数，以及编译返回 3 -> 退出码 1、缺失 [analysis] -> 退出码 2、--com 缩写被 argparse 拒绝。",
+          "what_does": "锁定独立脚本面向 shell 调用方的输出通道和错误码契约。",
+          "why_written": "上层流水线依赖退出码区分配置错误与编译失败，并解析 stdout 获取输出目录。"
+        },
+        {
+          "lines": "836-961",
+          "title": "真实 tcsh -f 执行与假 vhdlcom/vericom 端到端 + --help 冒烟",
+          "what_written": "在临时 PATH 前置两个记录参数与环境变量的假编译器，通过 subprocess 执行 ./tools/emu_gen_verdi_lib；断言生成脚本经 tcsh -f 真实按 VHDL→Verilog 两阶段运行，假 vhdlcom 仅收到 -work/-f，假 vericom 收到 -sv/-work/+define+/-f/+max_error_count+1000 且不含 vhdl_opts/vlog_opts，EMU_ROOT/TEST_ENV 仅来自 TOML；最后 assert --help 输出 prog、--db、--comdir。",
+          "what_does": "在不依赖真实 Synopsys EDA 软件的前提下验证可执行入口、tcsh shebang、setenv 传递与命令拼装的完整端到端链路。",
+          "why_written": "单元级 mock 无法发现 tcsh 语法、-f 参数或可执行权限问题，真实 tcsh 冒烟补上最后一道可靠性验证。"
         }
       ]
     }
@@ -4284,6 +4583,13 @@
     },
     {
       "suite": "tests/test_build.py",
+      "name": "test_analysis_stage_rejects_non_dot_f_filelists",
+      "lines": "",
+      "scenario": "直接向 run_analysis_stage 传入 top.sv / ip.vhd / .f / a.f/ 等非 *.f filelist 路径的 AnalysisModule",
+      "expected": "触发编排期 *.f 校验护栏并抛出包含 must only contain '*.f' filelist paths 的 BuildError"
+    },
+    {
+      "suite": "tests/test_build.py",
       "name": "test_ixcom_stage_renders_optional_artifacts_and_cleans_stale_files",
       "lines": "",
       "scenario": "先全量渲染 tieNet/keepNet/compilerOptions/stubConfig，再清空可选列表重新渲染 ixcom 阶段",
@@ -4421,6 +4727,69 @@
       "lines": "",
       "scenario": "cli.main 执行 release tar/DB 成功、缺失 include 与缺 dest_dir 配置、非法 --type",
       "expected": "成功返回 0 并生成产物，缺失项返回 1，配置错误与非法类型返回 2"
+    },
+    {
+      "suite": "tests/test_emu_gen_verdi_lib.py",
+      "name": "test_load_verdi_inputs_parses_schema_and_isolates_env",
+      "lines": "",
+      "scenario": "构造含链式 ${VAR}、setup_scripts、[analysis]/模块 vlog_opts/vhdl_opts 与多模块配置并污染宿主机 os.environ，省略 .toml 调用 load_verdi_inputs",
+      "expected": "解析结果仅来自 TOML：变量链式展开、setup/filelist 基于 emu_root 解析、worklib 默认同名，vlog_opts/vhdl_opts 仍保留 schema/类型/${VAR} 校验，define_list 正确解析"
+    },
+    {
+      "suite": "tests/test_emu_gen_verdi_lib.py",
+      "name": "test_load_verdi_inputs_rejects_invalid_configs",
+      "lines": "",
+      "scenario": "逐一构造缺失/未知 Section 与键、非法 emu_root/[env.vars]、坏路径、重复模块、空 filelist、坏 TOML 及非 UTF-8 配置",
+      "expected": "所有非法配置抛出 ConfigError 并命中对应精确错误信息，文件名主干不一致也被拒绝"
+    },
+    {
+      "suite": "tests/test_emu_gen_verdi_lib.py",
+      "name": "test_resolve_verdi_workdir_and_comdir_validation",
+      "lines": "",
+      "scenario": "传入相对路径、../、${OUT_SUB}、绝对路径以及空白/展开为空/未定义变量/裸变量 --comdir",
+      "expected": "合法路径解析为 <comdir>/<database.name>，非法 --comdir 抛出 ConfigError"
+    },
+    {
+      "suite": "tests/test_emu_gen_verdi_lib.py",
+      "name": "test_run_verdi_lib_renders_scripts_cleans_stale_output_and_executes",
+      "lines": "",
+      "scenario": "创建含 XE_HOST_FILE/setup_scripts/全局与模块 vlog_opts/vhdl_opts/define_list 的配置，预置陈旧 verdi_lib 后以记录执行器运行 run_verdi_lib；另测 XE_HOST 配置",
+      "expected": "清理旧 verdi_lib 并生成可执行 tcsh 脚本；vhdlcom 仅 -work/-f、vericom 固定 +define+/-f/+max_error_count+1000 且不透传 opts，-work/+define+/-f 均用单引号；以 tcsh -f 执行参数正确；XE_HOST 时对称 unsetenv XE_HOST_FILE"
+    },
+    {
+      "suite": "tests/test_emu_gen_verdi_lib.py",
+      "name": "test_run_verdi_lib_parallel_groups_serial_within_worklib_and_failure_isolation",
+      "lines": "",
+      "scenario": "用 VHDL 与 Verilog 两个 threading.Barrier(2) 验证各阶段跨 worklib 并发与同 worklib 串行，并分别模拟 VHDL/Verilog 阶段首任务非零退出",
+      "expected": "所有 VHDL 任务先于全部 Verilog 任务，同阶段跨库并发、同库按配置顺序串行；VHDL 失败时不启动任何 Verilog，Verilog 阶段失败时跳过同库后续任务而其它库继续并汇总为 ToolError"
+    },
+    {
+      "suite": "tests/test_emu_gen_verdi_lib.py",
+      "name": "test_run_verdi_lib_io_and_executor_failure_handling",
+      "lines": "",
+      "scenario": "传入普通文件作为 workdir、verdi_lib 为外部目录符号链接、chmod 拒绝、执行器抛 OSError，以及非法 language 或缺失 filelist",
+      "expected": "符号链接只解除不误删外部目标，所有 I/O/执行错误转 ToolError 并保留失败详情与日志路径；首阶段执行器 OSError 立即汇总为失败"
+    },
+    {
+      "suite": "tests/test_emu_gen_verdi_lib.py",
+      "name": "test_main_cli_exit_codes_and_allow_abbrev",
+      "lines": "",
+      "scenario": "通过 main() 执行成功路径、编译返回 3、缺失 [analysis] 配置及 --com 缩写参数，并断言子进程命令为 tcsh -f",
+      "expected": "成功返回 0 且 stdout 为 verdi_lib 绝对路径，tcsh -f 参数正确；编译失败返回 1，配置错误返回 2，缩写参数被 argparse 以退出码 2 拒绝"
+    },
+    {
+      "suite": "tests/test_emu_gen_verdi_lib.py",
+      "name": "test_executable_end_to_end_with_fake_tcsh_compilers",
+      "lines": "",
+      "scenario": "在 PATH 前置记录参数与环境变量的假 vhdlcom/vericom，配置含被忽略的 vhdl_opts/vlog_opts，通过 subprocess 执行 ./tools/emu_gen_verdi_lib",
+      "expected": "真实 tcsh -f 脚本按 VHDL→Verilog 两阶段成功执行，假 vhdlcom 仅收到 -work/-f，假 vericom 收到 -sv/-work/+define+/-f/+max_error_count+1000 且不含 vlog_opts，EMU_ROOT/TEST_ENV 仅来自 TOML"
+    },
+    {
+      "suite": "tests/test_emu_gen_verdi_lib.py",
+      "name": "test_executable_help_smoke",
+      "lines": "",
+      "scenario": "通过 subprocess 执行 ./tools/emu_gen_verdi_lib --help",
+      "expected": "帮助输出包含 usage: emu_gen_verdi_lib、--db 与 --comdir 且返回 0"
     }
   ],
   "glossary": [

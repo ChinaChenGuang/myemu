@@ -1,0 +1,727 @@
+#!/usr/bin/env python3
+"""Generate Synopsys Verdi libraries (`verdi_lib`) from `database.toml`.
+
+Maps the project reference Makefile `lib` / `lib_vhdl` targets onto
+`[env]` + `[analysis]` + `[[analysis.module]]`:
+- `vhdl_filelist` -> `vhdlcom -work verdi_lib/<worklib> -f <filelist>`
+- `verilog_filelist` -> `vericom -sv -work verdi_lib/<worklib> +define+<macro>... -f <filelist> +max_error_count+1000`
+- `[analysis].define_list` + module `define_list` -> `+define+<macro>` for `vericom`
+- `[analysis].vlog_opts` / `vhdl_opts` and module overrides are validated but not forwarded
+- `[analysis].max_workers` -> per-phase cross-worklib parallelism; all VHDL jobs run before all
+  Verilog/SV jobs, and same-worklib jobs run serially
+
+Generated scripts use `#!/usr/bin/env tcsh`, `setenv`/`source` headers with strict
+TOML-only environment isolation, and output under `<comdir>/<db_name>/verdi_lib`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable
+
+NAME_RE = re.compile(r"\A[A-Za-z0-9_-]+\Z")
+ALLOWED_SECTIONS = frozenset(
+    {"database", "env", "emulator", "analysis", "ixcom", "xrun", "sim", "release"}
+)
+SECTION_KEYS: dict[str, frozenset[str]] = {
+    "database": frozenset({"name", "top"}),
+    "env": frozenset({"emu_root", "setup_scripts", "bsub", "queues", "bsub_opts", "vars"}),
+    "analysis": frozenset(
+        {"max_workers", "default_libmaprc", "vlog_opts", "vhdl_opts", "define_list", "module"}
+    ),
+    "analysis.module": frozenset(
+        {"name", "worklib", "verilog_filelist", "vhdl_filelist", "define_list", "vlog_opts", "vhdl_opts"}
+    ),
+}
+VAR_BRACE_RE = re.compile(r"\$\{([^}]*)\}")
+VAR_NAME_RE = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*\Z")
+BARE_VAR_RE = re.compile(r"\$(?!\{)[A-Za-z_][A-Za-z0-9_]*")
+
+CommandExecutor = Callable[[list[str], Path | None, Path | None], int]
+
+
+class ConfigError(ValueError):
+    """Raised when TOML inputs or CLI arguments fail strict validation."""
+
+
+class ToolError(RuntimeError):
+    """Raised when script generation, file I/O, or compiler execution fails."""
+
+
+@dataclass(frozen=True)
+class VerdiModule:
+    """Validated `[[analysis.module]]` settings for `verdi_lib` generation."""
+
+    name: str
+    worklib: str
+    vhdl_filelists: list[str] = field(default_factory=list)
+    verilog_filelists: list[str] = field(default_factory=list)
+    define_list: list[str] = field(default_factory=list)
+    vlog_opts: list[str] = field(default_factory=list)
+    vhdl_opts: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class VerdiInputs:
+    """Validated subset of `database.toml` needed by `emu_gen_verdi_lib`."""
+
+    db_name: str
+    emu_root: Path
+    env_vars: dict[str, str]
+    env_table: dict[str, str]
+    setup_scripts: list[str]
+    max_workers: int
+    vlog_opts: list[str]
+    vhdl_opts: list[str]
+    define_list: list[str]
+    modules: list[VerdiModule]
+
+
+@dataclass(frozen=True)
+class CompileJob:
+    """One generated `vhdlcom` or `vericom` script invocation."""
+
+    module_name: str
+    worklib: str
+    language: str
+    script_path: Path
+    log_path: Path
+
+
+@dataclass(frozen=True)
+class CompileResult:
+    """Captured outcome of one compile job."""
+
+    job: CompileJob
+    returncode: int
+    error: str = ""
+
+
+def resolve_db_file(db_arg: str) -> Path:
+    """Normalize `--db` path (append `.toml` if omitted) and verify it exists."""
+    cleaned = db_arg.strip()
+    if not cleaned:
+        raise ConfigError("--db must not be empty")
+    candidate = Path(cleaned if cleaned.endswith(".toml") else f"{cleaned}.toml")
+    if not candidate.is_file():
+        raise ConfigError(f"Database config file not found: {candidate}")
+    return candidate
+
+
+def _expand_vars(text: str, env_table: dict[str, str], field_name: str) -> str:
+    """Expand `${VAR}` strictly from `env_table` and forbid bare/malformed `$` syntax."""
+    bare = BARE_VAR_RE.search(text)
+    if bare:
+        raise ConfigError(
+            f"{field_name} uses bare variable syntax '{bare.group(0)}'; use '${{VAR}}' instead"
+        )
+    if "${" in VAR_BRACE_RE.sub("", text):
+        raise ConfigError(f"{field_name} contains unclosed variable syntax '${{'")
+
+    def _replace(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if not VAR_NAME_RE.fullmatch(name):
+            raise ConfigError(
+                f"{field_name} uses malformed variable syntax '{match.group(0)}'; "
+                "variable name must match [A-Za-z_][A-Za-z0-9_]*"
+            )
+        if name not in env_table:
+            raise ConfigError(
+                f"{field_name} references undefined variable '${{{name}}}' "
+                "(only EMU_ROOT and [env.vars] are available)"
+            )
+        return env_table[name]
+
+    return VAR_BRACE_RE.sub(_replace, text)
+
+
+def _resolve_path_str(raw: str, emu_root: Path, env_table: dict[str, str], field_name: str) -> str:
+    """Expand `${VAR}` and normalize relative paths (incl. `../`) against `emu_root`."""
+    expanded = _expand_vars(raw, env_table, field_name)
+    if not expanded:
+        raise ConfigError(f"{field_name} path must not be empty")
+    if os.path.isabs(expanded):
+        return os.path.normpath(expanded)
+    return os.path.normpath(os.path.join(str(emu_root), expanded))
+
+
+def _resolve_filelist_path(
+    raw: str, emu_root: Path, env_table: dict[str, str], field_name: str
+) -> str:
+    """Resolve a module filelist path and enforce a strict `*.f` filename."""
+    expanded = _expand_vars(raw, env_table, field_name)
+    if not expanded.strip():
+        raise ConfigError(f"{field_name} path must not be empty")
+    if expanded.rstrip() != expanded or expanded.endswith(("/", "\\")):
+        raise ConfigError(f"{field_name} must be a '*.f' filelist path (got '{expanded}')")
+    resolved = _resolve_path_str(raw, emu_root, env_table, field_name)
+    base = os.path.basename(resolved)
+    if not (base.endswith(".f") and base != ".f"):
+        raise ConfigError(f"{field_name} must be a '*.f' filelist path (got '{resolved}')")
+    return resolved
+
+
+def _expand_nonempty_list(
+    data: dict[str, Any],
+    key: str,
+    section: str,
+    env_table: dict[str, str],
+    field_name: str,
+) -> list[str]:
+    """Expand a `list[str]` field with `${VAR}` support and reject blank entries."""
+    expanded_items: list[str] = []
+    for idx, raw in enumerate(_as_str_list(data, key, section)):
+        expanded = _expand_vars(raw, env_table, f"{field_name}[{idx}]")
+        if not expanded.strip():
+            raise ConfigError(f"{field_name}[{idx}] must not be empty")
+        expanded_items.append(expanded)
+    return expanded_items
+
+
+def _check_keys(section: str, data: dict[str, Any], allowed: frozenset[str]) -> None:
+    """Reject any undefined keys in a TOML section."""
+    unknown = sorted(set(data.keys()) - allowed)
+    if unknown:
+        allowed_str = ", ".join(sorted(allowed))
+        raise ConfigError(
+            f"Unknown key(s) in [{section}]: {', '.join(unknown)} (allowed: {allowed_str})"
+        )
+
+
+def _as_table(parent: dict[str, Any], key: str, label: str) -> dict[str, Any]:
+    """Extract an optional TOML table, verifying it is a mapping."""
+    val = parent.get(key)
+    if val is None:
+        return {}
+    if not isinstance(val, dict):
+        raise ConfigError(f"[{label}] must be a TOML table")
+    return val
+
+
+def _as_str(data: dict[str, Any], key: str, section: str) -> str:
+    """Extract a string field from a TOML table with strict type check."""
+    if key not in data:
+        return ""
+    val = data[key]
+    if not isinstance(val, str):
+        raise ConfigError(f"[{section}].{key} must be a string")
+    return val
+
+
+def _as_int(data: dict[str, Any], key: str, section: str, default: int) -> int:
+    """Extract an integer field from a TOML table, rejecting booleans."""
+    if key not in data:
+        return default
+    val = data[key]
+    if isinstance(val, bool) or not isinstance(val, int):
+        raise ConfigError(f"[{section}].{key} must be an integer")
+    return val
+
+
+def _as_str_list(data: dict[str, Any], key: str, section: str) -> list[str]:
+    """Extract a `list[str]` field with strict element type checking."""
+    if key not in data:
+        return []
+    val = data[key]
+    if not isinstance(val, list) or not all(isinstance(item, str) for item in val):
+        raise ConfigError(f"[{section}].{key} must be a list of strings")
+    return list(val)
+
+
+def _validate_name(field_name: str, value: str) -> str:
+    """Validate that `value` is a non-empty name matching `[A-Za-z0-9_-]+`."""
+    if not NAME_RE.fullmatch(value):
+        raise ConfigError(f"Invalid {field_name}: '{value}' (allowed pattern: [A-Za-z0-9_-]+)")
+    return value
+
+
+def _load_env_and_database(
+    raw_root: dict[str, Any], db_path: Path
+) -> tuple[Path, dict[str, str], dict[str, str], list[str], str]:
+    """Parse `[database]` and `[env]` without reading `os.environ`."""
+    if "env" not in raw_root:
+        raise ConfigError("Missing required [env] section")
+    env_data = _as_table(raw_root, "env", "env")
+    if not env_data:
+        raise ConfigError("[env] section must not be empty")
+    _check_keys("env", env_data, SECTION_KEYS["env"])
+
+    emu_root_raw = _as_str(env_data, "emu_root", "env")
+    if not emu_root_raw:
+        raise ConfigError("[env].emu_root is required")
+    if "$" in emu_root_raw:
+        raise ConfigError("[env].emu_root must be a literal absolute path without variable syntax")
+    if not os.path.isabs(emu_root_raw):
+        raise ConfigError(f"[env].emu_root must be an absolute path: '{emu_root_raw}'")
+    emu_root = Path(os.path.normpath(emu_root_raw))
+
+    vars_raw = _as_table(env_data, "vars", "env.vars")
+    if "EMU_ROOT" in vars_raw:
+        raise ConfigError("[env.vars] must not define EMU_ROOT; use [env].emu_root instead")
+    if "XE_HOST" in vars_raw and "XE_HOST_FILE" in vars_raw:
+        raise ConfigError("[env.vars] cannot define both XE_HOST and XE_HOST_FILE")
+
+    env_vars: dict[str, str] = {}
+    env_table: dict[str, str] = {"EMU_ROOT": str(emu_root)}
+    for key, val in vars_raw.items():
+        if not VAR_NAME_RE.fullmatch(key):
+            raise ConfigError(
+                f"Invalid [env.vars] key: '{key}' (allowed pattern: [A-Za-z_][A-Za-z0-9_]*)"
+            )
+        if not isinstance(val, str):
+            raise ConfigError(f"[env.vars].{key} must be a string")
+        expanded = _expand_vars(val, env_table, f"[env.vars].{key}")
+        env_vars[key] = expanded
+        env_table[key] = expanded
+
+    setup_scripts = [
+        _resolve_path_str(item, emu_root, env_table, f"[env].setup_scripts[{idx}]")
+        for idx, item in enumerate(_as_str_list(env_data, "setup_scripts", "env"))
+    ]
+    if "bsub" in env_data and not isinstance(env_data["bsub"], bool):
+        raise ConfigError("[env].bsub must be a boolean")
+    for idx, item in enumerate(_as_str_list(env_data, "queues", "env")):
+        _expand_vars(item, env_table, f"[env].queues[{idx}]")
+    for idx, item in enumerate(_as_str_list(env_data, "bsub_opts", "env")):
+        _expand_vars(item, env_table, f"[env].bsub_opts[{idx}]")
+
+    if "database" not in raw_root:
+        raise ConfigError("Missing required [database] section")
+    db_data = _as_table(raw_root, "database", "database")
+    if not db_data:
+        raise ConfigError("[database] section must not be empty")
+    _check_keys("database", db_data, SECTION_KEYS["database"])
+    db_name = _as_str(db_data, "name", "database")
+    _validate_name("[database].name", db_name)
+    _expand_vars(_as_str(db_data, "top", "database"), env_table, "[database].top")
+    if db_name != db_path.stem:
+        raise ConfigError(
+            f"Filename stem '{db_path.stem}' does not match [database].name '{db_name}' "
+            f"in '{db_path}'"
+        )
+    return emu_root, env_vars, env_table, setup_scripts, db_name
+
+
+def _parse_analysis(
+    raw_root: dict[str, Any], emu_root: Path, env_table: dict[str, str]
+) -> tuple[int, list[str], list[str], list[str], list[VerdiModule]]:
+    """Parse `[analysis]` and `[[analysis.module]]` using the shared TOML schema rules."""
+    if "analysis" not in raw_root:
+        raise ConfigError("Missing required [analysis] section")
+    data = _as_table(raw_root, "analysis", "analysis")
+    _check_keys("analysis", data, SECTION_KEYS["analysis"])
+
+    max_workers = _as_int(data, "max_workers", "analysis", default=4)
+    if max_workers < 1:
+        raise ConfigError("[analysis].max_workers must be >= 1")
+    _expand_vars(
+        _as_str(data, "default_libmaprc", "analysis"),
+        env_table,
+        "[analysis].default_libmaprc",
+    )
+
+    vlog_opts = _expand_nonempty_list(
+        data, "vlog_opts", "analysis", env_table, "[analysis].vlog_opts"
+    )
+    vhdl_opts = _expand_nonempty_list(
+        data, "vhdl_opts", "analysis", env_table, "[analysis].vhdl_opts"
+    )
+    define_list = _expand_nonempty_list(
+        data, "define_list", "analysis", env_table, "[analysis].define_list"
+    )
+
+    raw_modules = data.get("module", [])
+    if not isinstance(raw_modules, list):
+        raise ConfigError("[analysis].module must be an array of tables ([[analysis.module]])")
+
+    modules: list[VerdiModule] = []
+    seen_names: set[str] = set()
+    for idx, mod_raw in enumerate(raw_modules):
+        sec = f"analysis.module[{idx}]"
+        if not isinstance(mod_raw, dict):
+            raise ConfigError(f"[{sec}] must be a TOML table")
+        _check_keys(sec, mod_raw, SECTION_KEYS["analysis.module"])
+        name = _validate_name(f"[{sec}].name", _as_str(mod_raw, "name", sec))
+        if name in seen_names:
+            raise ConfigError(f"Duplicate [[analysis.module]] name: '{name}'")
+        seen_names.add(name)
+
+        worklib_raw = _as_str(mod_raw, "worklib", sec)
+        worklib = _validate_name(f"[{sec}].worklib", worklib_raw) if worklib_raw else name
+
+        vlog_flists = [
+            _resolve_filelist_path(fl, emu_root, env_table, f"[{sec}].verilog_filelist[{i}]")
+            for i, fl in enumerate(_as_str_list(mod_raw, "verilog_filelist", sec))
+        ]
+        vhdl_flists = [
+            _resolve_filelist_path(fl, emu_root, env_table, f"[{sec}].vhdl_filelist[{i}]")
+            for i, fl in enumerate(_as_str_list(mod_raw, "vhdl_filelist", sec))
+        ]
+        if len(vhdl_flists) > 1:
+            raise ConfigError(
+                f"[{sec}] ('{name}').vhdl_filelist accepts at most 1 filelist per "
+                "[[analysis.module]] (each vhdlcom invocation targets a single "
+                "-work library; define one [[analysis.module]] per VHDL worklib)"
+            )
+        if not vlog_flists and not vhdl_flists:
+            raise ConfigError(
+                f"[{sec}] ('{name}') must specify at least one of verilog_filelist or vhdl_filelist"
+            )
+
+        modules.append(
+            VerdiModule(
+                name=name,
+                worklib=worklib,
+                vhdl_filelists=vhdl_flists,
+                verilog_filelists=vlog_flists,
+                define_list=_expand_nonempty_list(
+                    mod_raw, "define_list", sec, env_table, f"[{sec}].define_list"
+                ),
+                vlog_opts=_expand_nonempty_list(
+                    mod_raw, "vlog_opts", sec, env_table, f"[{sec}].vlog_opts"
+                ),
+                vhdl_opts=_expand_nonempty_list(
+                    mod_raw, "vhdl_opts", sec, env_table, f"[{sec}].vhdl_opts"
+                ),
+            )
+        )
+
+    if not modules:
+        raise ConfigError("[analysis] must define at least one [[analysis.module]]")
+    return max_workers, vlog_opts, vhdl_opts, define_list, modules
+
+
+def load_verdi_inputs(db_arg: str) -> VerdiInputs:
+    """Read, parse, and strictly validate the Verdi-library subset of `database.toml`."""
+    db_path = resolve_db_file(db_arg)
+    try:
+        raw_text = db_path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ConfigError(f"Failed to read config '{db_path}': {exc}") from exc
+    try:
+        raw_root = tomllib.loads(raw_text)
+    except tomllib.TOMLDecodeError as exc:
+        raise ConfigError(f"Failed to parse TOML '{db_path}': {exc}") from exc
+
+    unknown_sections = sorted(set(raw_root.keys()) - ALLOWED_SECTIONS)
+    if unknown_sections:
+        allowed_str = ", ".join(sorted(ALLOWED_SECTIONS))
+        raise ConfigError(
+            f"Unknown top-level section(s): {', '.join(unknown_sections)} (allowed: {allowed_str})"
+        )
+
+    emu_root, env_vars, env_table, setup_scripts, db_name = _load_env_and_database(
+        raw_root, db_path
+    )
+    max_workers, vlog_opts, vhdl_opts, define_list, modules = _parse_analysis(
+        raw_root, emu_root, env_table
+    )
+    return VerdiInputs(
+        db_name=db_name,
+        emu_root=emu_root,
+        env_vars=env_vars,
+        env_table=env_table,
+        setup_scripts=setup_scripts,
+        max_workers=max_workers,
+        vlog_opts=vlog_opts,
+        vhdl_opts=vhdl_opts,
+        define_list=define_list,
+        modules=modules,
+    )
+
+
+def resolve_verdi_workdir(
+    emu_root: Path, comdir: str, db_name: str, env_table: dict[str, str] | None = None
+) -> Path:
+    """Resolve `<comdir>/<database.name>` against `emu_root`."""
+    raw = comdir.strip()
+    if not raw:
+        raise ConfigError("--comdir must not be empty")
+    expanded = _expand_vars(raw, env_table or {"EMU_ROOT": str(emu_root)}, "--comdir").strip()
+    if not expanded:
+        raise ConfigError("--comdir must not expand to empty string")
+    if os.path.isabs(expanded):
+        resolved_comdir = os.path.normpath(expanded)
+    else:
+        resolved_comdir = os.path.normpath(os.path.join(str(emu_root), expanded))
+    return Path(resolved_comdir) / db_name
+
+
+def _quote_tcsh(value: str) -> str:
+    """Quote a literal value for tcsh using single quotes with embedded quote escaping."""
+    return "'" + value.replace("'", "'\\''") + "'"
+
+
+def render_compile_script(
+    inputs: VerdiInputs, module: VerdiModule, language: str, workdir: Path
+) -> str:
+    """Render one tcsh compile script for `vhdlcom` (vhdl) or `vericom` (verilog)."""
+    if language == "vhdl":
+        if not module.vhdl_filelists:
+            raise ToolError(f"Module '{module.name}' has no vhdl_filelist")
+        tool_name = "vhdlcom"
+        define_list: list[str] = []
+        filelists = module.vhdl_filelists
+    elif language == "verilog":
+        if not module.verilog_filelists:
+            raise ToolError(f"Module '{module.name}' has no verilog_filelist")
+        tool_name = "vericom -sv"
+        define_list = [*inputs.define_list, *module.define_list]
+        filelists = module.verilog_filelists
+    else:
+        raise ToolError(f"Unsupported Verdi compile language: '{language}'")
+
+    lines: list[str] = [
+        "#!/usr/bin/env tcsh",
+        f"# Generated by emu_gen_verdi_lib ({tool_name} | db: {inputs.db_name} | "
+        f"module: {module.name} | worklib: {module.worklib})",
+        "",
+        f"setenv EMU_ROOT {_quote_tcsh(str(inputs.emu_root))}",
+    ]
+    if "XE_HOST_FILE" in inputs.env_vars:
+        lines.append("unsetenv XE_HOST")
+    elif "XE_HOST" in inputs.env_vars:
+        lines.append("unsetenv XE_HOST_FILE")
+    for key, val in inputs.env_vars.items():
+        if key != "EMU_ROOT":
+            lines.append(f"setenv {key} {_quote_tcsh(val)}")
+    for script in inputs.setup_scripts:
+        lines.append(f"source {_quote_tcsh(script)}")
+        lines.append("if ( $status != 0 ) exit $status")
+    lines.extend(
+        [
+            f"cd {_quote_tcsh(str(workdir))}",
+            "if ( $status != 0 ) exit $status",
+            "",
+            "mkdir -p verdi_lib",
+            "if ( $status != 0 ) exit $status",
+            "",
+        ]
+    )
+
+    arg_lines = [f"-work {_quote_tcsh(f'verdi_lib/{module.worklib}')}"]
+    for macro in define_list:
+        arg_lines.append(_quote_tcsh(f"+define+{macro}"))
+    for filelist in filelists:
+        arg_lines.append(f"-f {_quote_tcsh(filelist)}")
+    if language == "verilog":
+        arg_lines.append("+max_error_count+1000")
+
+    lines.append(f"{tool_name} \\")
+    for idx, arg_line in enumerate(arg_lines):
+        suffix = " \\" if idx < len(arg_lines) - 1 else ""
+        lines.append(f"  {arg_line}{suffix}")
+    lines.extend(
+        [
+            "set rc = $status",
+            "if ( $rc != 0 ) exit $rc",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def _write_script(path: Path, content: str) -> None:
+    """Write an executable UTF-8/LF tcsh script, failing closed on OSError."""
+    try:
+        with path.open("w", encoding="utf-8", newline="\n") as handle:
+            handle.write(content)
+        path.chmod(0o755)
+    except OSError as exc:
+        raise ToolError(f"Failed to write script '{path}': {exc}") from exc
+
+
+def _prepare_output_dir(workdir: Path) -> Path:
+    """Create workdir and reset `<workdir>/verdi_lib` like Makefile `rm -rf; mkdir`."""
+    verdi_dir = workdir / "verdi_lib"
+    try:
+        workdir.mkdir(parents=True, exist_ok=True)
+        if verdi_dir.is_symlink() or verdi_dir.is_file():
+            verdi_dir.unlink()
+        elif verdi_dir.exists():
+            shutil.rmtree(verdi_dir)
+        verdi_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise ToolError(f"Failed to prepare output directory '{verdi_dir}': {exc}") from exc
+    return verdi_dir
+
+
+def _prepare_compile_jobs(
+    inputs: VerdiInputs, workdir: Path
+) -> tuple[list[list[CompileJob]], list[list[CompileJob]]]:
+    """Render scripts and group VHDL/Verilog jobs by worklib in config order."""
+    phase_groups: dict[str, dict[str, list[CompileJob]]] = {"vhdl": {}, "verilog": {}}
+    for module in inputs.modules:
+        if module.vhdl_filelists:
+            job = CompileJob(
+                module_name=module.name,
+                worklib=module.worklib,
+                language="vhdl",
+                script_path=workdir / f"verdi_lib_{module.name}_vhdl.csh",
+                log_path=workdir / f"verdi_lib_{module.name}_vhdl.run.log",
+            )
+            _write_script(
+                job.script_path,
+                render_compile_script(inputs, module, job.language, workdir),
+            )
+            phase_groups["vhdl"].setdefault(module.worklib, []).append(job)
+        if module.verilog_filelists:
+            job = CompileJob(
+                module_name=module.name,
+                worklib=module.worklib,
+                language="verilog",
+                script_path=workdir / f"verdi_lib_{module.name}_verilog.csh",
+                log_path=workdir / f"verdi_lib_{module.name}_verilog.run.log",
+            )
+            _write_script(
+                job.script_path,
+                render_compile_script(inputs, module, job.language, workdir),
+            )
+            phase_groups["verilog"].setdefault(module.worklib, []).append(job)
+    return (
+        list(phase_groups["vhdl"].values()),
+        list(phase_groups["verilog"].values()),
+    )
+
+
+def _exec_command(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
+    """Execute a generated tcsh script, optionally capturing combined output to a log."""
+    try:
+        if capture_log is not None:
+            capture_log.parent.mkdir(parents=True, exist_ok=True)
+            with capture_log.open("w", encoding="utf-8", newline="\n") as fh:
+                proc = subprocess.run(
+                    cmd, cwd=cwd, stdout=fh, stderr=subprocess.STDOUT, check=False
+                )
+                return proc.returncode
+        proc = subprocess.run(cmd, cwd=cwd, check=False)
+        return proc.returncode
+    except OSError as exc:
+        raise ToolError(f"Failed to execute '{' '.join(cmd)}': {exc}") from exc
+
+
+def _run_one_job(
+    job: CompileJob, workdir: Path, executor: CommandExecutor | None
+) -> CompileResult:
+    """Run one compile job via `tcsh -f <script>` and convert launch errors to a failed result."""
+    active_executor = executor or _exec_command
+    cmd = ["tcsh", "-f", str(job.script_path)]
+    try:
+        returncode = active_executor(cmd, workdir, job.log_path)
+    except (OSError, ToolError) as exc:
+        return CompileResult(job=job, returncode=-1, error=str(exc))
+    return CompileResult(job=job, returncode=returncode)
+
+
+def _run_worklib_group(
+    jobs: list[CompileJob], workdir: Path, executor: CommandExecutor | None
+) -> tuple[list[CompileResult], list[CompileResult]]:
+    """Execute one worklib's jobs serially, stopping on first failure."""
+    results: list[CompileResult] = []
+    failures: list[CompileResult] = []
+    for job in jobs:
+        result = _run_one_job(job, workdir, executor)
+        results.append(result)
+        if result.returncode != 0:
+            failures.append(result)
+            break
+    return results, failures
+
+
+def _run_worklib_groups(
+    groups: list[list[CompileJob]],
+    workdir: Path,
+    max_workers: int,
+    executor: CommandExecutor | None,
+) -> list[CompileResult]:
+    """Execute one phase's worklib groups concurrently (bounded by `max_workers`) and aggregate failures."""
+    if not groups:
+        return []
+    workers = min(max_workers, len(groups))
+    if workers == 1:
+        group_outputs = [_run_worklib_group(group, workdir, executor) for group in groups]
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            group_outputs = list(
+                pool.map(lambda group: _run_worklib_group(group, workdir, executor), groups)
+            )
+
+    results: list[CompileResult] = []
+    failures: list[CompileResult] = []
+    for group_results, group_failures in group_outputs:
+        results.extend(group_results)
+        failures.extend(group_failures)
+    if failures:
+        details = "; ".join(
+            f"{item.job.module_name}/{item.job.language} (worklib={item.job.worklib}) "
+            f"rc={item.returncode} log={item.job.log_path}"
+            + (f" error={item.error}" if item.error else "")
+            for item in failures
+        )
+        raise ToolError(f"{len(failures)} verdi_lib compile job(s) failed: {details}")
+    return results
+
+
+def run_verdi_lib(
+    inputs: VerdiInputs,
+    workdir: Path,
+    *,
+    executor: CommandExecutor | None = None,
+) -> list[CompileResult]:
+    """Reset `verdi_lib`, render tcsh scripts, and run VHDL then Verilog phases."""
+    _prepare_output_dir(workdir)
+    vhdl_groups, verilog_groups = _prepare_compile_jobs(inputs, workdir)
+    results = _run_worklib_groups(vhdl_groups, workdir, inputs.max_workers, executor)
+    results.extend(
+        _run_worklib_groups(verilog_groups, workdir, inputs.max_workers, executor)
+    )
+    return results
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Construct rigid CLI parser for `tools/emu_gen_verdi_lib`."""
+    parser = argparse.ArgumentParser(
+        prog="emu_gen_verdi_lib",
+        description="Generate Synopsys Verdi libraries (verdi_lib) under <comdir>/<db_name>/",
+        allow_abbrev=False,
+    )
+    parser.add_argument("--db", required=True, help="Path to database.toml (.toml optional)")
+    parser.add_argument(
+        "--comdir",
+        required=True,
+        help="Compile root directory (relative paths resolve against [env].emu_root)",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint: validate TOML, generate tcsh scripts, and build `verdi_lib`."""
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        inputs = load_verdi_inputs(args.db)
+        workdir = resolve_verdi_workdir(inputs.emu_root, args.comdir, inputs.db_name, inputs.env_table)
+        results = run_verdi_lib(inputs, workdir)
+    except ConfigError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    except ToolError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    print(f"Generated {len(results)} Verdi library compile job(s)", file=sys.stderr)
+    print(str(workdir / "verdi_lib"))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -304,6 +304,21 @@ def run_analysis_stage(
 
     grouped_tasks: dict[str, list[RunTask]] = {}
     for mod in modules:
+        for field_name, filelists in (
+            ("vhdl_filelist", mod.vhdl_filelist),
+            ("verilog_filelist", mod.verilog_filelist),
+        ):
+            for entry in filelists:
+                if (
+                    not entry
+                    or entry.rstrip() != entry
+                    or entry.endswith(("/", "\\"))
+                    or not (Path(entry).name.endswith(".f") and Path(entry).name != ".f")
+                ):
+                    raise BuildError(
+                        f"Module '{mod.name}'.{field_name} must only contain '*.f' filelist paths "
+                        f"(got '{entry}')"
+                    )
         bucket = grouped_tasks.setdefault(mod.worklib, [])
         if mod.vhdl_filelist:
             if len(mod.vhdl_filelist) > 1:
