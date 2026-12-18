@@ -95,9 +95,17 @@ class TestDeploy(unittest.TestCase):
             smoke_com = root / "smoke_com"
             fake_home = root / "fake_home"
             fake_home.mkdir()
-            # Simulate Rocky 8 ~/.cshrc / ~/.tcshrc that break scripts missing `#!/bin/tcsh -f`
+            # Simulate Rocky 8 ~/.cshrc / ~/.tcshrc that break scripts missing `#!/usr/bin/env -S tcsh -f`
             for rc_name in (".cshrc", ".tcshrc"):
                 (fake_home / rc_name).write_text("set boom = $argv[99]\nshift\n", encoding="utf-8")
+
+            # Simulate invoking deploy.csh from a working directory containing a stale/incompatible kemu_src/
+            poison_cwd = root / "caller_stale_workspace"
+            (poison_cwd / "kemu_src").mkdir(parents=True)
+            (poison_cwd / "kemu_src" / "__init__.py").write_text(
+                'raise RuntimeError("caller CWD kemu_src shadowed deployed prefix")\n',
+                encoding="utf-8",
+            )
 
             pack_res = subprocess.run(
                 [sys.executable, str(_PACK_TOOL), "--out-dir", str(out_dir), "--name", "kemu_e2e"],
@@ -112,7 +120,7 @@ class TestDeploy(unittest.TestCase):
 
             unpacked = unpack_root / "kemu_e2e"
             deploy_env = {**os.environ, "HOME": str(fake_home)}
-            # Invoke deploy.csh directly via its `#!/bin/tcsh -f` shebang with trailing-slash --prefix
+            # Invoke deploy.csh directly via its `#!/usr/bin/env -S tcsh -f` shebang from poison_cwd
             deploy_res = subprocess.run(
                 [
                     str(unpacked / "deploy.csh"),
@@ -121,6 +129,7 @@ class TestDeploy(unittest.TestCase):
                     "--python",
                     sys.executable,
                 ],
+                cwd=poison_cwd,
                 capture_output=True,
                 text=True,
                 env=deploy_env,

@@ -4206,8 +4206,8 @@
       "id": "deploy-pack_main",
       "file": "tools/emu_pack_deploy",
       "symbol": "build_parser() & main()",
-      "start_line": 283,
-      "end_line": 334,
+      "start_line": 287,
+      "end_line": 338,
       "stage": "L5 · 离线部署打包与 Rocky 8 csh 安装 (tools/)",
       "depth": 0,
       "calls": [
@@ -4221,7 +4221,7 @@
       "summary": "离线发布包命令行入口：构造刚性参数解析器（--out-dir / --name / --no-vendor），调用 build_deploy_tarball 产出 .tar.gz。",
       "chunks": [
         {
-          "lines": "283-334",
+          "lines": "287-338",
           "title": "刚性参数解析与打包主流程",
           "what_written": "build_parser(allow_abbrev=False) 定义 --out-dir（默认 dist）、--name（默认 kemu_deploy_<YYMMDDHHMM>）和 --no-vendor；main() 解析路径并调用 build_deploy_tarball，DeployPackError 统一转成 stderr ERROR 并返回退出码 2。",
           "what_does": "一键将 KEMU 运行时、deploy.csh、自测用例及纯 Python jinja2/markupsafe 打成干净的 .tar.gz，可直接拷上无网 Rocky 8 服务器解压部署。",
@@ -4234,7 +4234,7 @@
       "file": "tools/emu_pack_deploy",
       "symbol": "collect_vendor_packages / stage_deploy_tree / build_deploy_tarball",
       "start_line": 1,
-      "end_line": 280,
+      "end_line": 284,
       "stage": "L5 · 离线部署打包与 Rocky 8 csh 安装 (tools/)",
       "depth": 1,
       "calls": [],
@@ -4246,14 +4246,14 @@
       "summary": "离线收集纯 Python 版 jinja2/markupsafe（剔除 .so/__pycache__ 并用 python -I -B 复核）、筛选运行时目录并原子写出 0755/0644 tar.gz。",
       "chunks": [
         {
-          "lines": "1-102",
+          "lines": "1-106",
           "title": "包名校验与离线纯 Python vendor 收集（含 python -I -B 验证）",
-          "what_written": "validate_bundle_name 锁死 [A-Za-z0-9._-]+；collect_vendor_packages 拷贝 jinja2 与 markupsafe 并忽略 __pycache__/*.pyc/*.so，确认 markupsafe/_native.py 存在后，用 python -I -B 隔离验证模板渲染。",
+          "what_written": "validate_bundle_name 锁死 [A-Za-z0-9._-]+；collect_vendor_packages 拷贝 jinja2 与 markupsafe 并忽略 __pycache__/*.pyc/*.so，确认 markupsafe/_native.py 存在后，用 python -I -B 隔离验证模板渲染并显式断言 jinja2.__file__ 与 markupsafe.__file__ 均位于 staged vendor 目录内。",
           "what_does": "保证打进包里的依赖跨 Python 3.11+ 小版本与 Linux 发行版（Ubuntu -> Rocky 8）零二进制 ABI 兼容问题，且绝不残留字节码垃圾。",
           "why_written": "开发机上的 markupsafe/_speedups.*.so 与 Rocky 8 Python ABI 不一定匹配；markupsafe 原生自带纯 Python _native.py，去掉 .so 反而跨平台 100% 稳定。"
         },
         {
-          "lines": "105-280",
+          "lines": "109-284",
           "title": "目录清理筛选、DEPLOY_README 生成与原子写 tar.gz",
           "what_written": "stage_deploy_tree 只复制 deploy.csh、kemu、kemu_src、templates、tools/{emu_gen_computefarm,emu_gen_verdi_lib,emu_scan_log}、examples、全部运行期单测与 vendor/（若存在 README.md 一并复制）；build_deploy_tarball 用 NamedTemporaryFile + _normalize_tarinfo 设 0755/0644 权限再 os.replace。",
           "what_does": "排除 .git/docs/__pycache__/Makefile/TAGS 等非运行期文件，写盘失败绝不留半截压缩包。",
@@ -4282,14 +4282,14 @@
         {
           "lines": "1-126",
           "title": "Shebang -f 防 cshrc 污染、shift 参数解析、tcsh 检查与 Python >= 3.11 探测",
-          "what_written": "首行用 #!/bin/tcsh -f 跳过用户/系统 .cshrc/.tcshrc；用 while ($#argv > 0) + shift + $1 严格解析 --prefix / --python / --skip-test / --help；校验 tcsh 存在、ABS_PREFIX != SCRIPT_DIR，并在未传 --python 时依次探测 python3.12/3.11/3.13/python3 满足 sys.version_info >= (3, 11)。",
+          "what_written": "首行用 #!/usr/bin/env -S tcsh -f 兼容非 /bin/tcsh 环境并跳过用户/系统 .cshrc/.tcshrc；用 while ($#argv > 0) + shift + $1 严格解析 --prefix / --python / --skip-test / --help；校验 tcsh 存在、ABS_PREFIX != SCRIPT_DIR，并探测满足 sys.version_info >= (3, 11) 的 Python 解释器。",
           "what_does": "彻底避免 Rocky 8 ~/.cshrc 操作 argv 引发 'argv: Subscript out of range.'，并在缺少 >=3.11 时立刻提示传入 --python 后返回退出码 2。",
           "why_written": "Rocky 8 环境下的 ~/.cshrc 常会修改/越界读取 $argv；用 #!/bin/tcsh -f + shift 解析可同时消除启动脚本污染与下标越界隐患。"
         },
         {
           "lines": "128-274",
           "title": "幂等清理复制、bin/ 包装脚本、setup_kemu.csh 与安装后全量自测",
-          "what_written": "先清理旧托管子目录再拷贝新版本；在 bin/ 生成显式 exec \"$ABS_PYTHON\" 的 kemu / emu_gen_computefarm / emu_gen_verdi_lib / emu_scan_log 包装脚本；生成 $?PATH 防护的 setup_kemu.csh（含 rehash）；最后在子 shell 中执行全部命令 --help、运行期 unittest 与 --gen-only 冒烟测试。",
+          "what_written": "先清理旧托管子目录再拷贝新版本；在 bin/ 生成带 #!/usr/bin/env -S tcsh -f 与显式 exec \"$ABS_PYTHON\" 的 kemu 及全部 3 个 tools/ 包装脚本；生成 $?PATH 防护的 setup_kemu.csh（含 rehash）；最后在子 shell 中先 cd \"$ABS_PREFIX\" 并启用 Python -P (safe_path) 执行运行期 unittest 与 --gen-only 冒烟测试。",
           "what_does": "免除 Linux 127 字节 shebang 截断风险与用户环境污染，部署完成即可在 Rocky 8 csh 中 source setup_kemu.csh && kemu help 使用。",
           "why_written": "每次重新部署自动清除旧托管目录下的陈旧文件（idempotent redeploy），并用子 shell setenv PYTHONPATH 运行自测以保持调用者当前 shell 干净。"
         }
@@ -4300,7 +4300,7 @@
       "file": "tests/test_deploy.py",
       "symbol": "TestDeploy 离线打包与 tcsh 端到端部署测试",
       "start_line": 1,
-      "end_line": 258,
+      "end_line": 267,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 0,
       "calls": [
@@ -4322,9 +4322,9 @@
           "why_written": "避免把本地二进制 .so 或开发临时文件打进服务器压缩包。"
         },
         {
-          "lines": "88-258",
+          "lines": "88-267",
           "title": "恶意 ~/.cshrc 直跑 Shebang 端到端安装、setup_kemu.csh、python -I 与错误/幂等测试",
-          "what_written": "构造含越界 $argv[99] 的恶意 .cshrc/.tcshrc，解压包后直接通过 #!/bin/tcsh -f shebang 执行 deploy.csh（含尾部斜杠 --prefix）与 bin/kemu help；新起 tcsh source setup_kemu.csh 验证 build --gen-only；用 python -I 验证 vendor；最后测错误参数与覆盖重装。",
+          "what_written": "构造含越界 $argv[99] 的恶意 .cshrc/.tcshrc 与含毒化 kemu_src/__init__.py 的干扰当前工作目录（poison_cwd），解压后直接通过 #!/usr/bin/env -S tcsh -f shebang 在 poison_cwd 下执行 deploy.csh 安装自测与 bin/kemu help；新起 tcsh source setup_kemu.csh 验证全部命令与 build --gen-only；用 python -I 验证 vendor；最后测错误参数与幂等覆盖重装。",
           "what_does": "真实复现 Rocky 8 复杂 .cshrc 环境，确保 deploy.csh 与 bin/ 包装脚本绝不因外部启动脚本报错，并守住全部边界退出码。",
           "why_written": "直接用 shebang 拉起脚本（而非手写传 -f）才能真实测出 Rocky 8 环境下 #!/bin/tcsh -f 是否真正生效。"
         }
@@ -5042,14 +5042,14 @@
     {
       "suite": "tests/test_deploy.py",
       "name": "test_deploy_csh_end_to_end_unpack_install_and_selftest",
-      "lines": "88-185",
+      "lines": "88-194",
       "scenario": "解压 tar.gz 后用真实 tcsh 执行 deploy.csh 安装、加载 setup_kemu.csh 并跑 build --gen-only",
       "expected": "安装自测全通过，source setup_kemu.csh 可直接调用 kemu，且 python -I 可从 vendor 加载依赖"
     },
     {
       "suite": "tests/test_deploy.py",
       "name": "test_deploy_csh_cli_errors_and_redeploy_idempotency",
-      "lines": "187-254",
+      "lines": "196-263",
       "scenario": "测试 deploy.csh --help、缺 --prefix/未知选项/自覆写/坏 python 报错，以及向已安装目录覆盖重部署",
       "expected": "--help 返回 0，4 种错误场景返回 2，覆盖重部署自动清除托管目录下的陈旧文件"
     }

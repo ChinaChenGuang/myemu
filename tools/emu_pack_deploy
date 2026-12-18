@@ -82,11 +82,15 @@ def collect_vendor_packages(staging_vendor_dir: Path) -> list[str]:
     if not (staging_vendor_dir / "markupsafe" / "_native.py").is_file():
         raise DeployPackError("Pure-Python fallback 'markupsafe/_native.py' is missing from vendor tree")
 
-    # Verify the pure-Python vendor directory works under isolated mode (-I) with no site-packages.
+    # Verify the pure-Python vendor directory works under isolated mode (-I) and loads from staged vendor/.
+    resolved_vendor = str(staging_vendor_dir.resolve())
     verify_code = (
-        "import sys; "
-        f"sys.path.insert(0, {str(staging_vendor_dir)!r}); "
+        "import sys; from pathlib import Path; "
+        f"vdir = Path({resolved_vendor!r}).resolve(); "
+        "sys.path.insert(0, str(vdir)); "
         "import jinja2, markupsafe; "
+        "assert Path(jinja2.__file__).resolve().is_relative_to(vdir), jinja2.__file__; "
+        "assert Path(markupsafe.__file__).resolve().is_relative_to(vdir), markupsafe.__file__; "
         "assert jinja2.Template('{{ x }}').render(x='ok') == 'ok'"
     )
     res = subprocess.run(

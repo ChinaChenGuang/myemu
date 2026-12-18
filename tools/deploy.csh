@@ -1,4 +1,4 @@
-#!/bin/tcsh -f
+#!/usr/bin/env -S tcsh -f
 # Rootless deployment script for KEMU on Rocky 8 (csh/tcsh).
 # Installs runtime sources, templates, tools, vendored dependencies, and wrappers
 # into --prefix, emits setup_kemu.csh, and optionally runs post-deploy tests.
@@ -182,7 +182,7 @@ mkdir -p "$ABS_PREFIX/bin"
 if ( $status != 0 ) exit 1
 
 cat << EOF > "$ABS_PREFIX/bin/kemu"
-#!/bin/tcsh -f
+#!/usr/bin/env -S tcsh -f
 exec "${ABS_PYTHON}" "${ABS_PREFIX}/kemu" \$argv:q
 EOF
 if ( $status != 0 ) exit 1
@@ -191,7 +191,7 @@ if ( $status != 0 ) exit 1
 
 foreach tool_name ( emu_gen_computefarm emu_gen_verdi_lib emu_scan_log )
     cat << EOF > "$ABS_PREFIX/bin/$tool_name"
-#!/bin/tcsh -f
+#!/usr/bin/env -S tcsh -f
 exec "${ABS_PYTHON}" "${ABS_PREFIX}/tools/${tool_name}" \$argv:q
 EOF
     if ( $status != 0 ) exit 1
@@ -239,11 +239,11 @@ if ( $SKIP_TEST == 0 ) then
         endif
     end
 
-    # Isolate PYTHONPATH inside a subshell so deployed runtime tests load bundled deps cleanly
+    # Switch to $ABS_PREFIX and enable Python -P (safe_path) in a subshell so caller CWD cannot shadow kemu_src
     if ( -d "$ABS_PREFIX/vendor" ) then
-        ( setenv PYTHONPATH "${ABS_PREFIX}:${ABS_PREFIX}/vendor"; "$ABS_PYTHON" -m unittest discover -s "$ABS_PREFIX/tests" -v )
+        ( cd "$ABS_PREFIX" && setenv PYTHONPATH "${ABS_PREFIX}:${ABS_PREFIX}/vendor" && "$ABS_PYTHON" -P -m unittest discover -s "$ABS_PREFIX/tests" -v )
     else
-        ( setenv PYTHONPATH "${ABS_PREFIX}"; "$ABS_PYTHON" -m unittest discover -s "$ABS_PREFIX/tests" -v )
+        ( cd "$ABS_PREFIX" && setenv PYTHONPATH "${ABS_PREFIX}" && "$ABS_PYTHON" -P -m unittest discover -s "$ABS_PREFIX/tests" -v )
     endif
     if ( $status != 0 ) then
         echo "ERROR: Deployed unit tests failed"
