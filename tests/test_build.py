@@ -116,6 +116,7 @@ class TestBuild(unittest.TestCase):
             cfg = _make_cfg(
                 root,
                 clocks_qel=str(root / "clocks.qel"),
+                vars_dict={"IXCOM_HOME": "/opt/cadence/wxe", "MMP_HOME": "/opt/cadence/mmp"},
                 modules=[
                     AnalysisModule(
                         name="ip_vhdl",
@@ -155,14 +156,36 @@ class TestBuild(unittest.TestCase):
             v2_text = (workdir / "analysis_ip_vlog2_vlan.csh").read_text(encoding="utf-8")
             self.assertNotIn("./ixcom_clks.sv", v1_text)
             self.assertNotIn("./ixcom_clks.sv", v2_text)
+            self.assertIn('-v "${IXCOM_HOME}/share/etc/ixcom/IXCclkgen.sv" \\', v1_text)
+            self.assertIn('-v "${MMP_HOME}/utils/cdn_mmp_utils/sv/cdn_mmp_utils.sv" \\', v1_text)
 
             clk_vlan_text = (workdir / "analysis_ixcom_clks_vlan.csh").read_text(encoding="utf-8")
             self.assertIn("-work ixcom_clks", clk_vlan_text)
+            self.assertIn('-v "${IXCOM_HOME}/share/etc/ixcom/IXCclkgen.sv" \\', clk_vlan_text)
+            self.assertIn('-v "${MMP_HOME}/utils/cdn_mmp_utils/sv/cdn_mmp_utils.sv" \\', clk_vlan_text)
             self.assertIn("-vtimescale 1ps/1ps", clk_vlan_text)
             self.assertIn("+define+PALLADIUM", clk_vlan_text)
-            self.assertIn("./ixcom_clks.sv", clk_vlan_text)
+            self.assertIn("'./ixcom_clks.sv'", clk_vlan_text)
             self.assertNotIn("-f ", clk_vlan_text)
             self.assertTrue(all(p.exists() for p in generated))
+
+            # Verify real `tcsh -f` expands ${IXCOM_HOME} and ${MMP_HOME} and passes clean argv to vlan
+            fake_bin = root / "fake_bin"
+            fake_bin.mkdir()
+            captured_args = root / "vlan_argv.txt"
+            fake_vlan = fake_bin / "vlan"
+            fake_vlan.write_text(
+                f"#!/usr/bin/env python3\nimport pathlib, sys\npathlib.Path({str(captured_args)!r}).write_text('\\n'.join(sys.argv[1:]), encoding='utf-8')\n",
+                encoding="utf-8",
+            )
+            fake_vlan.chmod(0o755)
+            from kemu_src.runner import run_script
+            with unittest.mock.patch.dict(os.environ, {"PATH": f"{fake_bin}:{os.environ.get('PATH', '')}"}):
+                run_script(workdir / "analysis_ixcom_clks_vlan.csh", cfg.env, cwd=workdir)
+            argv_lines = captured_args.read_text(encoding="utf-8").splitlines()
+            self.assertIn("/opt/cadence/wxe/share/etc/ixcom/IXCclkgen.sv", argv_lines)
+            self.assertIn("/opt/cadence/mmp/utils/cdn_mmp_utils/sv/cdn_mmp_utils.sv", argv_lines)
+            self.assertEqual(argv_lines[-1], "./ixcom_clks.sv")
 
     def test_analysis_stage_clocks_qel_supports_vhdl_only_and_rejects_reserved_name(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
