@@ -811,6 +811,7 @@ function renderTestsPage() {{
     "tests/test_render.py": "tests/test_render.py — M2 Jinja2 契约校验与严格渲染测试",
     "tests/test_runner.py": "tests/test_runner.py — M2 tcsh 执行、并发与 LSF 调度测试",
     "tests/test_build.py": "tests/test_build.py — M3 构建编排、时钟独立库与 CLI 集成测试",
+    "tests/test_deploy.py": "tests/test_deploy.py — Rocky 8 csh 离线部署打包与 tcsh 端到端测试",
     "tests/test_build_dict.py": "tests/test_build_dict.py — 离线知识字典构建与边界测试",
   }};
   const suiteOrder = [];
