@@ -50,7 +50,7 @@ SHELL_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bSubscript out of range\."), "TCSH: Subscript out of range"),
 )
 PREFIX_ERROR_RE = re.compile(
-    r"^\s*(?:\*{2,3}\s*|(?:[A-Za-z0-9_.-]+):\s+)?(ERROR|FATAL|Error|Fatal)\s*:"
+    r"^\s*(?:\*{2,3}\s*|(?:[A-Za-z0-9_.-]+):\s+)?(ERROR|FATAL|Error|Fatal)(?:\s*:|!)"
 )
 
 

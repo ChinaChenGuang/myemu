@@ -61,6 +61,14 @@ class TestEmuScanLog(unittest.TestCase):
             ("FATAL: 0 connections lost", "FATAL:"),
             ("ERROR: 0 - file missing", "ERROR:"),
             ("ERROR: 0x1F bad opcode", "ERROR:"),
+            (
+                "Error! File/Directory (/pld_local/filelists/clocks.f) specified in option '-f' "
+                "does not exist or is not accessible",
+                "ERROR:",
+            ),
+            ("Fatal! Cannot allocate hardware board", "FATAL:"),
+            ("vlan: ERROR! syntax error in filelist", "ERROR:"),
+            ("*** FATAL! simulation terminated", "FATAL:"),
         ]
         for line, expected_code in matched_cases:
             with self.subTest(line=line):
@@ -86,6 +94,8 @@ class TestEmuScanLog(unittest.TestCase):
             "# define FATAL 1",
             "routine ended without FATAL",
             "INFO: 0 errors without FATAL",
+            "INFO: check Error! handling in docs",
+            'echo "Error! fake error"',
         ]
         for line in ignored_cases:
             with self.subTest(ignored=line):
