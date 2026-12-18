@@ -8,7 +8,7 @@
 CLI 参数 + database.toml -> Python 解析与严格校验 -> Jinja2 渲染 xxx.csh / xxx.tcl / libmap.rc -> 执行（支持多线程 / 可选 LSF）
 ```
 
-*(注：`computeFarm.json` 生成（`tools/emu_gen_computefarm`）、`clocks.qel` 生成（`tools/emu_gen_clocks`，解析 DE CRG 时钟表格）与 Verdi Lib 库生成（`tools/emu_gen_verdi_lib`，`vhdlcom`/`vericom`）拆分为独立专属脚本工具，共用同一份 `database.toml` 配置，保持 `kemu` 核心简洁；DE 交付干净可编译的 filelist，由 `[[analysis.module]]` 直接消费，不再在 `kemu` 内做 filelist 清洗。)*
+*(注：`computeFarm.json` 生成（`tools/emu_gen_computefarm`）、`clocks.qel` 生成（`tools/emu_gen_clocks`，待 DE CRG 时钟表格输入）、Verdi Lib 库生成（`tools/emu_gen_verdi_lib`，`vhdlcom`/`vericom`）与错误日志快速提取（`tools/emu_scan_log`）拆分为独立专属脚本工具，保持 `kemu` 核心简洁；DE 交付干净可编译的 `*.f` filelist，由 `[[analysis.module]]` 直接消费，不再在 `kemu` 内做 filelist 清洗。)*
 
 **开发原则**：
 1. **宁可死板也不留冗余写法**：CLI 与配置规范保持严格单一，不引入兼容别名、兜底分支或双形态写法；核心定位是简单可维护的模板渲染与可执行脚本调度工具，而不是“灵活”的通用框架。
@@ -28,7 +28,7 @@ CLI 参数 + database.toml -> Python 解析与严格校验 -> Jinja2 渲染 xxx.
 5. **发起 PR 并请求协作者 Review**：向 `main` 发起 Pull Request，指定协作者 Review；跑通单元测试并等待对方明确 Approve 同意后再 Merge（有评审意见则在原 PR 分支继续修改推送）。
 6. **合并与清理**：Merge 到 `main` 后删除远程分支与本地分支（`git push origin --delete <分支名>`、`git switch main && git pull origin main --prune && git branch -d <分支名>`）；推荐在 GitHub 仓库设置开启 *Automatically delete head branches* 自动删除已合并的远程分支。
 7. **运行环境隔离**：实际跑 Palladium 项目的目录固定在稳定 tag / commit（如 `v0.1`），与日常开发分支分离，避免开发改动打断正在运行的环境。
-8. **当前阶段说明**：已完成 M0 规范与模板对齐（[TOML_SPEC.md](./TOML_SPEC.md)、[TEMPLATE_SPEC.md](./TEMPLATE_SPEC.md) 与 `templates/ixcom/` 12 个模板已合入 `main`）；本规划同步合并后即按 M1–M7 里程碑启动编码。
+8. **当前阶段说明**：M0–M6 以及 M7 的 `tools/emu_gen_computefarm`、`tools/emu_gen_verdi_lib`、`tools/emu_scan_log` 与离线知识字典 `docs/` 均已开发完成并合入 `main`（全量 `unittest` 通过）；`tools/emu_gen_clocks` 待 DE CRG 时钟表格格式就绪后实现（Issue #16），当前进入 Rocky 8 真机实测验证阶段。
 
 ---
 
@@ -42,7 +42,7 @@ CLI 参数 + database.toml -> Python 解析与严格校验 -> Jinja2 渲染 xxx.
   - **SA 软件编译**：独立阶段（`xrun_comp.csh.j2`），基础骨架为 `xrun -64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib`，项目级参数（如 `-dpi`、软件 TB/AVIP 顶层 `-top <sw_top>`、AVIP `.sv` 源文件）经 `[xrun].opts` 透传（`compileIXCOM.pdf` P85–P88, P155），与硬件编译 `ixcom` 解耦；
   - **Verdi Lib 库**：由 `tools/emu_gen_verdi_lib` 独立工具生成（`vhdlcom` 编译 VHDL、`vericom` 编译 Verilog），编译阶段并行调用；
   - **仿真**：`xeDebug -xmlibdirname hw_lib ... --input run.tcl`（`xecmdref.pdf` P243–P249、`DebuggingDesigns.pdf` P15, P26–P28, P49–P50、`compileIXCOM.pdf` P92、`emulator.pdf` P13–P15）。
-- **严格环境隔离**：Python 侧绝不读取外部 `os.environ`；路径锚点来自 `[env].emu_root`（相对路径自动挂到 `emu_root` 下，支持 `../`），TOML 变量引用严格只认 `${VAR}`（拒绝裸 `$VAR`）；生成的脚本采用 `#!/usr/bin/env tcsh` + `setenv` + `source` + 显式 `$status` 检查。
+- **严格环境隔离**：Python 侧绝不读取外部 `os.environ`；路径锚点来自 `[env].emu_root`（相对路径自动挂到 `emu_root` 下，支持 `../`），TOML 变量引用严格只认 `${VAR}`（拒绝裸 `$VAR`）；生成的脚本采用 `#!/usr/bin/env tcsh` + `setenv` + `source`（显式 `$status` 检查）并通过 `tcsh -f` 执行以跳过个人 `~/.cshrc`。
 - **调度方式**：LSF 参数仅在 `[env]` 全局配置一套（`bsub` / `queues` / `bsub_opts`）；提供 `--gen-only` 选项仅渲染脚本而不执行。
 
 ---
@@ -53,6 +53,7 @@ CLI 参数 + database.toml -> Python 解析与严格校验 -> Jinja2 渲染 xxx.
 KEMU/
 ├── kemu                        # 可执行入口脚本（chmod +x，可直接 ./kemu 或加入 PATH）
 ├── pyproject.toml              # 精简项目配置（Python >= 3.11, 仅依赖 jinja2, console_scripts = kemu）
+├── README.md                   # 快速上手、4 个核心子命令与 tools/ 工具速查手册
 ├── GEMINI.md                   # 工作区强约束规则（WXE 25.08 官方手册核验 + tcsh/隔离/极简接口约定）
 ├── PLAN.md                     # 项目规划与协作约束
 ├── TOML_SPEC.md                # database.toml 规范（8-Section IXCOM 统一流）
@@ -62,8 +63,8 @@ KEMU/
 │   ├── cli.py                  # 命令行入口：help / build / sim / release
 │   ├── db_config.py            # 读取与严格校验 database.toml，基于 [env].emu_root 与 [env.vars] 解析路径
 │   ├── render.py               # Jinja2 模板加载与渲染（StrictUndefined）
-│   ├── runner.py               # tcsh 脚本执行、多线程并发与全局 LSF 调度
-│   ├── build.py                # build：analysis / ixcom / xrun / all
+│   ├── runner.py               # tcsh -f 脚本执行与全局 LSF 调度
+│   ├── build.py                # build：analysis / ixcom / xrun / all / 逗号分隔多阶段
 │   ├── sim.py                  # sim：run.tcl 与 sim.csh 生成与执行
 │   └── release.py              # release：tar 打包与 DB 单层时间戳目录发布
 ├── templates/                  # Jinja2 模板（共 13 个，严格对齐 WXE 25.08）
@@ -82,10 +83,15 @@ KEMU/
 │       ├── stubConfig.j2       # instanceStub 纯文本 RTL 层次路径（每行一个点分路径，供 ixcom -instanceStubFile 使用）
 │       ├── sim.csh.j2
 │       └── run.tcl.j2
-├── tools/                      # 解耦的独立专属脚本工具（一次性/CRG/集群产物，不写模板，共用 database.toml）
-│   ├── emu_gen_computefarm     # 独立 computeFarm.json 生成脚本
-│   ├── emu_gen_clocks          # 解析 DE 时钟表格生成 clocks.qel
-│   └── emu_gen_verdi_lib       # 并行生成 Verdi Lib 库（vhdlcom / vericom）
+├── tools/                      # 解耦的独立专属脚本工具（不写模板，保持 kemu_src 精简）
+│   ├── emu_gen_computefarm     # LSF 队列实时探测并生成 computeFarm.json
+│   ├── emu_gen_clocks          # 解析 DE CRG 时钟表格生成 clocks.qel（待 CRG 表格，Issue #16）
+│   ├── emu_gen_verdi_lib       # 两阶段并行生成 Verdi Lib 库（vhdlcom -> vericom）
+│   └── emu_scan_log            # 流式扫描编译/仿真日志提取高信噪比错误摘要
+├── docs/                       # 离线单文件交互式代码与规范字典
+│   ├── build_dict.py           # AST 行号/单测同步校验与单文件 HTML 构建器
+│   ├── review_entries.json     # 逐函数/逐测试解析条目知识库
+│   └── kemu_dictionary.html    # 生成的离线交互字典产物
 ├── examples/                   # IXCOM 统一流示例配置（文件名主干与 [database].name 对齐）
 │   └── ixcom_database.toml    # 示例配置：[database].name = 'ixcom_database'
 └── tests/                      # 单元测试（不依赖真实 Palladium 环境即可运行）
@@ -118,8 +124,9 @@ KEMU/
     - `all`：顺序执行 `analysis` -> `ixcom` -> `xrun`。
 
 ### 5.3 `kemu sim`
-- `kemu sim --db <db_name> --db-path <path> --simdir <path> --session <session_name> [--gen-only]`
-  - 渲染 `run.tcl`（按 `--db-path`、`--session` 与激活机台 `emu_host` 固定以 `debug <db_path> -session <session_name>` / `host <emu_host>` 建立 SA 调试会话与主机上下文；`session_name` 约定为 `<username>_session_<MMDDHHMMSS>`，M4 用 `pwd.getpwuid(os.getuid()).pw_name` 获取用户名，不读外部 `os.environ`；`debug -session` 会创建 `<session_name>.session/` 并切换当前目录，在 `host` 之后按需原样渲染 `[sim].runtime_options` 固定 Runtime 配置行，再按需加载绝对路径的 `[sim].tdf_file` 与 `[sim].tcl_file`）与 `sim.csh`（注入 `XE_HOST` / `XE_HOST_FILE` 与可选 `DBE_HOST`，运行 `xeDebug -xmlibdirname hw_lib <[sim].opts> --input run.tcl`；`--db-path` 用于前置检查 `<db_path>/hw_lib` 并传给 `run.tcl`，运行目录需自行提供 `hw_lib`）。
+- `kemu sim --db <db_name> --db-path <path> --simdir <path> --session <session_dir> [--gen-only]`
+  - CLI `--session <session_dir>` 决定外层仿真工作目录 `<simdir>/<session_dir>/`（与 LSF 作业名后缀）；`sim.py` 同时通过 `pwd.getpwuid(os.getuid()).pw_name`（不读外部 `os.environ`）自动生成内层调试会话名 `session_name = <username>_session_<MMDDHHMMSS>`。
+  - 在 `<simdir>/<session_dir>/` 下渲染 `run.tcl`（固定先执行 `debug "<db_path>" -session <session_name>` 与 `host <emu_host>` 建立 SA 调试会话与主机上下文，`debug -session` 会在该运行目录下创建 `<session_name>.session/` 并切换当前目录；在 `host` 之后按需原样渲染 `[sim].runtime_options`，再按需加载绝对路径的 `[sim].tdf_file` 与 `[sim].tcl_file`）与 `sim.csh`（注入 `XE_HOST` / `XE_HOST_FILE` 与可选 `DBE_HOST`，检查 `<db_path>/hw_lib` 存在后在运行目录自动建立/更新 `./hw_lib -> <db_path>/hw_lib` 软链，最后运行 `xeDebug -xmlibdirname hw_lib <[sim].opts> --input run.tcl`）。
 
 ### 5.4 `kemu release`
 - `kemu release --db <db_name> --comdir <path> --type <tar|DB>`
@@ -134,13 +141,13 @@ KEMU/
 | 阶段           | 任务                                                                                                                                               | 验证方式                                                                            |
 |----------------|----------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------|
 | **M0（已完成）** | 对齐团队协作规则、`PLAN.md`、`TOML_SPEC.md`（8-Section 基线）与 `TEMPLATE_SPEC.md`（13 个模板），清理独立 ICE 残留 | PR #1/#2/#4/#5/#7 已合并，`13/13` 模板 AST 与 `StrictUndefined` 校验通过 |
-| **M1（下一阶段）** | 重建精简骨架、`cli.py`（仅 `help` / `build` / `sim` / `release`，无二级模式，仅 `--db`）与 `db_config.py`（8-Section IXCOM 基线与严格校验） | 运行 `kemu help`、单元测试覆盖全部配置校验规则 |
-| **M2**         | 实现 `render.py`（Jinja2 `StrictUndefined`，100% 对齐 `TEMPLATE_SPEC.md` 契约与 AST 校验）与 `runner.py`（`tcsh`、并发、全局 `[env]` LSF 调度、`--gen-only`） | 单元测试 AST 契约、并发执行、LSF 命令拼接、失败捕获与 `--gen-only` 模式 |
-| **M3**         | 实现 `build.py`（`libmap.rc`、`ixclkgen`、`vlan`/`vhan`、`compilerOptions`/`tieNet`/`keepNet`/`stubConfig`、`ixcom` 单次编译与 `xrun_comp.csh.j2`） | 在临时 `EMU_ROOT` 下验证 `analysis` / `ixcom` / `xrun` / `all` 渲染与执行 |
-| **M4**         | 实现 `sim.py`（`--db-path`/`--simdir`/`--session`、`run.tcl`、`sim.csh`、`xeDebug -xmlibdirname hw_lib --input run.tcl`，按 `<username>_session_<MMDDHHMMSS>` 生成 `session_name`，并按 `--db-path` 在运行目录准备 `hw_lib` 等软链） | 验证多编译目录切换仿真、日志归集与 `run.tcl` / `sim.csh` 生成 |
-| **M5**         | 实现 `release.py`（`tar` 与 `DB` 单层时间戳目录） | 验证 tar 包内容完整性、DB 目录命名与缺失文件校验 |
-| **M6**         | 编写完整单元测试 `tests/`、维护 IXCOM 示例配置与精简 `README.md` | 运行 `unittest` 全量通过 |
-| **M7**         | 实现 `tools/` 下的三个独立专属脚本工具（`tools/emu_gen_computefarm`、`tools/emu_gen_clocks`、`tools/emu_gen_verdi_lib`）及单元测试 | 在临时 `EMU_ROOT` 下验证 `computeFarm.json`、`clocks.qel` 及 `verdi_lib` 生成结果 |
+| **M1（已完成）** | 重建精简骨架、`cli.py`（仅 `help` / `build` / `sim` / `release`，无二级模式，仅 `--db`）与 `db_config.py`（8-Section IXCOM 基线与严格校验） | `kemu help` 与配置校验全覆盖单元测试通过 |
+| **M2（已完成）** | 实现 `render.py`（Jinja2 `StrictUndefined`，100% 对齐 `TEMPLATE_SPEC.md` 契约与 AST 校验）与 `runner.py`（`tcsh -f`、全局 `[env]` LSF 调度、`--gen-only`） | AST 契约、LSF 命令拼接、失败日志提示与 `--gen-only` 单元测试通过 |
+| **M3（已完成）** | 实现 `build.py`（`libmap.rc`、`ixclkgen` 独立时钟库、`vlan`/`vhan` 按 `worklib` 并发、`compilerOptions`/`tieNet`/`keepNet`/`stubConfig`、`ixcom` 单次编译、`xrun_comp.csh.j2` 及逗号分隔多阶段 `--act`） | 单阶段、`all` 与多阶段顺序编排及错误隔离单元测试通过 |
+| **M4（已完成）** | 实现 `sim.py`（`--db-path`/`--simdir`/`--session`、`run.tcl`、`sim.csh` 自动准备 `./hw_lib` 软链、`xeDebug -xmlibdirname hw_lib --input run.tcl` 与 `<username>_session_<MMDDHHMMSS>` 会话归集） | 多编译目录切换仿真、软链建立与 `run.tcl` / `sim.csh` 单元测试通过 |
+| **M5（已完成）** | 实现 `release.py`（`tar` 与 `DB` 单层时间戳目录原子输出） | tar 包内容完整性、DB 目录命名、符号链接不越界与缺失文件校验通过 |
+| **M6（已完成）** | 完善全套离线单元测试 `tests/`、IXCOM 示例配置、离线知识字典 `docs/` 与精简 `README.md` | `unittest` 全量通过，`docs/build_dict.py` 零偏差生成字典 |
+| **M7（进行中）** | 实现 `tools/` 独立专属脚本工具：`emu_gen_computefarm`（已完成）、`emu_gen_verdi_lib`（已完成）、`emu_scan_log`（已完成）、`emu_gen_clocks`（待 DE CRG 时钟表格，Issue #16） | 已完成工具均配备独立离线单测，当前进入 Rocky 8 真机实测验证 |
 
 ---
 

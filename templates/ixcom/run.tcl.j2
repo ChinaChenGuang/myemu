@@ -9,7 +9,7 @@
 # Auto-generated IXCOM (SA) simulation script for {{ db_name }}
 
 # Establish SA debug session and emulator host context (xeDebug does not imply these)
-debug {{ db_path }} -session {{ session_name }}
+debug "{{ db_path }}" -session {{ session_name }}
 host {{ emu_host }}
 {% if runtime_options %}
 

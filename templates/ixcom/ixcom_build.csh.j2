@@ -7,6 +7,11 @@
 mkdir -p ./WORK
 if ( $status != 0 ) exit $status
 
+if ( ! -f "{{ libmaprc | default('libmap.rc', true) }}" ) then
+    echo "ERROR: {{ libmaprc | default('libmap.rc', true) }} not found; ensure build --act analysis ran first"
+    exit 1
+endif
+
 {% if et3confg %}
 unsetenv XE_HOST
 setenv XE_HOST_FILE '{{ et3confg }}'

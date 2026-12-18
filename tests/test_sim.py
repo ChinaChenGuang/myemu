@@ -189,7 +189,7 @@ class TestSim(unittest.TestCase):
 
             self.assertEqual(len(calls), 1)
             cmd, cwd, capture_log = calls[0]
-            self.assertEqual(cmd, ["tcsh", str(workdir / "sim.csh")])
+            self.assertEqual(cmd, ["tcsh", "-f", str(workdir / "sim.csh")])
             self.assertEqual(cwd, workdir)
             self.assertEqual(capture_log, workdir / "sim.run.log")
 
@@ -210,6 +210,7 @@ class TestSim(unittest.TestCase):
                 f'echo "ERROR: IXCOM snapshot directory not found: {db_path}/hw_lib"',
                 sim_text,
             )
+            self.assertIn(f'ln -snf "{db_path}/hw_lib" ./hw_lib', sim_text)
             self.assertIn("xeDebug \\\n  -xmlibdirname hw_lib \\", sim_text)
             self.assertIn("  -gui \\", sim_text)
             self.assertIn("  -sv_lib simv \\", sim_text)
@@ -223,7 +224,7 @@ class TestSim(unittest.TestCase):
             run_tcl_text = (workdir / "run.tcl").read_text(encoding="utf-8")
             self.assertIn("Auto-generated IXCOM (SA) simulation script for sim_db", run_tcl_text)
             self.assertIn(
-                f"debug {db_path} -session chen_session_1216190342\nhost emu_host_1\n",
+                f'debug "{db_path}" -session chen_session_1216190342\nhost emu_host_1\n',
                 run_tcl_text,
             )
             self.assertIn("xeset allowExtraForcing warn", run_tcl_text)
@@ -284,7 +285,7 @@ class TestSim(unittest.TestCase):
             self.assertIn("--input run.tcl", sim_text)
             run_tcl_text = (summary.generated_files[0]).read_text(encoding="utf-8")
             self.assertIn(
-                f"debug {root}/db -session chen_session_1216190342\nhost emu_host_1\n",
+                f'debug "{root}/db" -session chen_session_1216190342\nhost emu_host_1\n',
                 run_tcl_text,
             )
             self.assertNotIn("Fixed runtime options", run_tcl_text)
@@ -404,7 +405,7 @@ class TestSim(unittest.TestCase):
             self.assertTrue((workdir / "sim.csh").is_file())
             self.assertTrue(os.access(workdir / "sim.csh", os.X_OK))
             cli_run_tcl = (workdir / "run.tcl").read_text(encoding="utf-8")
-            self.assertIn(f"debug {root}/com/sim_cli_db -session ", cli_run_tcl)
+            self.assertIn(f'debug "{root}/com/sim_cli_db" -session ', cli_run_tcl)
             self.assertIn("host emu1", cli_run_tcl)
             self.assertIn("run -swap", cli_run_tcl)
             cli_sim_csh = (workdir / "sim.csh").read_text(encoding="utf-8")
@@ -450,6 +451,49 @@ class TestSim(unittest.TestCase):
                     )
             self.assertEqual(rc_run, 1)
             self.assertIn("ERROR: boom", err_run.getvalue())
+
+    def test_sim_csh_real_tcsh_hw_lib_symlink_and_real_dir_preservation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fake_bin = root / "fake_bin"
+            fake_bin.mkdir()
+            fake_xedebug = fake_bin / "xeDebug"
+            fake_xedebug.write_text(
+                "#!/usr/bin/env tcsh\nif ( ! -d ./hw_lib ) exit 31\necho xedebug_ok\nexit 0\n",
+                encoding="utf-8",
+            )
+            fake_xedebug.chmod(0o755)
+            setup_csh = root / "setup.csh"
+            setup_csh.write_text(
+                f'setenv PATH "{fake_bin}:$PATH"\n',
+                encoding="utf-8",
+            )
+
+            db1 = root / "com" / "db1"
+            (db1 / "hw_lib").mkdir(parents=True)
+            db2 = root / "com" / "db2"
+            (db2 / "hw_lib").mkdir(parents=True)
+
+            cfg = _make_cfg(root, setup_scripts=[str(setup_csh)])
+            # 1) Fresh session directory: creates ./hw_lib -> db1/hw_lib
+            s1 = run_sim(cfg, str(db1), "runs", "s_fresh")
+            link_path = s1.workdir / "hw_lib"
+            self.assertTrue(link_path.is_symlink())
+            self.assertEqual(link_path.resolve(), (db1 / "hw_lib").resolve())
+
+            # 2) Re-running same session against db2: updates existing ./hw_lib symlink
+            s2 = run_sim(cfg, str(db2), "runs", "s_fresh")
+            self.assertTrue((s2.workdir / "hw_lib").is_symlink())
+            self.assertEqual((s2.workdir / "hw_lib").resolve(), (db2 / "hw_lib").resolve())
+
+            # 3) Existing real ./hw_lib directory in session: preserved untouched
+            real_hw = root / "runs" / "s_real" / "hw_lib"
+            real_hw.mkdir(parents=True)
+            marker = real_hw / "keep.txt"
+            marker.write_text("local_copy\n", encoding="utf-8")
+            run_sim(cfg, str(db1), "runs", "s_real")
+            self.assertFalse(real_hw.is_symlink())
+            self.assertTrue(marker.is_file())
 
 
 if __name__ == "__main__":

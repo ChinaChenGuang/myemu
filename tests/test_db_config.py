@@ -444,6 +444,44 @@ z2 = { host = 'z2' }
             with self.assertRaisesRegex(ConfigError, "Cannot combine 'all'"):
                 validate_for_command(cfg, "build", act="all,ixcom")
 
+    def test_strict_list_path_and_file_read_guards(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Non-UTF-8 TOML file raises ConfigError instead of uncaught UnicodeDecodeError
+            bad_utf8 = root / "bad_utf8.toml"
+            bad_utf8.write_bytes(b"\xff\xfe[database]\n")
+            with self.assertRaisesRegex(ConfigError, "Failed to read config"):
+                load_db_config(str(bad_utf8))
+
+            header = "[database]\nname = 'guard_db'\ntop = 'tb'\n"
+            bad_configs = [
+                ("quote_emu_root", f"{header}[env]\nemu_root = \"/proj/a'b\"\n{_MIN_EMULATOR}", "quotes or control"),
+                ("ctrl_env_var", f'{header}[env]\nemu_root = "/proj/emu"\n[env.vars]\nA = "x\\ny"\n{_MIN_EMULATOR}', "control characters"),
+                ("quote_path", f'{header}[env]\nemu_root = "/proj/emu"\nsetup_scripts = ["a\'b.csh"]\n{_MIN_EMULATOR}', "quotes or control"),
+                ("blank_queue", f"{header}[env]\nemu_root = '/proj/emu'\nqueues = ['  ']\n{_MIN_EMULATOR}", "must not be empty"),
+                ("space_queue", f"{header}[env]\nemu_root = '/proj/emu'\nqueues = ['q 1']\n{_MIN_EMULATOR}", "must not contain whitespace"),
+                ("space_libmaprc", f"{header}[env]\nemu_root = '/proj/emu'\n{_MIN_EMULATOR}[analysis]\ndefault_libmaprc = 'my dir/libmap.rc'\n", "must not contain whitespace"),
+                ("blank_define", f"{header}[env]\nemu_root = '/proj/emu'\n{_MIN_EMULATOR}[analysis]\ndefine_list = ['']\n", "must not be empty"),
+                ("space_define", f"{header}[env]\nemu_root = '/proj/emu'\n{_MIN_EMULATOR}[analysis]\ndefine_list = ['A B']\n", "must not contain whitespace"),
+                ("ctrl_tie_nets", f'{header}[env]\nemu_root = "/proj/emu"\n{_MIN_EMULATOR}[ixcom]\ntie_nets = [["tb.sig", "1\\u0001"]]\n', "must not contain control characters"),
+                ("blank_sim_opt", f"{header}[env]\nemu_root = '/proj/emu'\n{_MIN_EMULATOR}[sim]\nopts = ['   ']\n", "must not be empty"),
+            ]
+            for label, body, pattern in bad_configs:
+                with self.subTest(case=label):
+                    p = self._write_toml(root, body, "guard_db.toml")
+                    with self.assertRaisesRegex(ConfigError, pattern):
+                        load_db_config(str(p))
+
+            valid = self._write_toml(
+                root,
+                f"{header}[env]\nemu_root = '/proj/emu'\n[env.vars]\nSUB = 'out'\n{_MIN_EMULATOR}",
+                "guard_db.toml",
+            )
+            cfg = load_db_config(str(valid))
+            self.assertEqual(cfg.resolve_cli_path("${SUB}/work", "--comdir"), Path("/proj/emu/out/work"))
+            with self.assertRaisesRegex(ConfigError, "--comdir must not be empty"):
+                cfg.resolve_cli_path("   ", "--comdir")
+
 
 if __name__ == "__main__":
     unittest.main()

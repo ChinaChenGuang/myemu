@@ -12,7 +12,6 @@ from kemu_src.db_config import (
     ConfigError,
     DbConfig,
     EnvSection,
-    _expand_vars,
     parse_build_actions,
     validate_for_command,
 )
@@ -46,16 +45,7 @@ class BuildSummary:
 
 def resolve_build_workdir(cfg: DbConfig, comdir: str | Path) -> Path:
     """Resolve `<comdir>/<database.name>` against `[env].emu_root`."""
-    if not isinstance(comdir, (str, Path)):
-        raise ConfigError("--comdir must be a path string")
-    raw_comdir = str(comdir).strip()
-    if not raw_comdir:
-        raise ConfigError("--comdir must not be empty")
-    expanded = _expand_vars(raw_comdir, cfg.env_table(), "--comdir").strip()
-    if not expanded:
-        raise ConfigError("--comdir must not be empty")
-    resolved_comdir = cfg.resolve_path(expanded, "--comdir")
-    return resolved_comdir / cfg.database.name
+    return cfg.resolve_cli_path(comdir, "--comdir") / cfg.database.name
 
 
 def _ensure_workdir(workdir: Path) -> None:
@@ -168,7 +158,8 @@ def _run_worklib_groups(
             group_results.append(res)
             if res.returncode != 0:
                 group_failures.append(res)
-                group_msgs.append(f"{res.name} (exit {res.returncode})")
+                log_suffix = f", log={res.log_path}" if res.log_path is not None else ""
+                group_msgs.append(f"{res.name} (exit {res.returncode}{log_suffix})")
                 break
         return group_results, group_failures, group_msgs
 

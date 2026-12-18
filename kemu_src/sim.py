@@ -9,9 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 from kemu_src.db_config import (
-    ConfigError,
     DbConfig,
-    _expand_vars,
     validate_for_command,
     validate_name,
 )
@@ -44,28 +42,15 @@ class SimSummary:
     run_result: RunResult
 
 
-def _resolve_cli_path(cfg: DbConfig, raw_path: str | Path, field_name: str) -> Path:
-    """Expand `${VAR}` and resolve a CLI path against `[env].emu_root`."""
-    if not isinstance(raw_path, (str, Path)):
-        raise ConfigError(f"{field_name} must be a path string")
-    raw_str = str(raw_path).strip()
-    if not raw_str:
-        raise ConfigError(f"{field_name} must not be empty")
-    expanded = _expand_vars(raw_str, cfg.env_table(), field_name).strip()
-    if not expanded:
-        raise ConfigError(f"{field_name} must not be empty")
-    return cfg.resolve_path(expanded, field_name)
-
-
 def resolve_sim_db_path(cfg: DbConfig, db_path: str | Path) -> Path:
     """Resolve CLI `--db-path` against `[env].emu_root`."""
-    return _resolve_cli_path(cfg, db_path, "--db-path")
+    return cfg.resolve_cli_path(db_path, "--db-path")
 
 
 def resolve_sim_workdir(cfg: DbConfig, simdir: str | Path, session: str) -> Path:
     """Validate `--session` and resolve `<simdir>/<session>` against `[env].emu_root`."""
     validated_session = validate_name("--session", session)
-    return _resolve_cli_path(cfg, simdir, "--simdir") / validated_session
+    return cfg.resolve_cli_path(simdir, "--simdir") / validated_session
 
 
 def _ensure_workdir(workdir: Path) -> None:

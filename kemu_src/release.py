@@ -14,7 +14,6 @@ from pathlib import Path, PurePosixPath
 from kemu_src.db_config import (
     ConfigError,
     DbConfig,
-    _expand_vars,
     validate_for_command,
 )
 
@@ -47,15 +46,7 @@ class ReleaseSummary:
 
 def resolve_release_source_dir(cfg: DbConfig, comdir: str | Path) -> Path:
     """Resolve `<comdir>/<database.name>` against `[env].emu_root`."""
-    if not isinstance(comdir, (str, Path)):
-        raise ConfigError("--comdir must be a path string")
-    raw_comdir = str(comdir).strip()
-    if not raw_comdir:
-        raise ConfigError("--comdir must not be empty")
-    expanded = _expand_vars(raw_comdir, cfg.env_table(), "--comdir").strip()
-    if not expanded:
-        raise ConfigError("--comdir must not be empty")
-    return cfg.resolve_path(expanded, "--comdir") / cfg.database.name
+    return cfg.resolve_cli_path(comdir, "--comdir") / cfg.database.name
 
 
 def _validate_relative_pattern(pattern: str, field_name: str) -> str:

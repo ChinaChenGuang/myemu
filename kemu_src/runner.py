@@ -1,4 +1,4 @@
-"""tcsh script execution, ThreadPoolExecutor concurrency, and global LSF scheduling."""
+"""tcsh -f script execution and global LSF scheduling."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ import os.path
 import shlex
 import subprocess
 from collections.abc import Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,7 +18,7 @@ SYNC_BSUB_FLAGS = INTERACTIVE_BSUB_FLAGS | frozenset({"-K"})
 
 
 class RunError(RuntimeError):
-    """Raised when command construction, script execution, or parallel batch execution fails."""
+    """Raised when command construction or tcsh/LSF script execution fails."""
 
     def __init__(self, message: str, *, failures: tuple[RunResult, ...] = ()) -> None:
         super().__init__(message)
@@ -28,7 +27,7 @@ class RunError(RuntimeError):
 
 @dataclass(frozen=True)
 class RunTask:
-    """Single script execution unit for `run_parallel`."""
+    """Single script execution unit for grouped concurrent scheduling."""
 
     name: str
     script_path: Path
@@ -80,9 +79,9 @@ def build_exec_command(
     job_name: str = "",
     log_path: Path | None = None,
 ) -> list[str]:
-    """Build local `tcsh` or LSF `bsub` command argv from `[env]` without `shell=True`."""
+    """Build local `tcsh -f` or LSF `bsub` command argv from `[env]` without `shell=True`."""
     if not env_cfg.bsub:
-        return ["tcsh", str(script_path)]
+        return ["tcsh", "-f", str(script_path)]
 
     parsed_opts = _parse_bsub_opts(env_cfg.bsub_opts, env_cfg.queues)
     for idx, queue in enumerate(env_cfg.queues):
@@ -104,7 +103,7 @@ def build_exec_command(
     if log_path is not None and not (parsed_set & INTERACTIVE_BSUB_FLAGS):
         cmd.extend(["-oo", str(log_path)])
     cmd.extend(parsed_opts)
-    cmd.extend(["tcsh", str(script_path)])
+    cmd.extend(["tcsh", "-f", str(script_path)])
     return cmd
 
 
@@ -216,112 +215,9 @@ def run_script(
         skipped=False,
     )
     if check and rc != 0:
+        log_hint = f" (log: {resolved_log})" if resolved_log is not None else ""
         raise RunError(
-            f"Task '{task_name}' exited with status {rc}",
+            f"Task '{task_name}' exited with status {rc}{log_hint}",
             failures=(result,),
         )
     return result
-
-
-def run_parallel(
-    tasks: Sequence[RunTask],
-    env_cfg: EnvSection,
-    *,
-    max_workers: int = 4,
-    gen_only: bool = False,
-    executor: CommandExecutor | None = None,
-) -> list[RunResult]:
-    """Execute independent scripts concurrently via `ThreadPoolExecutor` while preserving task order."""
-    if isinstance(max_workers, bool) or not isinstance(max_workers, int) or max_workers < 1:
-        raise RunError("max_workers must be an integer >= 1")
-    if not tasks:
-        return []
-
-    seen_names: set[str] = set()
-    seen_logs: set[Path] = set()
-    prepared: list[tuple[RunTask, Path | None, Path, Path | None, str]] = []
-    for task in tasks:
-        resolved_cwd = _resolve_run_path(task.cwd, None) if task.cwd is not None else None
-        resolved_script = _resolve_run_path(task.script_path, resolved_cwd)
-        task_name = task.name or resolved_script.stem
-        if task_name in seen_names:
-            raise RunError(f"Duplicate task name in run_parallel: '{task_name}'")
-        seen_names.add(task_name)
-        resolved_log = _resolve_run_path(task.log_path, resolved_cwd) if task.log_path is not None else None
-        if resolved_log is not None:
-            if resolved_log in seen_logs:
-                raise RunError(f"Duplicate log_path in run_parallel: '{resolved_log}'")
-            seen_logs.add(resolved_log)
-        prepared.append((task, resolved_cwd, resolved_script, resolved_log, task_name))
-
-    if gen_only:
-        return [
-            run_script(
-                resolved_script,
-                env_cfg,
-                name=task_name,
-                cwd=resolved_cwd,
-                log_path=resolved_log,
-                job_name=task.job_name,
-                gen_only=True,
-                check=False,
-                executor=executor,
-            )
-            for task, resolved_cwd, resolved_script, resolved_log, task_name in prepared
-        ]
-
-    def _run_one(item: tuple[RunTask, Path | None, Path, Path | None, str]) -> tuple[RunResult | None, str | None]:
-        task, resolved_cwd, resolved_script, resolved_log, task_name = item
-        try:
-            res = run_script(
-                resolved_script,
-                env_cfg,
-                name=task_name,
-                cwd=resolved_cwd,
-                log_path=resolved_log,
-                job_name=task.job_name,
-                gen_only=False,
-                check=False,
-                executor=executor,
-            )
-            return res, None
-        except RunError as exc:
-            err_result = (
-                exc.failures[0]
-                if exc.failures
-                else RunResult(
-                    name=task_name,
-                    script_path=resolved_script,
-                    command=(),
-                    returncode=-1,
-                    log_path=resolved_log,
-                    skipped=False,
-                )
-            )
-            return err_result, str(exc)
-
-    results: list[RunResult] = []
-    failed_results: list[RunResult] = []
-    failure_msgs: list[str] = []
-
-    worker_count = min(max_workers, len(prepared))
-    with ThreadPoolExecutor(max_workers=worker_count) as pool:
-        futures = [pool.submit(_run_one, item) for item in prepared]
-        for fut in futures:
-            res, err_msg = fut.result()
-            assert res is not None
-            results.append(res)
-            if err_msg is not None:
-                failed_results.append(res)
-                failure_msgs.append(f"{res.name} ({err_msg})")
-            elif res.returncode != 0:
-                failed_results.append(res)
-                failure_msgs.append(f"{res.name} (exit {res.returncode})")
-
-    if failed_results:
-        raise RunError(
-            f"{len(failed_results)} parallel task(s) failed: {'; '.join(failure_msgs)}",
-            failures=tuple(failed_results),
-        )
-
-    return results

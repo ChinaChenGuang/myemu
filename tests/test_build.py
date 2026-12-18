@@ -274,6 +274,7 @@ class TestBuild(unittest.TestCase):
 
             with self.assertRaises(RunError) as ctx:
                 run_analysis_stage(cfg, workdir, renderer, executor=fail_a1_exec)
+            self.assertIn("log=", str(ctx.exception))
             self.assertEqual([f.name for f in ctx.exception.failures], ["analysis_mod_a1_vhan"])
             self.assertIn("analysis_mod_b1_vlan.csh", seen_on_fail)
             self.assertNotIn("analysis_mod_a2_vlan.csh", seen_on_fail)
@@ -331,7 +332,7 @@ class TestBuild(unittest.TestCase):
                 self.assertEqual(script_text.count("vhan \\\n"), 1)
                 self.assertIn(f"-work {lib} \\", script_text)
                 self.assertIn(f"-l analysis_{lib}_vhan.log \\", script_text)
-                self.assertIn(f"-f {root / f'{lib}.f'}", script_text)
+                self.assertIn(f"-f '{root / f'{lib}.f'}'", script_text)
 
     def test_analysis_stage_rejects_multiple_vhdl_filelists_in_single_module(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

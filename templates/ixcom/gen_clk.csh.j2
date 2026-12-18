@@ -4,7 +4,7 @@
 {## Reference: xecmdref.pdf P993-P997, compileIXCOM.pdf P282 (WXE 25.08)     ##}
 {## =========================================================================== ##}
 ixclkgen \
-  -input {{ clocks_qel }} \
+  -input '{{ clocks_qel }}' \
   -output {{ clk_module | default('ixcom_clks', true) }}.sv \
   -module {{ clk_module | default('ixcom_clks', true) }} \
   -timescale {{ clk_timescale | default('1ps/1ps', true) }} \
