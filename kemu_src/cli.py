@@ -7,7 +7,6 @@ import sys
 
 from kemu_src.build import BuildError, run_build
 from kemu_src.db_config import (
-    BUILD_ACTIONS,
     ConfigError,
     DbConfig,
     load_db_config,

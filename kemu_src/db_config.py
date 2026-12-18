@@ -15,7 +15,6 @@ VAR_NAME_RE = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*\Z")
 BARE_VAR_RE = re.compile(r"\$(?!\{)[A-Za-z_][A-Za-z0-9_]*")
 
 BUILD_STAGES = ("analysis", "ixcom", "xrun")
-BUILD_ACTIONS = ("analysis", "ixcom", "xrun", "all")
 
 ALLOWED_SECTIONS = frozenset(
     {"database", "env", "emulator", "analysis", "ixcom", "xrun", "sim", "release"}
@@ -755,7 +754,7 @@ def validate_for_command(cfg: DbConfig, command: str, act: str = "") -> None:
         if not cfg.database.top:
             raise ConfigError("[database].top is required for 'kemu build'")
         if "analysis" in stages and not cfg.analysis.modules:
-            raise ConfigError("At least one [[analysis.module]] is required for analysis/all")
+            raise ConfigError("At least one [[analysis.module]] is required when --act includes 'analysis'")
         if "ixcom" in stages:
             cfg.active_machine()
         return
