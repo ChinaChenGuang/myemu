@@ -4812,7 +4812,7 @@
         {
           "lines": "1500-2024",
           "title": "侧边栏自然层级排序折叠、各主视图渲染与 render_html() / main()",
-          "what_written": "`parseStageRank()` 按 `L0 -> L6` 自然数值排序并支持阶段分组折叠；`renderExamplePage()` 为 `ixcom_database.toml` 8 个段挂载行内说明；`renderReviewPage()` 联动源码与详解卡片；`render_html()` 转义 `</` 为 `<\\/` 防 `</script>` 截断；`main()` 落盘并打印统计。",
+          "what_written": "`parseStageRank()` 按 `L0 -> L6` 自然数值排序并支持 `toggleStageGroup()` 手动折叠/展开任意阶段（含当前激活阶段及搜索态）；`navigate()` 在切换视图时自动展开目标条目所在阶段一次，搜索框输入非空关键词时清空 `collapsedStages` 以展示命中项；`renderExamplePage()` 挂载示例段说明；`renderReviewPage()` 联动源码与详解卡片；`render_html()` 转义 `</` 为 `<\\/` 防 `</script>` 截断；`main()` 落盘并打印统计。",
           "what_does": "完成全站导航、全文实时搜索与单文件离线 HTML 输出。",
           "why_written": "对嵌入 JSON 的 `</` 做安全转义是把任意源码安全塞进 `<script>` 的必备防线。"
         }
@@ -5551,9 +5551,9 @@
     {
       "suite": "tests/test_build_dict.py",
       "name": "test_offline_syntax_highlight_code_folding_and_js_syntax",
-      "lines": "144-223",
-      "scenario": "校验渲染 HTML 零外网 CDN 引用、包含高亮/折叠/行内注解钩子，并通过 node --check 与 Node.js 实跑验证 Python 多行 docstring、XSS 转义、TOML/tcsh 高亮及缩进/段落折叠。",
-      "expected": "嵌入式 JS 零语法错误，高亮与折叠结果完全匹配预期且尖括号安全转义。"
+      "lines": "144-287",
+      "scenario": "校验渲染 HTML 零外网 CDN 引用与高亮/折叠/注解钩子；无 node 时显式 self.skipTest，有 node 时通过 node --check 与内嵌 JS harness 实跑验证多语言高亮（含跨行 docstring 与 XSS 转义）、缩进/段落折叠、jumpToCodeLines 相交折叠展开（startLn===s、跨折叠体、嵌套折叠）及 toggleStageGroup/navigate 侧边栏折叠交互。",
+      "expected": "嵌入式 JS 零语法错误；无 node 时显式标记跳过，有 node 时高亮、折叠、区间定位展开与常态/搜索态侧边栏阶段折展全部通过断言。"
     }
   ],
   "glossary": [
