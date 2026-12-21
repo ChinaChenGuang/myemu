@@ -35,6 +35,8 @@ queues = ['verif_r8', 'design_r8']
 # [规则] 严禁在此重复定义 EMU_ROOT；严禁同时定义 XE_HOST 与 XE_HOST_FILE；后续变量可引用前面已定义的变量
 [env.vars]
 XE_SA_FAST_DOWNLOAD = '1'
+IXCOM_HOME = '/tools/cadence/IXCOM/2508.s003'       # analysis_vlan.csh.j2 默认引用 ${IXCOM_HOME}/share/etc/ixcom/IXCclkgen.sv（也可由 setup_scripts 提供）
+MMP_HOME = '/tools/cadence/mmp/2306/23.06.000.s000' # analysis_vlan.csh.j2 默认引用 ${MMP_HOME}/utils/cdn_mmp_utils/sv/cdn_mmp_utils.sv（也可由 setup_scripts 提供）
 # RTL_TAG = 'rtl0.5_0818'          # 示例：后续可在路径/选项中通过 ${RTL_TAG} 引用
 # DBE_HOST = 'dbengine_host'       # 可选：指定 DBEngine 主机
 
@@ -61,7 +63,7 @@ emu_z2 = { host = 'emu_z2', et3confg = 'match3/scd.et3confg.emu_z2' }
 # default_libmaprc = 'cfg/default_libmap.rc'
 # [可选 | 默认 []] 所有模块共享的宏定义（写纯宏名，模板自动拼接 +define+）
 define_list = ['PALLADIUM']
-# [可选 | 默认 []] 所有 Verilog/SV 模块共享的 vlan 附加选项（模板已内置 -sv 与 -libmaprc）
+# [可选 | 默认 []] 所有 Verilog/SV 模块共享的 vlan 附加选项（模板已内置 -sv、-libmaprc 及 -v "${IXCOM_HOME}/..."、-v "${MMP_HOME}/..."，运行期需由 [env.vars] 或 setup_scripts 提供这两个变量）
 vlog_opts = ['-timescale 1ns/1ps']
 # [可选 | 默认 []] 所有 VHDL 模块共享的 vhan 附加选项（模板已内置 -libmaprc）
 # vhdl_opts = ['-93']

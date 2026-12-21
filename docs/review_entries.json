@@ -3240,7 +3240,7 @@
       "file": "tests/test_render.py",
       "symbol": "test_render_all_13_templates_success()",
       "start_line": 90,
-      "end_line": 350,
+      "end_line": 352,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3254,14 +3254,14 @@
       "summary": "逐一用真实数据渲染全部 13 个 Jinja2 模板，覆盖条件分支、default(..., true) 空串回退与硬件主机互斥开关。",
       "chunks": [
         {
-          "lines": "90-221",
+          "lines": "90-223",
           "title": "验证 _env_header、libmap.rc、gen_clk、vlan/vhan 与 4 个 QEL/stub 模板",
-          "what_written": "依次渲染 _env_header（含 XE_HOST_FILE 触发 unsetenv XE_HOST 分支）、libmaprc、gen_clk（传空串验证 ixcom_clks 与 1ps/1ps 回退）、analysis_vlan（含 extra_sources 续行符）、analysis_vhan（含单/多 filelist 拆分为独立 vhan 与 -append_log 调用）、compilerOptions、tieNet、keepNet、stubConfig。",
+          "what_written": "依次渲染 _env_header（含 XE_HOST_FILE 触发 unsetenv XE_HOST 分支）、libmaprc、gen_clk（传空串验证 ixcom_clks 与 1ps/1ps 回退）、analysis_vlan（含 -v 底层库引用与 extra_sources 续行符）、analysis_vhan（含单/多 filelist 拆分为独立 vhan 与 -append_log 调用）、compilerOptions、tieNet、keepNet、stubConfig。",
           "what_does": "确认前端分析与 QEL 配置全链路渲染产物文本与 WXE 25.08 语法丝毫不差。",
           "why_written": "特别传入空字符串 '' 触发 {{ var | default('...', true) }} 分支，验证不会写出 '-module .sv' 这类残缺命令。"
         },
         {
-          "lines": "223-350",
+          "lines": "225-352",
           "title": "验证 ixcom_build、xrun_comp、sim.csh 与 run.tcl 双分支",
           "what_written": "渲染 ixcom_build（分别覆盖 et3confg 优先覆盖 XE_HOST 与无 et3confg 回退 setenv XE_HOST 并 unsetenv XE_HOST_FILE）、xrun_comp、sim.csh（校验 db_path 前置检查、xeDebug -xmlibdirname hw_lib、-sv_lib 透传、--input run.tcl 与 unsetenv XE_HOST_FILE）以及 run.tcl（分别验证含/不含 runtime_options 与 tdf_file、tcl_file，且固定先输出参数化的 debug <db_path> -session <session_name> / host <emu_host> 会话上下文，runtime_options 在 host 之后、tdf/tcl 之前渲染）。",
           "what_does": "确保所有编译与仿真脚本在完整配置和极简配置两种场景下都不含多余语法或遗漏参数。",
@@ -3273,8 +3273,8 @@
       "id": "test_render-strict_file_isolation",
       "file": "tests/test_render.py",
       "symbol": "严格契约、StrictUndefined、文件落盘、环境隔离与 MODULES_COLOR 测试",
-      "start_line": 352,
-      "end_line": 501,
+      "start_line": 354,
+      "end_line": 503,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3291,14 +3291,14 @@
       "summary": "验证缺/多键与未知模板拦截、Nested StrictUndefined、render_to_file 权限与错误零残留、build_env_header_context 隔离，以及 `_env_header.csh.j2` 默认关闭 `MODULES_COLOR` 与用户覆盖。",
       "chunks": [
         {
-          "lines": "352-369",
+          "lines": "354-371",
           "title": "双向契约检查 + 关闭契约后的 StrictUndefined 兜底",
           "what_written": "测试缺字段 missing=、多字段 unexpected= 和未知模板报错；再令 strict_contracts=False，验证缺变量与 worklibs 元素缺 path 键依然被 StrictUndefined 拦住。",
           "what_does": "证明两层防线（键名契约 + Jinja2 StrictUndefined）各自独立生效。",
           "why_written": "防止未来某处临时跳过契约模式时退化成静默空值渲染。"
         },
         {
-          "lines": "371-501",
+          "lines": "373-503",
           "title": "render_to_file() 权限/换行、环境变量隔离与 MODULES_COLOR 默认/覆盖测试",
           "what_written": "验证 executable=True 赋 0o111 可执行位（0o755）、文件不含 \\r\\n、executable=False 不可执行、报错路径连父目录都不创建；验证 os.environ 隔离与空白 stage_name 拒绝；最后 test_env_header_disables_modules_color_by_default_and_allows_override 验证默认输出 setenv MODULES_COLOR 'never' 且用户显式配置 MODULES_COLOR 时按用户值输出不重复注入。",
           "what_does": "锁定落盘原子性、环境变量隔离以及从源头抑制 Rocky 8 Environment Modules 颜色转义字符。",
@@ -3450,7 +3450,7 @@
       "file": "tests/test_build.py",
       "symbol": "TestBuild 全量 M3 编排、多阶段 `--act`、时钟独立库、Ctrl+C 取消与 CLI 测试",
       "start_line": 97,
-      "end_line": 639,
+      "end_line": 662,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3467,38 +3467,38 @@
         "并发屏障",
         "Ctrl+C 取消"
       ],
-      "summary": "完整验证 `<comdir>/<name>` 路径解析、独立 `ixcom_clks` 库与保留名冲突拒绝、跨 worklib 并发与同库串行故障隔离、陈旧 QEL 清理、`--act all` 与多阶段顺序执行，以及工作池 `KeyboardInterrupt` 取消排队任务并清理活跃进程。",
+      "summary": "完整验证 `<comdir>/<name>` 路径解析、独立 `ixcom_clks` 库与保留名冲突拒绝、vlan `-v` 底层库真实 tcsh 展开、跨 worklib 并发与同库串行故障隔离、陈旧 QEL 清理、`--act all` 与多阶段顺序执行，以及工作池 `KeyboardInterrupt` 取消排队任务并清理活跃进程。",
       "chunks": [
         {
-          "lines": "97-216",
-          "title": "工作目录解析与 ixcom_clks 独立时钟库映射/保留名校验",
-          "what_written": "验证相对/变量/绝对 --comdir 解析及空白/空展开拒绝；验证共享 worklib 在 libmap.rc 去重且追加 ixcom_clks => ./WORK/ixcom_clks，业务 vlan 不含 ./ixcom_clks.sv；测试纯 VHDL 项目下时钟库生效，以及模块名/库名撞名 ixcom_clks 抛 BuildError。",
-          "what_does": "守住 M3 工作目录去 intermediate 规范与时钟独立库编译契约。",
-          "why_written": "确保纯 VHDL 设计也能正常编译生成的 SystemVerilog 时钟模块，并防止业务模块意外覆写时钟库。"
+          "lines": "97-239",
+          "title": "工作目录解析、ixcom_clks 独立时钟库映射、vlan -v 实跑展开与保留名校验",
+          "what_written": "验证相对/变量/绝对 --comdir 解析及空白/空展开拒绝；验证共享 worklib 在 libmap.rc 去重且追加 ixcom_clks => ./WORK/ixcom_clks，业务与时钟 vlan 均含 -v \"${IXCOM_HOME}/...\" 与 -v \"${MMP_HOME}/...\" 并通过真实 tcsh -f + 假 vlan 验证变量展开传参；测试纯 VHDL 项目下时钟库生效，以及模块名/库名撞名 ixcom_clks 抛 BuildError。",
+          "what_does": "守住 M3 工作目录规范、底层原语库按需检索与时钟独立库编译契约。",
+          "why_written": "确保纯 VHDL 设计也能正常编译生成的 SystemVerilog 时钟模块，并锁定真机 tcsh 对 ${IXCOM_HOME}/${MMP_HOME} 路径的干净展开。"
         },
         {
-          "lines": "218-283",
+          "lines": "241-306",
           "title": "Barrier 真并发（跨 worklib）与同库串行/错误隔离测试",
           "what_written": "用 threading.Barrier(2) 验证 lib_a 与 lib_b 真并发同时 mod_a2 严格等 mod_a1 结束；模拟 mod_a1 失败返回 4，断言同库 mod_a2 被跳过而跨库 mod_b1 正常完成。",
           "what_does": "证明并行调度的线程安全与故障隔离均准确按 design 预期工作。",
           "why_written": "防止未来改动把同库任务错改成并发或因一个 worklib 报错提前漏跑其他无依赖库。"
         },
         {
-          "lines": "285-376",
+          "lines": "308-399",
           "title": "多 VHDL worklib 独立模块并发、多 vhdl_filelist 及非 *.f filelist 拒绝测试",
           "what_written": "用 gdc_lib/isp_lib/linflex3_lib 验证 libmap.rc 全注册、各自生成单 `-work` 的独立 vhan 脚本并用 Barrier(3) 并发执行；另测手工传入 2 个 vhdl_filelist 或非 *.f/空主干/尾斜杠 filelist 时抛 BuildError。",
           "what_does": "确保多 VHDL 库严格按 1 module = 1 worklib 拆分、并发编译并防御单条 vhan 拼接多 -f 与非法后缀。",
           "why_written": "对应 Issue #30 与 `*.f` 严格校验修复。"
         },
         {
-          "lines": "378-500",
+          "lines": "401-523",
           "title": "陈旧 QEL/stub 清理、all 顺序短路、--gen-only 与 CLI 端到端闭环",
           "what_written": "先后两次运行 run_ixcom_stage 确认清空配置后旧 tieNet/keepNet/compilerOptions/stubConfig 自动删除；验证 run_build --act all 按 analysis->ixcom->xrun 执行且 ixcom 失败不跑 xrun；通过 cli_main 实跑 --act all --gen-only 校验产出文件、+x 权限及错误退出码 2。",
           "what_does": "覆盖从 Python API 到 ./kemu build --act all 的完整 M3 闭环。",
           "why_written": "端到端验证确保 cli.py 与 build.py 的接缝、退出码和磁盘权限与计划零偏差。"
         },
         {
-          "lines": "502-639",
+          "lines": "525-662",
           "title": "多阶段 `--act` 顺序编排与 `_run_worklib_groups` Ctrl+C 取消清理测试",
           "what_written": "test_run_build_multi_act_sequential_and_stop_on_failure 验证 analysis,ixcom 与 ixcom,xrun 顺序执行、失败短路与 CLI 闭环；test_run_worklib_groups_cancels_pending_and_terminates_on_keyboard_interrupt 在 max_workers=1 并发池执行 t1 时模拟 Future.result 抛 KeyboardInterrupt，验证调用 terminate_active_processes() 并阻止同组 t2 与排队组 t3 启动。",
           "what_does": "锁定多阶段构建顺序与 Ctrl+C 中断时立刻停掉排队任务并清理在跑子进程。",
@@ -4487,84 +4487,84 @@
     {
       "suite": "tests/test_render.py",
       "name": "test_render_all_13_templates_success",
-      "lines": "90-350",
+      "lines": "90-352",
       "scenario": "逐一渲染全部 13 个模板（含 default(..., true) 空串回退、et3confg 覆写 XE_HOST、run.tcl 参数化 debug <db_path> -session <session_name>/host <emu_host>、[sim].runtime_options 固定配置与可选段）",
       "expected": "全部渲染成功且生成的 tcsh/QEL/Tcl/stubConfig 关键字完全符合 WXE 25.08 规范，run.tcl 先输出 debug/host 并随后渲染 runtime_options 固定配置行"
     },
     {
       "suite": "tests/test_render.py",
       "name": "test_strict_contract_rejects_missing_extra_and_unknown_template",
-      "lines": "352-359",
+      "lines": "354-361",
       "scenario": "缺传字段、多传未知字段或指定不存在模板名进行渲染",
       "expected": "均抛出精确提示 missing=/unexpected=/Unknown 的 RenderError"
     },
     {
       "suite": "tests/test_render.py",
       "name": "test_strict_undefined_in_non_contract_mode_and_nested_attr",
-      "lines": "361-369",
+      "lines": "363-371",
       "scenario": "关闭契约前置校验后测试缺变量或 worklibs 列表元素缺失 path 键",
       "expected": "Jinja2 StrictUndefined 立即拦截并包装抛出 RenderError"
     },
     {
       "suite": "tests/test_render.py",
       "name": "test_render_to_file_creates_dirs_sets_executable_and_no_partial_on_error",
-      "lines": "371-424",
+      "lines": "373-426",
       "scenario": "分别以 executable=True/False 落盘脚本与 QEL，再测试渲染失败时不写文件",
       "expected": "自动创建父目录、仅 LF 换行、.csh 获 0o755 权限；失败路径连父目录都不创建"
     },
     {
       "suite": "tests/test_render.py",
       "name": "test_build_env_header_context_isolated_from_os_environ",
-      "lines": "426-486",
+      "lines": "428-488",
       "scenario": "在外部 os.environ 注入干扰 EMU_ROOT 后调用 build_env_header_context()",
       "expected": "只采用 DbConfig 字段，空白 stage_name 抛 RenderError"
     },
     {
       "suite": "tests/test_runner.py",
       "name": "test_build_exec_command_local_tcsh",
-      "lines": "32-37",
+      "lines": "41-46",
       "scenario": "bsub=False 时构造命令（即使传入 job_name 与 log_path）",
       "expected": "固定返回 ['tcsh', '-f', '<script_path>']"
     },
     {
       "suite": "tests/test_runner.py",
       "name": "test_build_exec_command_lsf_single_and_multi_queue_and_shlex_opts",
-      "lines": "39-83",
+      "lines": "48-92",
       "scenario": "bsub=True 时测试 0 队列、单队列、多队列与含引号 bsub_opts（'-R \"rusage[mem=32000]\"'）",
       "expected": "自动补 -K、多队列拼为 '-q \"verif_r8 design_r8\"'、shlex 正确保留资源约束完整字符串"
     },
     {
       "suite": "tests/test_runner.py",
       "name": "test_build_exec_command_lsf_interactive_and_invalid_opts",
-      "lines": "85-130",
+      "lines": "94-139",
       "scenario": "传入 -Is 交互参数，以及测试 -K/-Is 冲突、重复 -q、未闭合引号、队列含空白和空选项",
       "expected": "-Is 自动跳过 -K 和 -oo；其余非法组合全部抛出 RunError"
     },
     {
       "suite": "tests/test_runner.py",
       "name": "test_gen_only_skips_execution_local_and_lsf",
-      "lines": "132-171",
+      "lines": "141-180",
       "scenario": "在 gen_only=True 模式下分别对本地与 LSF bsub 模式调用 run_script()",
       "expected": "零次调用真实执行器，返回 skipped=True、returncode=0 与含 'tcsh', '-f' 的完整计划 command"
     },
     {
       "suite": "tests/test_runner.py",
       "name": "test_run_script_real_tcsh_success_log_and_failure",
-      "lines": "173-239",
+      "lines": "182-248",
       "scenario": "在注入毒化 ~/.cshrc 的环境下调用真实 /usr/bin/tcsh -f 执行成功脚本与 exit 7 失败脚本",
       "expected": "成功跳过毒化 ~/.cshrc 并写入 log_path；exit 7 时抛出带 '(log: <path>)' 与 failures 的 RunError"
     },
     {
       "suite": "tests/test_runner.py",
       "name": "test_run_script_missing_script_cwd_or_binary",
-      "lines": "241-257",
+      "lines": "250-266",
       "scenario": "传入不存在脚本、不存在 cwd，或模拟找不到 bsub 命令触发 FileNotFoundError",
       "expected": "均提前或包装抛出可读 RunError"
     },
     {
       "suite": "tests/test_runner.py",
       "name": "test_lsf_batch_log_avoids_python_capture_race",
-      "lines": "259-302",
+      "lines": "268-311",
       "scenario": "对比 bsub=True 批处理（含 -oo）与 -Is 交互模式下传给执行器的 capture_log",
       "expected": "批处理先建父目录并将 capture_log 置 None 防竞争；-Is 仍由 Python 捕获写日志"
     },
@@ -4725,77 +4725,77 @@
     {
       "suite": "tests/test_build.py",
       "name": "test_resolve_build_workdir_and_invalid_comdir",
-      "lines": "97-111",
+      "lines": "100-114",
       "scenario": "传入相对路径、${OUT_SUB}、绝对路径以及空/纯空白/--comdir 展开后为空串",
       "expected": "合法路径解析为 <comdir>/<database.name>，空白与空展开抛出 ConfigError"
     },
     {
       "suite": "tests/test_build.py",
       "name": "test_analysis_stage_libmap_dedup_gen_clk_and_dedicated_clocks_lib",
-      "lines": "113-165",
-      "scenario": "多模块共享 worklib 且配置 clocks_qel 时运行 run_analysis_stage",
-      "expected": "gen_clk.csh 优先执行；libmap.rc 去重并包含 ixcom_clks；业务 vlan 不含 ixcom_clks.sv 而由 analysis_ixcom_clks_vlan.csh 独立编译"
+      "lines": "116-191",
+      "scenario": "多模块共享 worklib 且配置 clocks_qel 与 IXCOM_HOME/MMP_HOME 时运行 run_analysis_stage，并用真实 tcsh -f 实跑 analysis_ixcom_clks_vlan.csh",
+      "expected": "gen_clk.csh 优先执行；libmap.rc 去重并包含 ixcom_clks；业务与时钟 vlan 均含 -v 底层库引用且真实 tcsh 正确展开 ${IXCOM_HOME}/${MMP_HOME} 路径传入 vlan"
     },
     {
       "suite": "tests/test_build.py",
       "name": "test_analysis_stage_clocks_qel_supports_vhdl_only_and_rejects_reserved_name",
-      "lines": "167-213",
+      "lines": "193-239",
       "scenario": "纯 VHDL 项目配置 clocks_qel，以及业务模块 name/worklib 取保留名 ixcom_clks",
       "expected": "纯 VHDL 项目仍能生成并运行 analysis_ixcom_clks_vlan.csh；保留名冲突直接抛出 BuildError"
     },
     {
       "suite": "tests/test_build.py",
       "name": "test_analysis_stage_parallel_across_worklibs_serial_within_worklib_and_failure_isolation",
-      "lines": "215-280",
+      "lines": "241-306",
       "scenario": "使用 threading.Barrier(2) 测试跨 worklib 并发与同 worklib 串行，以及首任务失败后的隔离行为",
       "expected": "跨库真正并发执行；某库首个任务失败仅跳过同库后续任务，其它库仍完成并汇总 RunError"
     },
     {
       "suite": "tests/test_build.py",
       "name": "test_analysis_stage_compiles_multiple_vhdl_worklibs_in_separate_modules",
-      "lines": "282-335",
+      "lines": "308-361",
       "scenario": "为 gdc_lib / isp_lib / linflex3_lib 分别配置独立 [[analysis.module]]，并按 max_workers=3 运行 run_analysis_stage",
       "expected": "libmap.rc 注册全部 3 个库；生成 3 份各自只带单一 -work 的 vhan 脚本并用 Barrier(3) 真并发完成"
     },
     {
       "suite": "tests/test_build.py",
       "name": "test_analysis_stage_rejects_multiple_vhdl_filelists_in_single_module",
-      "lines": "337-353",
+      "lines": "363-379",
       "scenario": "直接向 run_analysis_stage 传入包含 2 项 vhdl_filelist 的 AnalysisModule",
       "expected": "触发编排期防御护栏并抛出包含 single -work library 的 BuildError"
     },
     {
       "suite": "tests/test_build.py",
       "name": "test_analysis_stage_rejects_non_dot_f_filelists",
-      "lines": "355-373",
+      "lines": "381-399",
       "scenario": "直接向 run_analysis_stage 传入 top.sv / ip.vhd / .f / a.f/ 等非 *.f filelist 路径的 AnalysisModule",
       "expected": "触发编排期 *.f 校验护栏并抛出包含 must only contain '*.f' filelist paths 的 BuildError"
     },
     {
       "suite": "tests/test_build.py",
       "name": "test_ixcom_stage_renders_optional_artifacts_and_cleans_stale_files",
-      "lines": "375-399",
+      "lines": "401-425",
       "scenario": "先全量渲染 tieNet/keepNet/compilerOptions/stubConfig，再清空可选列表重新渲染 ixcom 阶段",
       "expected": "清空后旧版残留 QEL 与 stubConfig 被自动删除，仅保留 ixcom_build.csh"
     },
     {
       "suite": "tests/test_build.py",
       "name": "test_xrun_and_all_stage_ordering_gen_only_and_stop_on_failure",
-      "lines": "401-445",
+      "lines": "427-471",
       "scenario": "执行 --act all、--gen-only、ixcom 中途失败及非法 --act 参数",
       "expected": "严格按 analysis->ixcom->xrun 顺序执行，gen_only 零执行，ixcom 失败中断后续 xrun，非法 act 抛 BuildError"
     },
     {
       "suite": "tests/test_build.py",
       "name": "test_cli_build_end_to_end_gen_only_and_error_exit_codes",
-      "lines": "447-497",
+      "lines": "473-523",
       "scenario": "通过 cli.main 执行 build --act all --gen-only 及非法空白 --comdir",
       "expected": "正常生成可执行构建脚本与 libmap.rc 返回 0，空白 --comdir 返回退出码 2"
     },
     {
       "suite": "tests/test_build.py",
       "name": "test_run_build_multi_act_sequential_and_stop_on_failure",
-      "lines": "499-589",
+      "lines": "525-615",
       "scenario": "顺序执行 --act analysis,ixcom 与 ixcom,xrun、analysis 失败中止后续 ixcom、非法多阶段报错及 CLI 端到端 analysis,ixcom --gen-only",
       "expected": "仅按指定顺序渲染与执行对应阶段脚本，analysis 失败抛出 RunError 且不触发 ixcom，非法多阶段抛 BuildError"
     },
@@ -4809,28 +4809,28 @@
     {
       "suite": "tests/test_sim.py",
       "name": "test_run_sim_renders_templates_and_executes_with_gen_only",
-      "lines": "133-258",
+      "lines": "133-259",
       "scenario": "配置 et3confg、env.vars、setup_scripts、tcl/tdf/opts 后执行 run_sim 与 --gen-only",
       "expected": "生成可执行 sim.csh 与非可执行 run.tcl，内容正确隔离外部环境，执行器收到 tcsh 命令，gen-only 不执行"
     },
     {
       "suite": "tests/test_sim.py",
       "name": "test_run_sim_host_selection_empty_optional_files_and_isolation",
-      "lines": "260-338",
+      "lines": "261-339",
       "scenario": "et3confg 为空且 tcl/tdf 为空时渲染，以及 emulator active 不存在",
       "expected": "sim.csh 导出 XE_HOST 不含 XE_HOST_FILE，run.tcl 不渲染 sdl/source 段，非法 active 抛 ConfigError"
     },
     {
       "suite": "tests/test_sim.py",
       "name": "test_run_sim_directory_and_execution_failures",
-      "lines": "340-358",
+      "lines": "341-359",
       "scenario": "工作目录被同名文件占用、执行器返回非零、直接传非法 session",
       "expected": "分别抛出 SimError、带 failures 的 RunError 与 ConfigError"
     },
     {
       "suite": "tests/test_sim.py",
       "name": "test_cli_sim_end_to_end_gen_only_and_error_exit_codes",
-      "lines": "360-453",
+      "lines": "361-454",
       "scenario": "cli.main 执行 sim --gen-only、空 --db-path 及 mock 运行期 SimError",
       "expected": "成功返回 0 并生成脚本，参数错返回 2，运行错误返回 1"
     },
@@ -4900,105 +4900,105 @@
     {
       "suite": "tests/test_emu_gen_verdi_lib.py",
       "name": "test_load_verdi_inputs_parses_schema_and_isolates_env",
-      "lines": "39-132",
+      "lines": "41-134",
       "scenario": "构造含链式 ${VAR}、setup_scripts、[analysis]/模块 vlog_opts/vhdl_opts 与多模块配置并污染宿主机 os.environ，省略 .toml 调用 load_verdi_inputs",
       "expected": "解析结果仅来自 TOML：变量链式展开、setup/filelist 基于 emu_root 解析、worklib 默认同名，vlog_opts/vhdl_opts 仍保留 schema/类型/${VAR} 校验，define_list 正确解析"
     },
     {
       "suite": "tests/test_emu_gen_verdi_lib.py",
       "name": "test_load_verdi_inputs_rejects_invalid_configs",
-      "lines": "134-402",
+      "lines": "136-404",
       "scenario": "逐一构造缺失/未知 Section 与键、非法 emu_root/[env.vars]、坏路径、重复模块、空 filelist、坏 TOML 及非 UTF-8 配置",
       "expected": "所有非法配置抛出 ConfigError 并命中对应精确错误信息，文件名主干不一致也被拒绝"
     },
     {
       "suite": "tests/test_emu_gen_verdi_lib.py",
       "name": "test_resolve_verdi_workdir_and_comdir_validation",
-      "lines": "404-433",
+      "lines": "406-435",
       "scenario": "传入相对路径、../、${OUT_SUB}、绝对路径以及空白/展开为空/未定义变量/裸变量 --comdir",
       "expected": "合法路径解析为 <comdir>/<database.name>，非法 --comdir 抛出 ConfigError"
     },
     {
       "suite": "tests/test_emu_gen_verdi_lib.py",
       "name": "test_run_verdi_lib_renders_scripts_cleans_stale_output_and_executes",
-      "lines": "435-567",
+      "lines": "437-569",
       "scenario": "创建含 XE_HOST_FILE/setup_scripts/全局与模块 vlog_opts/vhdl_opts/define_list 的配置，预置陈旧 verdi_lib 后以记录执行器运行 run_verdi_lib；另测 XE_HOST 配置",
       "expected": "清理旧 verdi_lib 并生成可执行 tcsh 脚本；vhdlcom 仅 -work/-f、vericom 固定 +define+/-f/+max_error_count+1000 且不透传 opts，-work/+define+/-f 均用单引号；以 tcsh -f 执行参数正确；XE_HOST 时对称 unsetenv XE_HOST_FILE"
     },
     {
       "suite": "tests/test_emu_gen_verdi_lib.py",
       "name": "test_run_verdi_lib_parallel_groups_serial_within_worklib_and_failure_isolation",
-      "lines": "569-707",
+      "lines": "571-709",
       "scenario": "用 VHDL 与 Verilog 两个 threading.Barrier(2) 验证各阶段跨 worklib 并发与同 worklib 串行，并分别模拟 VHDL/Verilog 阶段首任务非零退出",
       "expected": "所有 VHDL 任务先于全部 Verilog 任务，同阶段跨库并发、同库按配置顺序串行；VHDL 失败时不启动任何 Verilog，Verilog 阶段失败时跳过同库后续任务而其它库继续并汇总为 ToolError"
     },
     {
       "suite": "tests/test_emu_gen_verdi_lib.py",
       "name": "test_run_verdi_lib_io_and_executor_failure_handling",
-      "lines": "709-773",
+      "lines": "711-775",
       "scenario": "传入普通文件作为 workdir、verdi_lib 为外部目录符号链接、chmod 拒绝、执行器抛 OSError，以及非法 language 或缺失 filelist",
       "expected": "符号链接只解除不误删外部目标，所有 I/O/执行错误转 ToolError 并保留失败详情与日志路径；首阶段执行器 OSError 立即汇总为失败"
     },
     {
       "suite": "tests/test_emu_gen_verdi_lib.py",
       "name": "test_main_cli_exit_codes_and_allow_abbrev",
-      "lines": "775-834",
+      "lines": "777-836",
       "scenario": "通过 main() 执行成功路径、编译返回 3、缺失 [analysis] 配置及 --com 缩写参数，并断言子进程命令为 tcsh -f",
       "expected": "成功返回 0 且 stdout 为 verdi_lib 绝对路径，tcsh -f 参数正确；编译失败返回 1，配置错误返回 2，缩写参数被 argparse 以退出码 2 拒绝"
     },
     {
       "suite": "tests/test_emu_gen_verdi_lib.py",
       "name": "test_executable_end_to_end_with_fake_tcsh_compilers",
-      "lines": "836-945",
+      "lines": "838-947",
       "scenario": "在 PATH 前置记录参数与环境变量的假 vhdlcom/vericom，配置含被忽略的 vhdl_opts/vlog_opts，通过 subprocess 执行 ./tools/emu_gen_verdi_lib",
       "expected": "真实 tcsh -f 脚本按 VHDL→Verilog 两阶段成功执行，假 vhdlcom 仅收到 -work/-f，假 vericom 收到 -sv/-work/+define+/-f/+max_error_count+1000 且不含 vlog_opts，EMU_ROOT/TEST_ENV 仅来自 TOML"
     },
     {
       "suite": "tests/test_emu_gen_verdi_lib.py",
       "name": "test_executable_help_smoke",
-      "lines": "947-957",
+      "lines": "949-959",
       "scenario": "通过 subprocess 执行 ./tools/emu_gen_verdi_lib --help",
       "expected": "帮助输出包含 usage: emu_gen_verdi_lib、--db 与 --comdir 且返回 0"
     },
     {
       "suite": "tests/test_emu_scan_log.py",
       "name": "test_classify_error_line_patterns_and_false_positive_filtering",
-      "lines": "36-102",
+      "lines": "37-103",
       "scenario": "覆盖 *E/*F、ERROR (code)、Error-[...]、ERROR:/FATAL:、Shell、LSF 错误行，以及 0 errors/+max_error_count+1000/-rtlchk error/echo 等干扰行",
       "expected": "真实错误返回标准化错误码，所有零错误总结和命令行/RTL 干扰行均返回 None"
     },
     {
       "suite": "tests/test_emu_scan_log.py",
       "name": "test_discover_log_files_skips_binary_dirs_and_symlinks",
-      "lines": "104-170",
+      "lines": "105-171",
       "scenario": "在目录中混合 .log/.run.log/.err/.msg、WORK/hw_lib/verdi_lib 目录与指向外部文件的符号链接",
       "expected": "仅返回规范排好序的真实日志文件，跳过二进制目录、.txt 与一切符号链接"
     },
     {
       "suite": "tests/test_emu_scan_log.py",
       "name": "test_scan_log_lines_context_non_utf8_and_late_unseen_code_preservation",
-      "lines": "172-230",
+      "lines": "173-231",
       "scenario": "传入含非法 UTF-8 字节、前面 3 条重复 *E,NOISE 与末尾 1 条 *F,FATAL 的日志，并设置 --max 2 --context 1",
       "expected": "正常解码不崩溃，完整保留上下 1 行，且在满 2 条上限时保留尾部首次出现的 *F,FATAL"
     },
     {
       "suite": "tests/test_emu_scan_log.py",
       "name": "test_format_report_clean_and_truncated_output",
-      "lines": "232-273",
+      "lines": "233-274",
       "scenario": "分别格式化无错误与存在截断的多错误 ScanSummary",
       "expected": "无错输出 No errors found；有错按频次排序 Top Error Codes 并给出 --max 展开提示"
     },
     {
       "suite": "tests/test_emu_scan_log.py",
       "name": "test_main_cli_exit_codes_allow_abbrev_and_errors",
-      "lines": "275-310",
+      "lines": "276-311",
       "scenario": "运行 main() 覆盖干净日志、含错日志、不存在路径、--max 0、--context -1 与前缀缩写 --pa",
       "expected": "干净返回 0，含错返回 1，参数/路径错误与缩写全部返回 2"
     },
     {
       "suite": "tests/test_emu_scan_log.py",
       "name": "test_executable_end_to_end_smoke",
-      "lines": "312-337",
+      "lines": "313-338",
       "scenario": "通过 subprocess 直接执行 ./tools/emu_scan_log --help 与真实临时失败目录",
       "expected": "--help 返回 0，含错目录退出码 1 且在 stdout 打印出错文件与 SHELL 错误摘要"
     },
@@ -5012,112 +5012,112 @@
     {
       "suite": "tests/test_sim.py",
       "name": "test_sim_csh_real_tcsh_hw_lib_symlink_and_real_dir_preservation",
-      "lines": "455-496",
+      "lines": "456-497",
       "scenario": "使用真实 tcsh -f 与桩 xeDebug 依次验证全新会话自动建立 ./hw_lib 软链、复用会话切换 db_path 时自动更新软链、以及会话下已存在真实 hw_lib 目录时保留不覆盖。",
       "expected": "三种场景下 xeDebug -xmlibdirname hw_lib 均正常返回 0，软链指向最新 <db_path>/hw_lib，真实目录内文件完好保留。"
     },
     {
       "suite": "tests/test_deploy.py",
       "name": "test_pack_deploy_creates_clean_offline_tarball_without_so_or_junk",
-      "lines": "22-86",
+      "lines": "27-91",
       "scenario": "运行 tools/emu_pack_deploy 生成离线发布包并传入非法 --name",
       "expected": "tar.gz 权限与纯 Python vendor 完备且零 .so/__pycache__/杂项，非法 --name 返回退出码 2"
     },
     {
       "suite": "tests/test_deploy.py",
       "name": "test_deploy_csh_end_to_end_unpack_install_and_selftest",
-      "lines": "88-194",
+      "lines": "93-199",
       "scenario": "解压 tar.gz 后用真实 tcsh 执行 deploy.csh 安装、加载 setup_kemu.csh 并跑 build --gen-only",
       "expected": "安装自测全通过，source setup_kemu.csh 可直接调用 kemu，且 python -I 可从 vendor 加载依赖"
     },
     {
       "suite": "tests/test_deploy.py",
       "name": "test_deploy_csh_cli_errors_and_redeploy_idempotency",
-      "lines": "196-263",
+      "lines": "201-268",
       "scenario": "测试 deploy.csh --help、缺 --prefix/未知选项/自覆写/坏 python 报错，以及向已安装目录覆盖重部署",
       "expected": "--help 返回 0，4 种错误场景返回 2，覆盖重部署自动清除托管目录下的陈旧文件"
     },
     {
       "suite": "tests/test_render.py",
       "name": "test_env_header_disables_modules_color_by_default_and_allows_override",
-      "lines": "",
+      "lines": "490-503",
       "scenario": "验证 shared/_env_header.csh.j2 默认注入 setenv MODULES_COLOR 'never'，并在 [env.vars] 显式指定 MODULES_COLOR 时尊重用户覆盖",
       "expected": "默认紧跟 EMU_ROOT 后输出 MODULES_COLOR 'never'；显式配置时仅保留用户值不重复注入"
     },
     {
       "suite": "tests/test_runner.py",
       "name": "test_run_script_strips_ansi_escape_codes_from_run_log",
-      "lines": "",
+      "lines": "313-336",
       "scenario": "真实 tcsh -f 脚本输出 \\033[0m 与彩色 CSI 序列及 \\r\\n，经 run_script 捕获到 *.run.log",
       "expected": "strip_ansi 与 .run.log 文件均彻底清除 \\x1b 与 \\r，仅保留干净纯文本行"
     },
     {
       "suite": "tests/test_runner.py",
       "name": "test_terminate_active_processes_kills_process_group",
-      "lines": "",
+      "lines": "338-405",
       "scenario": "后台线程通过 run_script 启动派生 sleep 30 孙进程的 tcsh -f 脚本，主线程调用 terminate_active_processes",
       "expected": "整个进程组（含孙进程）被 SIGTERM/SIGKILL 彻底终止，工作线程立即退出且返回非零码"
     },
     {
       "suite": "tests/test_build.py",
       "name": "test_run_worklib_groups_cancels_pending_and_terminates_on_keyboard_interrupt",
-      "lines": "",
+      "lines": "617-662",
       "scenario": "2 个 worklib 组在 max_workers=1 并发池中执行第一个任务时模拟 KeyboardInterrupt",
       "expected": "触发 terminate_active_processes，取消同组后续任务 t2 与排队组 t3 并向上重抛 KeyboardInterrupt"
     },
     {
       "suite": "tests/test_cli.py",
       "name": "test_keyboard_interrupt_prints_clean_error_and_returns_130",
-      "lines": "",
+      "lines": "137-146",
       "scenario": "模拟 _dispatch 抛出 KeyboardInterrupt 验证 kemu CLI 主入口中断处理",
       "expected": "调用 terminate_active_processes，stderr 仅打印单行 ERROR: Interrupted by user (Ctrl+C) 无 Traceback，返回退出码 130"
     },
     {
       "suite": "tests/test_emu_scan_log.py",
       "name": "test_ansi_stripped_before_classification_and_keyboard_interrupt_returns_130",
-      "lines": "",
+      "lines": "340-374",
       "scenario": "验证带行首 ^[[0m 的 Error!/Command not found 行分类与上下文摘录清洗，以及 Ctrl+C 返回码 130",
       "expected": "正确识别 ERROR: 与 SHELL: Command not found 且上下文不含 \\x1b；KeyboardInterrupt 返回 130 且无 Traceback"
     },
     {
       "suite": "tests/test_emu_gen_verdi_lib.py",
       "name": "test_modules_color_ansi_stripping_and_keyboard_interrupt_returns_130",
-      "lines": "",
+      "lines": "961-1019",
       "scenario": "验证 emu_gen_verdi_lib 默认写入 MODULES_COLOR 'never'、支持覆盖、真实 tcsh 捕获日志去 ANSI，以及 Ctrl+C 退出码 130",
       "expected": "脚本含 MODULES_COLOR 'never' 且可覆盖；.run.log 无 \\x1b/\\r；KeyboardInterrupt 清理进程组并返回 130"
     },
     {
       "suite": "tests/test_runner.py",
       "name": "test_terminate_active_processes_kills_sigterm_ignoring_grandchild_after_leader_exits",
-      "lines": "",
+      "lines": "407-504",
       "scenario": "tcsh 组长收到 SIGTERM 先退出但孙进程通过 trap '' TERM 忽略 SIGTERM 且持有 stdout 管道，以及 interactive=True 调用 run_script",
       "expected": "宽限期后对进程组 pgid 补发 SIGKILL 终结孙进程并解除管道阻塞；interactive=True 不向 Popen 传 stdin/process_group/stdout 管道"
     },
     {
       "suite": "tests/test_sim.py",
       "name": "test_run_sim_direct_terminal_local_and_lsf_modes",
-      "lines": "",
+      "lines": "499-570",
       "scenario": "分别在本地（含 -gui）、交互式 LSF（bsub -Is）与批处理 LSF（bsub -K）三种模式下调用 run_sim",
       "expected": "本地与 bsub -Is 保留终端直连（capture_log/log_path 为 None，Popen 仅传 cwd）；批处理 LSF 使用 -K -oo sim.run.log 与 process_group=0"
     },
     {
       "suite": "tests/test_emu_gen_verdi_lib.py",
       "name": "test_terminate_sigterm_ignoring_grandchild_and_worklib_group_interrupt",
-      "lines": "",
+      "lines": "1021-1128",
       "scenario": "emu_gen_verdi_lib 遇到组长先退出且忽略 SIGTERM 的孙进程，以及 _run_worklib_groups 并发池收到 KeyboardInterrupt",
       "expected": "pgid 兜底 SIGKILL 彻底清理孙进程；并发池取消未执行任务并调用 terminate_active_processes"
     },
     {
       "suite": "tests/test_emu_gen_computefarm.py",
       "name": "test_keyboard_interrupt_returns_130",
-      "lines": "",
+      "lines": "924-931",
       "scenario": "模拟 emu_gen_computefarm.main() 执行过程中收到 KeyboardInterrupt",
       "expected": "stderr 仅打印单行 ERROR: Interrupted by user (Ctrl+C) 无 Traceback，返回退出码 130"
     },
     {
       "suite": "tests/test_deploy.py",
       "name": "test_keyboard_interrupt_returns_130",
-      "lines": "",
+      "lines": "270-284",
       "scenario": "模拟 emu_pack_deploy.main() 打包过程中收到 KeyboardInterrupt",
       "expected": "stderr 仅打印单行 ERROR: Interrupted by user (Ctrl+C) 无 Traceback，返回退出码 130"
     }
