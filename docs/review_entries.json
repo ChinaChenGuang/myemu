@@ -3252,7 +3252,7 @@
       "file": "tests/test_render.py",
       "symbol": "test_render_all_13_templates_success()",
       "start_line": 90,
-      "end_line": 350,
+      "end_line": 352,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3266,14 +3266,14 @@
       "summary": "逐一用真实数据渲染全部 13 个 Jinja2 模板，覆盖条件分支、default(..., true) 空串回退与硬件主机互斥开关。",
       "chunks": [
         {
-          "lines": "90-221",
+          "lines": "90-223",
           "title": "验证 _env_header、libmap.rc、gen_clk、vlan/vhan 与 4 个 QEL/stub 模板",
-          "what_written": "依次渲染 _env_header（含 XE_HOST_FILE 触发 unsetenv XE_HOST 分支）、libmaprc、gen_clk（传空串验证 ixcom_clks 与 1ps/1ps 回退）、analysis_vlan（含 extra_sources 续行符）、analysis_vhan（含单/多 filelist 拆分为独立 vhan 与 -append_log 调用）、compilerOptions、tieNet、keepNet、stubConfig。",
+          "what_written": "依次渲染 _env_header（含 XE_HOST_FILE 触发 unsetenv XE_HOST 分支）、libmaprc、gen_clk（传空串验证 ixcom_clks 与 1ps/1ps 回退）、analysis_vlan（含 -v 底层库引用与 extra_sources 续行符）、analysis_vhan（含单/多 filelist 拆分为独立 vhan 与 -append_log 调用）、compilerOptions、tieNet、keepNet、stubConfig。",
           "what_does": "确认前端分析与 QEL 配置全链路渲染产物文本与 WXE 25.08 语法丝毫不差。",
           "why_written": "特别传入空字符串 '' 触发 {{ var | default('...', true) }} 分支，验证不会写出 '-module .sv' 这类残缺命令。"
         },
         {
-          "lines": "223-350",
+          "lines": "225-352",
           "title": "验证 ixcom_build、xrun_comp、sim.csh 与 run.tcl 双分支",
           "what_written": "渲染 ixcom_build（分别覆盖 et3confg 优先覆盖 XE_HOST 与无 et3confg 回退 setenv XE_HOST 并 unsetenv XE_HOST_FILE）、xrun_comp、sim.csh（校验 db_path 前置检查、xeDebug -xmlibdirname hw_lib、-sv_lib 透传、--input run.tcl 与 unsetenv XE_HOST_FILE）以及 run.tcl（分别验证含/不含 runtime_options 与 tdf_file、tcl_file，且固定先输出参数化的 debug <db_path> -session <session_name> / host <emu_host> 会话上下文，runtime_options 在 host 之后、tdf/tcl 之前渲染）。",
           "what_does": "确保所有编译与仿真脚本在完整配置和极简配置两种场景下都不含多余语法或遗漏参数。",
@@ -3285,8 +3285,8 @@
       "id": "test_render-strict_file_isolation",
       "file": "tests/test_render.py",
       "symbol": "严格契约、StrictUndefined、文件落盘、环境隔离与 MODULES_COLOR 测试",
-      "start_line": 352,
-      "end_line": 501,
+      "start_line": 354,
+      "end_line": 503,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3303,14 +3303,14 @@
       "summary": "验证缺/多键与未知模板拦截、Nested StrictUndefined、render_to_file 权限与错误零残留、build_env_header_context 隔离，以及 `_env_header.csh.j2` 默认关闭 `MODULES_COLOR` 与用户覆盖。",
       "chunks": [
         {
-          "lines": "352-369",
+          "lines": "354-371",
           "title": "双向契约检查 + 关闭契约后的 StrictUndefined 兜底",
           "what_written": "测试缺字段 missing=、多字段 unexpected= 和未知模板报错；再令 strict_contracts=False，验证缺变量与 worklibs 元素缺 path 键依然被 StrictUndefined 拦住。",
           "what_does": "证明两层防线（键名契约 + Jinja2 StrictUndefined）各自独立生效。",
           "why_written": "防止未来某处临时跳过契约模式时退化成静默空值渲染。"
         },
         {
-          "lines": "371-501",
+          "lines": "373-503",
           "title": "render_to_file() 权限/换行、环境变量隔离与 MODULES_COLOR 默认/覆盖测试",
           "what_written": "验证 executable=True 赋 0o111 可执行位（0o755）、文件不含 \\r\\n、executable=False 不可执行、报错路径连父目录都不创建；验证 os.environ 隔离与空白 stage_name 拒绝；最后 test_env_header_disables_modules_color_by_default_and_allows_override 验证默认输出 setenv MODULES_COLOR 'never' 且用户显式配置 MODULES_COLOR 时按用户值输出不重复注入。",
           "what_does": "锁定落盘原子性、环境变量隔离以及从源头抑制 Rocky 8 Environment Modules 颜色转义字符。",
@@ -3462,7 +3462,7 @@
       "file": "tests/test_build.py",
       "symbol": "TestBuild 全量 M3 编排、多阶段 `--act`、时钟独立库、Ctrl+C 取消与 CLI 测试",
       "start_line": 97,
-      "end_line": 639,
+      "end_line": 662,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3479,38 +3479,38 @@
         "并发屏障",
         "Ctrl+C 取消"
       ],
-      "summary": "完整验证 `<comdir>/<name>` 路径解析、独立 `ixcom_clks` 库与保留名冲突拒绝、跨 worklib 并发与同库串行故障隔离、陈旧 QEL 清理、`--act all` 与多阶段顺序执行，以及工作池 `KeyboardInterrupt` 取消排队任务并清理活跃进程。",
+      "summary": "完整验证 `<comdir>/<name>` 路径解析、独立 `ixcom_clks` 库与保留名冲突拒绝、vlan `-v` 底层库真实 tcsh 展开、跨 worklib 并发与同库串行故障隔离、陈旧 QEL 清理、`--act all` 与多阶段顺序执行，以及工作池 `KeyboardInterrupt` 取消排队任务并清理活跃进程。",
       "chunks": [
         {
-          "lines": "97-216",
-          "title": "工作目录解析与 ixcom_clks 独立时钟库映射/保留名校验",
-          "what_written": "验证相对/变量/绝对 --comdir 解析及空白/空展开拒绝；验证共享 worklib 在 libmap.rc 去重且追加 ixcom_clks => ./WORK/ixcom_clks，业务 vlan 不含 ./ixcom_clks.sv；测试纯 VHDL 项目下时钟库生效，以及模块名/库名撞名 ixcom_clks 抛 BuildError。",
-          "what_does": "守住 M3 工作目录去 intermediate 规范与时钟独立库编译契约。",
-          "why_written": "确保纯 VHDL 设计也能正常编译生成的 SystemVerilog 时钟模块，并防止业务模块意外覆写时钟库。"
+          "lines": "97-239",
+          "title": "工作目录解析、ixcom_clks 独立时钟库映射、vlan -v 实跑展开与保留名校验",
+          "what_written": "验证相对/变量/绝对 --comdir 解析及空白/空展开拒绝；验证共享 worklib 在 libmap.rc 去重且追加 ixcom_clks => ./WORK/ixcom_clks，业务与时钟 vlan 均含 -v \"${IXCOM_HOME}/...\" 与 -v \"${MMP_HOME}/...\" 并通过真实 tcsh -f + 假 vlan 验证变量展开传参；测试纯 VHDL 项目下时钟库生效，以及模块名/库名撞名 ixcom_clks 抛 BuildError。",
+          "what_does": "守住 M3 工作目录规范、底层原语库按需检索与时钟独立库编译契约。",
+          "why_written": "确保纯 VHDL 设计也能正常编译生成的 SystemVerilog 时钟模块，并锁定真机 tcsh 对 ${IXCOM_HOME}/${MMP_HOME} 路径的干净展开。"
         },
         {
-          "lines": "218-283",
+          "lines": "241-306",
           "title": "Barrier 真并发（跨 worklib）与同库串行/错误隔离测试",
           "what_written": "用 threading.Barrier(2) 验证 lib_a 与 lib_b 真并发同时 mod_a2 严格等 mod_a1 结束；模拟 mod_a1 失败返回 4，断言同库 mod_a2 被跳过而跨库 mod_b1 正常完成。",
           "what_does": "证明并行调度的线程安全与故障隔离均准确按 design 预期工作。",
           "why_written": "防止未来改动把同库任务错改成并发或因一个 worklib 报错提前漏跑其他无依赖库。"
         },
         {
-          "lines": "285-376",
+          "lines": "308-399",
           "title": "多 VHDL worklib 独立模块并发、多 vhdl_filelist 及非 *.f filelist 拒绝测试",
           "what_written": "用 gdc_lib/isp_lib/linflex3_lib 验证 libmap.rc 全注册、各自生成单 `-work` 的独立 vhan 脚本并用 Barrier(3) 并发执行；另测手工传入 2 个 vhdl_filelist 或非 *.f/空主干/尾斜杠 filelist 时抛 BuildError。",
           "what_does": "确保多 VHDL 库严格按 1 module = 1 worklib 拆分、并发编译并防御单条 vhan 拼接多 -f 与非法后缀。",
           "why_written": "对应 Issue #30 与 `*.f` 严格校验修复。"
         },
         {
-          "lines": "378-500",
+          "lines": "401-523",
           "title": "陈旧 QEL/stub 清理、all 顺序短路、--gen-only 与 CLI 端到端闭环",
           "what_written": "先后两次运行 run_ixcom_stage 确认清空配置后旧 tieNet/keepNet/compilerOptions/stubConfig 自动删除；验证 run_build --act all 按 analysis->ixcom->xrun 执行且 ixcom 失败不跑 xrun；通过 cli_main 实跑 --act all --gen-only 校验产出文件、+x 权限及错误退出码 2。",
           "what_does": "覆盖从 Python API 到 ./kemu build --act all 的完整 M3 闭环。",
           "why_written": "端到端验证确保 cli.py 与 build.py 的接缝、退出码和磁盘权限与计划零偏差。"
         },
         {
-          "lines": "502-639",
+          "lines": "525-662",
           "title": "多阶段 `--act` 顺序编排与 `_run_worklib_groups` Ctrl+C 取消清理测试",
           "what_written": "test_run_build_multi_act_sequential_and_stop_on_failure 验证 analysis,ixcom 与 ixcom,xrun 顺序执行、失败短路与 CLI 闭环；test_run_worklib_groups_cancels_pending_and_terminates_on_keyboard_interrupt 在 max_workers=1 并发池执行 t1 时模拟 Future.result 抛 KeyboardInterrupt，验证调用 terminate_active_processes() 并阻止同组 t2 与排队组 t3 启动。",
           "what_does": "锁定多阶段构建顺序与 Ctrl+C 中断时立刻停掉排队任务并清理在跑子进程。",
@@ -4426,7 +4426,7 @@
       "file": "templates/ixcom/analysis_vlan.csh.j2",
       "symbol": "ixcom/analysis_vlan.csh.j2（Verilog/SV 分析 vlan）",
       "start_line": 1,
-      "end_line": 28,
+      "end_line": 37,
       "stage": "L3.5 · Jinja2 渲染模板 (templates/)",
       "depth": 0,
       "calls": [
@@ -4437,17 +4437,17 @@
         "vlan",
         "WXE 25.08"
       ],
-      "summary": "渲染单个 Verilog/SystemVerilog 模块（或独立时钟库 `ixcom_clks`）的 `vlan -sv` 分析脚本，编译到 `-work <worklib>`。",
+      "summary": "渲染单个 Verilog/SystemVerilog 模块（或独立时钟库 `ixcom_clks`）的 `vlan -sv` 分析脚本，内置 `${IXCOM_HOME}/share/etc/ixcom/IXCclkgen.sv` 与 `${MMP_HOME}/utils/cdn_mmp_utils/sv/cdn_mmp_utils.sv` `-v` 底层库按需检索，编译到 `-work <worklib>`。",
       "chunks": [
         {
-          "lines": "1-12",
-          "title": "公共环境头、创建 ./WORK 与 vlan 固定骨架参数",
-          "what_written": "引入 `_env_header.csh.j2`，`mkdir -p ./WORK` 并检查 `$status`；启动 `vlan -sv -work <worklib> -libmaprc <libmaprc> -l analysis_<module>_vlan.log`。",
+          "lines": "1-19",
+          "title": "公共环境头、创建 ./WORK 与 vlan 固定骨架及底层 -v 原语库",
+          "what_written": "引入 `_env_header.csh.j2`，`mkdir -p ./WORK` 并检查 `$status`；启动 `vlan -sv -work <worklib> -libmaprc <libmaprc> -l analysis_<module>_vlan.log`，并固定附加 `-v \"${IXCOM_HOME}/share/etc/ixcom/IXCclkgen.sv\"` 与 `-v \"${MMP_HOME}/utils/cdn_mmp_utils/sv/cdn_mmp_utils.sv\"`（运行期由 `[env.vars]` 或 `setup_scripts` 提供变量，按需拼接末尾续行符）。",
           "what_does": "为每个业务 SV 模块及独立时钟模块提供隔离的工作库目标与独立编译日志。",
-          "why_written": "遵循 `xecmdref.pdf` P969–P972：`-ua`/`+dut` 属于 `ixcom` 阶段参数，不应写入 `vlan`。"
+          "why_written": "遵循 `xecmdref.pdf` P969–P972（`vlan` 基本选项）、P975（`-v <library_file>` 按需解析未定义模块）与 P996 / `compileIXCOM.pdf` P141–P142（`IXCclkgen.sv` 时钟原语库）；`${IXCOM_HOME}/share/...` 与 `${MMP_HOME}/utils/...` 为目标 Rocky 8 真机实测安装路径约定。"
         },
         {
-          "lines": "13-28",
+          "lines": "20-37",
           "title": "宏定义、透传选项、单引号 filelist / extra_sources 与退出码检查",
           "what_written": "循环展开 `+define+<macro>`、`opts`、`-f '<fl>'` 与 `'<src>'`，利用 Jinja `loop.last` 精确控制末尾续行反斜杠 `\\`，最后用 `set rc = $status` 检查退出码。",
           "what_does": "保证无论传入 `filelists`（业务模块）还是仅传 `extra_sources`（`./ixcom_clks.sv`），生成的 tcsh 续行语法均严密不断裂。",
@@ -5013,35 +5013,35 @@
     {
       "suite": "tests/test_render.py",
       "name": "test_render_all_13_templates_success",
-      "lines": "90-350",
+      "lines": "90-352",
       "scenario": "逐一渲染全部 13 个模板（含 default(..., true) 空串回退、et3confg 覆写 XE_HOST、run.tcl 参数化 debug <db_path> -session <session_name>/host <emu_host>、[sim].runtime_options 固定配置与可选段）",
       "expected": "全部渲染成功且生成的 tcsh/QEL/Tcl/stubConfig 关键字完全符合 WXE 25.08 规范，run.tcl 先输出 debug/host 并随后渲染 runtime_options 固定配置行"
     },
     {
       "suite": "tests/test_render.py",
       "name": "test_strict_contract_rejects_missing_extra_and_unknown_template",
-      "lines": "352-359",
+      "lines": "354-361",
       "scenario": "缺传字段、多传未知字段或指定不存在模板名进行渲染",
       "expected": "均抛出精确提示 missing=/unexpected=/Unknown 的 RenderError"
     },
     {
       "suite": "tests/test_render.py",
       "name": "test_strict_undefined_in_non_contract_mode_and_nested_attr",
-      "lines": "361-369",
+      "lines": "363-371",
       "scenario": "关闭契约前置校验后测试缺变量或 worklibs 列表元素缺失 path 键",
       "expected": "Jinja2 StrictUndefined 立即拦截并包装抛出 RenderError"
     },
     {
       "suite": "tests/test_render.py",
       "name": "test_render_to_file_creates_dirs_sets_executable_and_no_partial_on_error",
-      "lines": "371-424",
+      "lines": "373-426",
       "scenario": "分别以 executable=True/False 落盘脚本与 QEL，再测试渲染失败时不写文件",
       "expected": "自动创建父目录、仅 LF 换行、.csh 获 0o755 权限；失败路径连父目录都不创建"
     },
     {
       "suite": "tests/test_render.py",
       "name": "test_build_env_header_context_isolated_from_os_environ",
-      "lines": "426-486",
+      "lines": "428-488",
       "scenario": "在外部 os.environ 注入干扰 EMU_ROOT 后调用 build_env_header_context()",
       "expected": "只采用 DbConfig 字段，空白 stage_name 抛 RenderError"
     },
@@ -5258,70 +5258,70 @@
     {
       "suite": "tests/test_build.py",
       "name": "test_analysis_stage_libmap_dedup_gen_clk_and_dedicated_clocks_lib",
-      "lines": "116-168",
-      "scenario": "多模块共享 worklib 且配置 clocks_qel 时运行 run_analysis_stage",
-      "expected": "gen_clk.csh 优先执行；libmap.rc 去重并包含 ixcom_clks；业务 vlan 不含 ixcom_clks.sv 而由 analysis_ixcom_clks_vlan.csh 独立编译"
+      "lines": "116-191",
+      "scenario": "多模块共享 worklib 且配置 clocks_qel 与 IXCOM_HOME/MMP_HOME 时运行 run_analysis_stage，并用真实 tcsh -f 实跑 analysis_ixcom_clks_vlan.csh",
+      "expected": "gen_clk.csh 优先执行；libmap.rc 去重并包含 ixcom_clks；业务与时钟 vlan 均含 -v 底层库引用且真实 tcsh 正确展开 ${IXCOM_HOME}/${MMP_HOME} 路径传入 vlan"
     },
     {
       "suite": "tests/test_build.py",
       "name": "test_analysis_stage_clocks_qel_supports_vhdl_only_and_rejects_reserved_name",
-      "lines": "170-216",
+      "lines": "193-239",
       "scenario": "纯 VHDL 项目配置 clocks_qel，以及业务模块 name/worklib 取保留名 ixcom_clks",
       "expected": "纯 VHDL 项目仍能生成并运行 analysis_ixcom_clks_vlan.csh；保留名冲突直接抛出 BuildError"
     },
     {
       "suite": "tests/test_build.py",
       "name": "test_analysis_stage_parallel_across_worklibs_serial_within_worklib_and_failure_isolation",
-      "lines": "218-283",
+      "lines": "241-306",
       "scenario": "使用 threading.Barrier(2) 测试跨 worklib 并发与同 worklib 串行，以及首任务失败后的隔离行为",
       "expected": "跨库真正并发执行；某库首个任务失败仅跳过同库后续任务，其它库仍完成并汇总 RunError"
     },
     {
       "suite": "tests/test_build.py",
       "name": "test_analysis_stage_compiles_multiple_vhdl_worklibs_in_separate_modules",
-      "lines": "285-338",
+      "lines": "308-361",
       "scenario": "为 gdc_lib / isp_lib / linflex3_lib 分别配置独立 [[analysis.module]]，并按 max_workers=3 运行 run_analysis_stage",
       "expected": "libmap.rc 注册全部 3 个库；生成 3 份各自只带单一 -work 的 vhan 脚本并用 Barrier(3) 真并发完成"
     },
     {
       "suite": "tests/test_build.py",
       "name": "test_analysis_stage_rejects_multiple_vhdl_filelists_in_single_module",
-      "lines": "340-356",
+      "lines": "363-379",
       "scenario": "直接向 run_analysis_stage 传入包含 2 项 vhdl_filelist 的 AnalysisModule",
       "expected": "触发编排期防御护栏并抛出包含 single -work library 的 BuildError"
     },
     {
       "suite": "tests/test_build.py",
       "name": "test_analysis_stage_rejects_non_dot_f_filelists",
-      "lines": "358-376",
+      "lines": "381-399",
       "scenario": "直接向 run_analysis_stage 传入 top.sv / ip.vhd / .f / a.f/ 等非 *.f filelist 路径的 AnalysisModule",
       "expected": "触发编排期 *.f 校验护栏并抛出包含 must only contain '*.f' filelist paths 的 BuildError"
     },
     {
       "suite": "tests/test_build.py",
       "name": "test_ixcom_stage_renders_optional_artifacts_and_cleans_stale_files",
-      "lines": "378-402",
+      "lines": "401-425",
       "scenario": "先全量渲染 tieNet/keepNet/compilerOptions/stubConfig，再清空可选列表重新渲染 ixcom 阶段",
       "expected": "清空后旧版残留 QEL 与 stubConfig 被自动删除，仅保留 ixcom_build.csh"
     },
     {
       "suite": "tests/test_build.py",
       "name": "test_xrun_and_all_stage_ordering_gen_only_and_stop_on_failure",
-      "lines": "404-448",
+      "lines": "427-471",
       "scenario": "执行 --act all、--gen-only、ixcom 中途失败及非法 --act 参数",
       "expected": "严格按 analysis->ixcom->xrun 顺序执行，gen_only 零执行，ixcom 失败中断后续 xrun，非法 act 抛 BuildError"
     },
     {
       "suite": "tests/test_build.py",
       "name": "test_cli_build_end_to_end_gen_only_and_error_exit_codes",
-      "lines": "450-500",
+      "lines": "473-523",
       "scenario": "通过 cli.main 执行 build --act all --gen-only 及非法空白 --comdir",
       "expected": "正常生成可执行构建脚本与 libmap.rc 返回 0，空白 --comdir 返回退出码 2"
     },
     {
       "suite": "tests/test_build.py",
       "name": "test_run_build_multi_act_sequential_and_stop_on_failure",
-      "lines": "502-592",
+      "lines": "525-615",
       "scenario": "顺序执行 --act analysis,ixcom 与 ixcom,xrun、analysis 失败中止后续 ixcom、非法多阶段报错及 CLI 端到端 analysis,ixcom --gen-only",
       "expected": "仅按指定顺序渲染与执行对应阶段脚本，analysis 失败抛出 RunError 且不触发 ixcom，非法多阶段抛 BuildError"
     },
@@ -5566,7 +5566,7 @@
     {
       "suite": "tests/test_render.py",
       "name": "test_env_header_disables_modules_color_by_default_and_allows_override",
-      "lines": "488-501",
+      "lines": "490-503",
       "scenario": "验证 shared/_env_header.csh.j2 默认注入 setenv MODULES_COLOR 'never'，并在 [env.vars] 显式指定 MODULES_COLOR 时尊重用户覆盖",
       "expected": "默认紧跟 EMU_ROOT 后输出 MODULES_COLOR 'never'；显式配置时仅保留用户值不重复注入"
     },
@@ -5587,7 +5587,7 @@
     {
       "suite": "tests/test_build.py",
       "name": "test_run_worklib_groups_cancels_pending_and_terminates_on_keyboard_interrupt",
-      "lines": "594-639",
+      "lines": "617-662",
       "scenario": "2 个 worklib 组在 max_workers=1 并发池中执行第一个任务时模拟 KeyboardInterrupt",
       "expected": "触发 terminate_active_processes，取消同组后续任务 t2 与排队组 t3 并向上重抛 KeyboardInterrupt"
     },

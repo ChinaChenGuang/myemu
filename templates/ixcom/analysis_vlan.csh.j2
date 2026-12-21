@@ -1,7 +1,11 @@
 {% include 'shared/_env_header.csh.j2' %}
 {## =========================================================================== ##}
 {## Stage: IXCOM Analysis — Verilog/SystemVerilog (vlan)                        ##}
-{## Reference: xecmdref.pdf "vlan" (P969-P970), WXE 25.08                      ##}
+{## Reference: xecmdref.pdf "vlan" P969-P972 / P975 (-v library syntax),        ##}
+{##            xecmdref.pdf P996 & compileIXCOM.pdf P141-P142 (IXCclkgen.sv),  ##}
+{##            WXE 25.08; ${IXCOM_HOME}/share/... & ${MMP_HOME}/utils/...      ##}
+{##            follow target Rocky 8 installation paths configured in          ##}
+{##            [env.vars] (or [env].setup_scripts).                            ##}
 {## =========================================================================== ##}
 mkdir -p ./WORK
 if ( $status != 0 ) exit $status
@@ -10,11 +14,16 @@ vlan -sv \
   -work {{ worklib }} \
   -libmaprc {{ libmaprc | default('libmap.rc', true) }} \
   -l analysis_{{ module_name }}_vlan.log \
+  -v "${IXCOM_HOME}/share/etc/ixcom/IXCclkgen.sv" \
+  -v "${MMP_HOME}/utils/cdn_mmp_utils/sv/cdn_mmp_utils.sv"{% if define_list or opts or filelists or extra_sources %} \{% endif %}
+
 {% for macro in define_list %}
-  +define+{{ macro }} \
+  +define+{{ macro }}{% if not loop.last or opts or filelists or extra_sources %} \{% endif %}
+
 {% endfor %}
 {% for opt in opts %}
-  {{ opt }} \
+  {{ opt }}{% if not loop.last or filelists or extra_sources %} \{% endif %}
+
 {% endfor %}
 {% for fl in filelists %}
   -f '{{ fl }}'{% if not loop.last or extra_sources %} \{% endif %}
