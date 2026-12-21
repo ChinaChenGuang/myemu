@@ -161,7 +161,7 @@ class TestBuildDict(unittest.TestCase):
 
         node_bin = shutil.which("node")
         if not node_bin:
-            return
+            self.skipTest("node binary not found in PATH")
 
         scripts = re.findall(r"<script>([\s\S]*?)</script>", rendered)
         self.assertEqual(len(scripts), 1)
@@ -200,7 +200,63 @@ class TestBuildDict(unittest.TestCase):
                 + '  {line: 2, text: "  exit 1"},\n'
                 + '  {line: 3, text: "endif"},\n'
                 + '], "tcsh");\n'
-                + "console.log(JSON.stringify({pyHl, tomlHl, shHl, pyFold, tomlFold, shFold}));\n"
+                + "const makeRow = ln => ({\n"
+                + "  dataset: { line: String(ln) },\n"
+                + "  classes: new Set(),\n"
+                + "  classList: {\n"
+                + "    add(c) { this.parent.classes.add(c); },\n"
+                + "    remove(c) { this.parent.classes.delete(c); },\n"
+                + "    toggle(c, f) { if (f) this.parent.classes.add(c); else this.parent.classes.delete(c); },\n"
+                + "  },\n"
+                + "  querySelector() { return null; },\n"
+                + "  scrollIntoView() {},\n"
+                + "});\n"
+                + "const rows = [1, 10, 20, 30, 31, 40, 50, 100, 120, 150, 223].map(ln => {\n"
+                + "  const r = makeRow(ln); r.classList.parent = r; return r;\n"
+                + "});\n"
+                + "const mockEls = {\n"
+                + '  sidebar: { innerHTML: "" },\n'
+                + '  searchInput: { value: "" },\n'
+                + '  main: { scrollTop: 0 },\n'
+                + '  content: { innerHTML: "" },\n'
+                + '  "box-1-body": {\n'
+                + "    querySelectorAll(sel) {\n"
+                + '      if (sel === ".code-line") return rows;\n'
+                + '      if (sel === ".code-line.hl-pulse") return rows.filter(r => r.classes.has("hl-pulse"));\n'
+                + "      return [];\n"
+                + "    },\n"
+                + "  },\n"
+                + "};\n"
+                + "globalThis.document = { getElementById: id => mockEls[id] || null };\n"
+                + 'boxRegistry["box-1"] = {\n'
+                + "  foldMap: { 1: 27, 20: 50, 30: 40, 31: 223, 100: 120, 150: 180 },\n"
+                + "  foldedStarts: new Set([1, 20, 30, 31, 100, 150]),\n"
+                + "  collapsedBox: false,\n"
+                + "};\n"
+                + 'jumpToCodeLines("box-1", 31, 223);\n'
+                + 'const afterHeaderAligned = Array.from(boxRegistry["box-1"].foldedStarts).sort((a, b) => a - b);\n'
+                + 'boxRegistry["box-1"].foldedStarts = new Set([1, 20, 30, 100, 150]);\n'
+                + 'jumpToCodeLines("box-1", 5, 100);\n'
+                + 'const afterSpanning = Array.from(boxRegistry["box-1"].foldedStarts).sort((a, b) => a - b);\n'
+                + 'const cliStage = reviewMap["cli-main"].stage;\n'
+                + 'navigate("cli-main");\n'
+                + "toggleStageGroup(cliStage);\n"
+                + "const collapsedActive = collapsedStages.has(cliStage);\n"
+                + 'const hiddenWhenCollapsed = !mockEls.sidebar.innerHTML.includes("navigate(\'cli-main\')");\n'
+                + "toggleStageGroup(cliStage);\n"
+                + "const reexpandedActive = !collapsedStages.has(cliStage);\n"
+                + 'searchQuery = "cli";\n'
+                + "toggleStageGroup(cliStage);\n"
+                + "const collapsedInSearch = collapsedStages.has(cliStage);\n"
+                + 'const hiddenInSearch = !mockEls.sidebar.innerHTML.includes("navigate(\'cli-main\')");\n'
+                + 'navigate("cli-main");\n'
+                + "const expandedOnNavigate = !collapsedStages.has(cliStage);\n"
+                + "console.log(JSON.stringify({\n"
+                + "  pyHl, tomlHl, shHl, pyFold, tomlFold, shFold,\n"
+                + "  afterHeaderAligned, afterSpanning,\n"
+                + "  collapsedActive, hiddenWhenCollapsed, reexpandedActive,\n"
+                + "  collapsedInSearch, hiddenInSearch, expandedOnNavigate,\n"
+                + "}));\n"
             )
             run_file = Path(tmp) / "test_logic.js"
             run_file.write_text(harness, encoding="utf-8")
@@ -221,6 +277,14 @@ class TestBuildDict(unittest.TestCase):
             self.assertEqual(res["pyFold"], {"10": 12})
             self.assertEqual(res["tomlFold"], {"1": 3})
             self.assertEqual(res["shFold"], {"1": 3})
+            self.assertEqual(res["afterHeaderAligned"], [1])
+            self.assertEqual(res["afterSpanning"], [100, 150])
+            self.assertTrue(res["collapsedActive"])
+            self.assertTrue(res["hiddenWhenCollapsed"])
+            self.assertTrue(res["reexpandedActive"])
+            self.assertTrue(res["collapsedInSearch"])
+            self.assertTrue(res["hiddenInSearch"])
+            self.assertTrue(res["expandedOnNavigate"])
 
 
 if __name__ == "__main__":

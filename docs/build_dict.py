@@ -1439,11 +1439,11 @@ function jumpToCodeLines(boxId, startLn, endLn, event) {
   if (!state || !body) return;
   if (state.collapsedBox) toggleCodeBox(boxId);
 
-  // 展开所有遮挡目标行区间的外层折叠块
+  // 展开所有与目标行区间 [startLn, endLn] 相交的折叠体 [s+1, e]（含 startLn === s、跨越折叠体及嵌套折叠）
   let changed = false;
   for (const s of Array.from(state.foldedStarts)) {
     const e = state.foldMap[s];
-    if (startLn > s && startLn <= e) {
+    if (startLn <= e && endLn > s) {
       state.foldedStarts.delete(s);
       changed = true;
     }
@@ -1510,17 +1510,13 @@ function toggleStageGroup(stageName) {
 function renderSidebar() {
   const q = searchQuery.trim().toLowerCase();
   const sb = document.getElementById("sidebar");
-  const activeReview = reviewMap[currentView];
-  if (activeReview && activeReview.stage) {
-    collapsedStages.delete(activeReview.stage);
-  }
 
   const codeItemsHtml = stageOrder.map(stageName => {
     const matched = byStage[stageName].filter(r =>
       !q || (`${r.stage} ${r.file} ${r.symbol} ${r.summary} ${r.tags.join(" ")}`).toLowerCase().includes(q)
     );
     if (!matched.length) return "";
-    const isCollapsed = !q && collapsedStages.has(stageName);
+    const isCollapsed = collapsedStages.has(stageName);
     const links = isCollapsed ? "" : matched.map(r => {
       const depth = Number(r.depth || 0);
       const padLeft = 10 + depth * 14;
@@ -1962,6 +1958,10 @@ function renderMain() {
 function navigate(viewId) {
   currentView = viewId;
   searchQuery = "";
+  const targetReview = reviewMap[viewId];
+  if (targetReview && targetReview.stage) {
+    collapsedStages.delete(targetReview.stage);
+  }
   document.getElementById("searchInput").value = "";
   renderSidebar();
   renderMain();
@@ -1973,6 +1973,9 @@ function jumpFromSearch(viewId) {
 
 document.getElementById("searchInput").addEventListener("input", e => {
   searchQuery = e.target.value;
+  if (searchQuery.trim()) {
+    collapsedStages.clear();
+  }
   renderSidebar();
   renderMain();
 });

@@ -3635,9 +3635,9 @@
     {
       "id": "test_dict-all",
       "file": "tests/test_build_dict.py",
-      "symbol": "离线知识字典构建与边界单测",
+      "symbol": "离线知识字典构建、模板覆盖与高亮/折叠/侧边栏交互单测",
       "start_line": 1,
-      "end_line": 223,
+      "end_line": 291,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 0,
       "calls": [
@@ -3652,23 +3652,30 @@
       "tags": [
         "文档字典测试",
         "AST 同步检验",
-        "死循环防回归"
+        "Node.js 高亮折叠验证"
       ],
-      "summary": "覆盖 Markdown 防死循环边界、137 条源码与模板行号及 chunk 范围校验、AST 测试清单同步、无外网资源约束以及 Node.js 语法高亮与多级折叠实测。",
+      "summary": "覆盖 Markdown 防死循环边界、137 条源码与模板行号及 chunk 范围校验、AST 测试清单同步、无外网资源约束以及 Node.js 语法高亮、多级折叠、jumpToCodeLines 区间展开与侧边栏分组折叠实测。",
       "chunks": [
         {
-          "lines": "1-27",
+          "lines": "1-28",
           "title": "importlib 动态加载无 .py 包名约束的构建脚本",
           "what_written": "通过 importlib.util.spec_from_file_location 从 docs/build_dict.py 动态加载模块对象 build_dict。",
           "what_does": "不把 docs/ 变成 Python 包（不添 __init__.py）也能直接在 unittest 里导入测试 docs/build_dict.py 的函数。",
           "why_written": "保持 docs/ 目录纯粹只放文档与构建脚本。"
         },
         {
-          "lines": "31-223",
+          "lines": "31-101",
           "title": "Markdown 段落防死循环回归、字典调用图/AST 全量校验及未登记测试文件 Fail-Closed 防护",
-          "what_written": "test_unmatched_block_prefixes_do_not_loop 测试 #hashtag、---foo 等容易卡住正则的边界；test_build_dictionary_data_validates_all_line_ranges 构建全量 payload 并校验段数、讲解数、单测数、术语数及上下游 called_by 关系；test_sync_and_validate_test_cases_rejects_unregistered_suite 构造临时目录中未在 review_entries.json 登记的 test_*.py 文件验证 fail-closed 报错。",
+          "what_written": "test_unmatched_block_prefixes_do_not_loop 测试 #hashtag、---foo 等容易卡住正则的边界；test_build_dictionary_data_validates_all_line_ranges 构建全量 payload 并校验 8 段示例、>=130 条解析（当前 137 条）、105 项单测、>=21 术语、5 篇文档及上下游 called_by 关系；test_sync_and_validate_test_cases_rejects_unregistered_suite 验证磁盘新增未登记 test_*.py 时 fail-closed 报错。",
           "what_does": "确保每次跑全套 unittest 时，都能自动抓出字典里过期的源码行号、漏登记的测试用例或测试套件，以及断裂的调用链。",
           "why_written": "用单测反过来保护文档与代码永远同步，避免新增 test_*.py 文件被静默漏检。"
+        },
+        {
+          "lines": "103-287",
+          "title": "全部 13 个模板与 build_dict.py 覆盖校验及 Node.js 前端高亮/折叠/定位/侧边栏实测",
+          "what_written": "test_all_templates_and_build_dict_covered_with_valid_chunk_ranges 校验全部 templates/**/*.j2 与 docs/build_dict.py 均有解析条目且每条 chunk 行区间合法、pipelineNodes 无悬空；test_offline_syntax_highlight_code_folding_and_js_syntax 校验零外链 CDN，找不到 node 时显式 self.skipTest，找到 node 时执行 node --check 及内嵌 JS harness 实测 highlightLines、computeFoldRanges、jumpToCodeLines（含 startLn===s、跨折叠体与嵌套折叠）及 toggleStageGroup/navigate 侧边栏折叠交互。",
+          "what_does": "在离线环境下用真实 Node.js 引擎验证前端脚本语法无错且关键交互逻辑（语法高亮、折叠展开、侧边栏阶段折展）无回归。",
+          "why_written": "防止内嵌 JS 出现语法错误、定位代码漏展开相交折叠块，或当前激活阶段在侧边栏无法手动折叠。"
         }
       ]
     },
@@ -4545,14 +4552,14 @@
         "instanceStubFile",
         "WXE 25.08"
       ],
-      "summary": "生成纯文本 `./stubConfig`（每行一条点分 RTL 实例路径，不含注释或 QEL 语法），供 `ixcom -instanceStubFile ./stubConfig` 使用。",
+      "summary": "生成纯文本 `./stubConfig`（逐行仅输出点分 RTL 实例路径，不含多余字符或 QEL 语法），供 `ixcom -instanceStubFile ./stubConfig` 使用。",
       "chunks": [
         {
           "lines": "1-8",
-          "title": "逐行输出点分实例路径（纯文本无注释）",
+          "title": "逐行输出点分实例路径（保持输出干净）",
           "what_written": "头部采用 Jinja 注释 `{## ... ##}`（渲染时完全剔除），主体仅遍历 `instance_stubs` 逐行输出实例路径。",
           "what_does": "向 `ixcom` 提供干净的实例级黑盒/桩裁剪列表。",
-          "why_written": "依据 WXE 25.08 `compileIXCOM.pdf` P40–P41，`-instanceStubFile` 要求纯文本实例路径文件，因此不能输出 `#` 注释行。"
+          "why_written": "依据 WXE 25.08 `compileIXCOM.pdf` P40–P41，`-instanceStubFile` 仅支持单行注释（不支持多行注释），且要求每行仅保留一个点分层次路径、不得出现未校验的杂项字符；因此模板头部用 Jinja 注释不落盘，保持生成的 `./stubConfig` 干净且每行仅含点分实例路径。"
         }
       ]
     },
@@ -4766,7 +4773,7 @@
       "file": "docs/build_dict.py",
       "symbol": "_HTML_TEMPLATE / render_html() / main()（高亮、折叠与行内注解引擎）",
       "start_line": 379,
-      "end_line": 2021,
+      "end_line": 2024,
       "stage": "L5.5 · 离线知识字典构建器 (docs/build_dict.py)",
       "depth": 0,
       "calls": [
@@ -4803,7 +4810,7 @@
           "why_written": "把“代码浏览”“结构折叠”“逐块三维讲解”融合在同一交互视图中，大幅降低新手阅读大型工程脚本的认知负担。"
         },
         {
-          "lines": "1500-2021",
+          "lines": "1500-2024",
           "title": "侧边栏自然层级排序折叠、各主视图渲染与 render_html() / main()",
           "what_written": "`parseStageRank()` 按 `L0 -> L6` 自然数值排序并支持阶段分组折叠；`renderExamplePage()` 为 `ixcom_database.toml` 8 个段挂载行内说明；`renderReviewPage()` 联动源码与详解卡片；`render_html()` 转义 `</` 为 `<\\/` 防 `</script>` 截断；`main()` 落盘并打印统计。",
           "what_does": "完成全站导航、全文实时搜索与单文件离线 HTML 输出。",
@@ -4958,7 +4965,7 @@
       "name": "test_build_dictionary_data_validates_all_line_ranges",
       "lines": "48-67",
       "scenario": "离线知识字典全量构建与源码/测试 AST 行号、数量一致性校验",
-      "expected": "8 段示例、>=79 条代码解析、58 个测试案例及 4 篇文档校验通过且无硬编码过期计数"
+      "expected": "8 段示例、>=130 条代码解析（当前 137 条）、105 个测试案例、>=21 个术语及 5 篇文档校验通过且无硬编码过期计数"
     },
     {
       "suite": "tests/test_build_dict.py",
