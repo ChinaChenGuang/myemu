@@ -191,7 +191,8 @@ class TestSim(unittest.TestCase):
             cmd, cwd, capture_log = calls[0]
             self.assertEqual(cmd, ["tcsh", "-f", str(workdir / "sim.csh")])
             self.assertEqual(cwd, workdir)
-            self.assertEqual(capture_log, workdir / "sim.run.log")
+            self.assertIsNone(capture_log)
+            self.assertIsNone(summary.run_result.log_path)
 
             sim_text = (workdir / "sim.csh").read_text(encoding="utf-8")
             self.assertTrue(sim_text.startswith("#!/usr/bin/env tcsh\n"))
@@ -494,6 +495,79 @@ class TestSim(unittest.TestCase):
             run_sim(cfg, str(db1), "runs", "s_real")
             self.assertFalse(real_hw.is_symlink())
             self.assertTrue(marker.is_file())
+
+    def test_run_sim_direct_terminal_local_and_lsf_modes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1) Local `kemu sim` (including `-gui`): direct terminal, no stdin/process_group/PIPE
+            local_cfg = _make_cfg(root, opts=["-gui"])
+            fake_proc = mock.Mock()
+            fake_proc.pid = 515151
+            fake_proc.stdout = None
+            fake_proc.wait.return_value = 0
+            with mock.patch("kemu_src.runner.subprocess.Popen", return_value=fake_proc) as mock_popen:
+                local_sum = run_sim(local_cfg, "db", "runs", "s_local")
+            local_dir = root / "runs" / "s_local"
+            self.assertIsNone(local_sum.run_result.log_path)
+            mock_popen.assert_called_once_with(
+                ["tcsh", "-f", str(local_dir / "sim.csh")],
+                cwd=local_dir,
+            )
+
+            # 2) Interactive LSF (`bsub -Is`): direct terminal, no `-oo` and no process_group
+            lsf_int_cfg = DbConfig(
+                source_file=local_cfg.source_file,
+                database=local_cfg.database,
+                env=EnvSection(
+                    emu_root=root,
+                    bsub=True,
+                    queues=["verif_r8"],
+                    bsub_opts=["-Is"],
+                ),
+                emulator=local_cfg.emulator,
+                analysis=local_cfg.analysis,
+                ixcom=local_cfg.ixcom,
+                xrun=local_cfg.xrun,
+                sim=local_cfg.sim,
+                release=local_cfg.release,
+            )
+            with mock.patch("kemu_src.runner.subprocess.Popen", return_value=fake_proc) as mock_popen:
+                lsf_int_sum = run_sim(lsf_int_cfg, "db", "runs", "s_lsf_int")
+            lsf_int_dir = root / "runs" / "s_lsf_int"
+            self.assertIsNone(lsf_int_sum.run_result.log_path)
+            called_cmd = mock_popen.call_args.args[0]
+            called_kwargs = mock_popen.call_args.kwargs
+            self.assertIn("-Is", called_cmd)
+            self.assertNotIn("-oo", called_cmd)
+            self.assertNotIn("-K", called_cmd)
+            self.assertEqual(called_kwargs, {"cwd": lsf_int_dir})
+
+            # 3) Batch LSF (`bsub -K -oo sim.run.log`): LSF owns log, isolated process group
+            lsf_batch_cfg = DbConfig(
+                source_file=local_cfg.source_file,
+                database=local_cfg.database,
+                env=EnvSection(
+                    emu_root=root,
+                    bsub=True,
+                    queues=["verif_r8"],
+                ),
+                emulator=local_cfg.emulator,
+                analysis=local_cfg.analysis,
+                ixcom=local_cfg.ixcom,
+                xrun=local_cfg.xrun,
+                sim=local_cfg.sim,
+                release=local_cfg.release,
+            )
+            with mock.patch("kemu_src.runner.subprocess.Popen", return_value=fake_proc) as mock_popen:
+                lsf_batch_sum = run_sim(lsf_batch_cfg, "db", "runs", "s_lsf_batch")
+            lsf_batch_dir = root / "runs" / "s_lsf_batch"
+            self.assertEqual(lsf_batch_sum.run_result.log_path, lsf_batch_dir / "sim.run.log")
+            batch_cmd = mock_popen.call_args.args[0]
+            batch_kwargs = mock_popen.call_args.kwargs
+            self.assertIn("-K", batch_cmd)
+            self.assertIn("-oo", batch_cmd)
+            self.assertIn(str(lsf_batch_dir / "sim.run.log"), batch_cmd)
+            self.assertEqual(batch_kwargs.get("process_group"), 0)
 
 
 if __name__ == "__main__":

@@ -17,11 +17,15 @@ TOML-only environment isolation, and output under `<comdir>/<db_name>/verdi_lib`
 from __future__ import annotations
 
 import argparse
+import io
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import threading
+import time
 import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -45,6 +49,9 @@ SECTION_KEYS: dict[str, frozenset[str]] = {
 VAR_BRACE_RE = re.compile(r"\$\{([^}]*)\}")
 VAR_NAME_RE = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*\Z")
 BARE_VAR_RE = re.compile(r"\$(?!\{)[A-Za-z_][A-Za-z0-9_]*")
+ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+_ACTIVE_PROCS_LOCK = threading.Lock()
+_ACTIVE_PROCS: dict[int, tuple[subprocess.Popen[bytes], int]] = {}
 
 CommandExecutor = Callable[[list[str], Path | None, Path | None], int]
 
@@ -487,6 +494,8 @@ def render_compile_script(
         "",
         f"setenv EMU_ROOT {_quote_tcsh(str(inputs.emu_root))}",
     ]
+    if "MODULES_COLOR" not in inputs.env_vars:
+        lines.append("setenv MODULES_COLOR 'never'")
     if "XE_HOST_FILE" in inputs.env_vars:
         lines.append("unsetenv XE_HOST")
     elif "XE_HOST" in inputs.env_vars:
@@ -593,20 +602,126 @@ def _prepare_compile_jobs(
     )
 
 
+def strip_ansi(text: str) -> str:
+    """Remove ANSI CSI escape sequences (e.g. `\\x1b[0m`) from tool output."""
+    return ANSI_ESCAPE_RE.sub("", text)
+
+
+def _pgrp_alive(pgid: int) -> bool:
+    """Return True while at least one process in process group `pgid` still exists."""
+    try:
+        os.killpg(pgid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def _target_alive(proc: subprocess.Popen[bytes], pgid: int) -> bool:
+    """Reap `proc` if exited and check whether the child or its process group is still alive."""
+    leader_alive = proc.poll() is None
+    return leader_alive or _pgrp_alive(pgid)
+
+
+def _signal_pgrp(pgid: int, *, sig: int) -> None:
+    """Send `sig` to process group `pgid` (even if leader already exited), ignoring exit races."""
+    try:
+        os.killpg(pgid, sig)
+    except (ProcessLookupError, PermissionError, OSError):
+        pass
+
+
+def _terminate_proc_group(
+    proc: subprocess.Popen[bytes],
+    pgid: int,
+    *,
+    grace_seconds: float = 0.5,
+) -> None:
+    """Terminate one process group (`SIGTERM`, grace wait on group liveness, then `SIGKILL`)."""
+    _signal_pgrp(pgid, sig=signal.SIGTERM)
+    deadline = time.monotonic() + max(0.0, grace_seconds)
+    while time.monotonic() < deadline:
+        if not _target_alive(proc, pgid):
+            break
+        time.sleep(0.02)
+    if _target_alive(proc, pgid):
+        _signal_pgrp(pgid, sig=signal.SIGKILL)
+    proc.wait()
+
+
+def terminate_active_processes(*, grace_seconds: float = 0.5) -> None:
+    """Terminate all active child process groups (`SIGTERM`, then `SIGKILL` after grace period)."""
+    with _ACTIVE_PROCS_LOCK:
+        active = list(_ACTIVE_PROCS.values())
+    if not active:
+        return
+    for _, pgid in active:
+        _signal_pgrp(pgid, sig=signal.SIGTERM)
+    deadline = time.monotonic() + max(0.0, grace_seconds)
+    while time.monotonic() < deadline:
+        if not any(_target_alive(proc, pgid) for proc, pgid in active):
+            break
+        time.sleep(0.02)
+    for proc, pgid in active:
+        if _target_alive(proc, pgid):
+            _signal_pgrp(pgid, sig=signal.SIGKILL)
+
+
 def _exec_command(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
-    """Execute a generated tcsh script, optionally capturing combined output to a log."""
+    """Execute a generated tcsh script with process-group isolation and ANSI-free log capture."""
     try:
         if capture_log is not None:
             capture_log.parent.mkdir(parents=True, exist_ok=True)
-            with capture_log.open("w", encoding="utf-8", newline="\n") as fh:
-                proc = subprocess.run(
-                    cmd, cwd=cwd, stdout=fh, stderr=subprocess.STDOUT, check=False
-                )
-                return proc.returncode
-        proc = subprocess.run(cmd, cwd=cwd, check=False)
-        return proc.returncode
+            proc = subprocess.Popen(
+                cmd,
+                cwd=cwd,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                process_group=0,
+            )
+        else:
+            proc = subprocess.Popen(
+                cmd,
+                cwd=cwd,
+                stdin=subprocess.DEVNULL,
+                process_group=0,
+            )
     except OSError as exc:
         raise ToolError(f"Failed to execute '{' '.join(cmd)}': {exc}") from exc
+
+    pgid = proc.pid
+    with _ACTIVE_PROCS_LOCK:
+        _ACTIVE_PROCS[proc.pid] = (proc, pgid)
+    try:
+        if capture_log is not None:
+            assert proc.stdout is not None
+            with capture_log.open("w", encoding="utf-8", newline="\n") as fh:
+                with io.TextIOWrapper(
+                    proc.stdout, encoding="utf-8", errors="replace", newline=""
+                ) as reader:
+                    for raw_line in reader:
+                        cleaned = strip_ansi(raw_line).replace("\r\n", "\n").replace("\r", "\n")
+                        fh.write(cleaned)
+                        fh.flush()
+        return proc.wait()
+    except OSError as exc:
+        _terminate_proc_group(proc, pgid)
+        raise ToolError(f"Failed to execute '{' '.join(cmd)}': {exc}") from exc
+    except BaseException:
+        _terminate_proc_group(proc, pgid)
+        raise
+    finally:
+        if proc.stdout is not None:
+            try:
+                proc.stdout.close()
+            except OSError:
+                pass
+        with _ACTIVE_PROCS_LOCK:
+            _ACTIVE_PROCS.pop(proc.pid, None)
 
 
 def _run_one_job(
@@ -623,14 +738,21 @@ def _run_one_job(
 
 
 def _run_worklib_group(
-    jobs: list[CompileJob], workdir: Path, executor: CommandExecutor | None
+    jobs: list[CompileJob],
+    workdir: Path,
+    executor: CommandExecutor | None,
+    cancel_event: threading.Event | None = None,
 ) -> tuple[list[CompileResult], list[CompileResult]]:
-    """Execute one worklib's jobs serially, stopping on first failure."""
+    """Execute one worklib's jobs serially, stopping on first failure or cancellation."""
     results: list[CompileResult] = []
     failures: list[CompileResult] = []
     for job in jobs:
+        if cancel_event is not None and cancel_event.is_set():
+            break
         result = _run_one_job(job, workdir, executor)
         results.append(result)
+        if cancel_event is not None and cancel_event.is_set():
+            break
         if result.returncode != 0:
             failures.append(result)
             break
@@ -650,10 +772,23 @@ def _run_worklib_groups(
     if workers == 1:
         group_outputs = [_run_worklib_group(group, workdir, executor) for group in groups]
     else:
-        with ThreadPoolExecutor(max_workers=workers) as pool:
-            group_outputs = list(
-                pool.map(lambda group: _run_worklib_group(group, workdir, executor), groups)
-            )
+        cancel_event = threading.Event()
+        pool = ThreadPoolExecutor(max_workers=workers)
+        interrupted = False
+        try:
+            futures = [
+                pool.submit(_run_worklib_group, group, workdir, executor, cancel_event)
+                for group in groups
+            ]
+            group_outputs = [fut.result() for fut in futures]
+        except KeyboardInterrupt:
+            interrupted = True
+            cancel_event.set()
+            pool.shutdown(wait=False, cancel_futures=True)
+            terminate_active_processes()
+            raise
+        finally:
+            pool.shutdown(wait=True, cancel_futures=interrupted)
 
     results: list[CompileResult] = []
     failures: list[CompileResult] = []
@@ -705,22 +840,29 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint: validate TOML, generate tcsh scripts, and build `verdi_lib`."""
-    parser = build_parser()
-    args = parser.parse_args(argv)
     try:
-        inputs = load_verdi_inputs(args.db)
-        workdir = resolve_verdi_workdir(inputs.emu_root, args.comdir, inputs.db_name, inputs.env_table)
-        results = run_verdi_lib(inputs, workdir)
-    except ConfigError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
-    except ToolError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 1
+        parser = build_parser()
+        args = parser.parse_args(argv)
+        try:
+            inputs = load_verdi_inputs(args.db)
+            workdir = resolve_verdi_workdir(
+                inputs.emu_root, args.comdir, inputs.db_name, inputs.env_table
+            )
+            results = run_verdi_lib(inputs, workdir)
+        except ConfigError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 2
+        except ToolError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
 
-    print(f"Generated {len(results)} Verdi library compile job(s)", file=sys.stderr)
-    print(str(workdir / "verdi_lib"))
-    return 0
+        print(f"Generated {len(results)} Verdi library compile job(s)", file=sys.stderr)
+        print(str(workdir / "verdi_lib"))
+        return 0
+    except KeyboardInterrupt:
+        terminate_active_processes()
+        print("ERROR: Interrupted by user (Ctrl+C)", file=sys.stderr)
+        return 130
 
 
 if __name__ == "__main__":

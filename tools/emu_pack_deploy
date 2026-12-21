@@ -311,27 +311,31 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     """Parse arguments, build the Rocky 8 csh deployment tarball, and report output path."""
-    parser = build_parser()
-    args = parser.parse_args(argv)
-
-    raw_out = Path(args.out_dir)
-    out_dir = raw_out if raw_out.is_absolute() else (_REPO_ROOT / raw_out)
-    bundle_name = args.name if args.name else default_bundle_name()
-
     try:
-        tar_path = build_deploy_tarball(
-            _REPO_ROOT,
-            out_dir,
-            bundle_name,
-            include_vendor=not args.no_vendor,
-        )
-    except DeployPackError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
+        parser = build_parser()
+        args = parser.parse_args(argv)
 
-    size_kb = tar_path.stat().st_size / 1024.0
-    print(f"OK: packaged {tar_path} ({size_kb:.1f} KiB)")
-    return 0
+        raw_out = Path(args.out_dir)
+        out_dir = raw_out if raw_out.is_absolute() else (_REPO_ROOT / raw_out)
+        bundle_name = args.name if args.name else default_bundle_name()
+
+        try:
+            tar_path = build_deploy_tarball(
+                _REPO_ROOT,
+                out_dir,
+                bundle_name,
+                include_vendor=not args.no_vendor,
+            )
+        except DeployPackError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 2
+
+        size_kb = tar_path.stat().st_size / 1024.0
+        print(f"OK: packaged {tar_path} ({size_kb:.1f} KiB)")
+        return 0
+    except KeyboardInterrupt:
+        print("ERROR: Interrupted by user (Ctrl+C)", file=sys.stderr)
+        return 130
 
 
 if __name__ == "__main__":

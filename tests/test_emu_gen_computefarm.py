@@ -921,6 +921,15 @@ h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  200G
             self.assertEqual(res_ex.returncode, 0)
             self.assertIn("SKIP: [env].bsub is false", res_ex.stdout)
 
+    def test_keyboard_interrupt_returns_130(self) -> None:
+        err = io.StringIO()
+        with mock.patch.object(tool, "load_farm_inputs", side_effect=KeyboardInterrupt):
+            with redirect_stderr(err):
+                rc = tool.main(["--db", "any", "--comdir", "com"])
+        self.assertEqual(rc, 130)
+        self.assertIn("ERROR: Interrupted by user (Ctrl+C)", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

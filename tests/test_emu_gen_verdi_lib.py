@@ -11,7 +11,9 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
+from concurrent.futures import Future
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
@@ -955,6 +957,175 @@ class TestEmuGenVerdiLib(unittest.TestCase):
         self.assertIn("usage: emu_gen_verdi_lib", proc.stdout)
         self.assertIn("--db DB", proc.stdout)
         self.assertIn("--comdir COMDIR", proc.stdout)
+
+    def test_modules_color_ansi_stripping_and_keyboard_interrupt_returns_130(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            mod = tool.VerdiModule(name="m1", worklib="w1", verilog_filelists=["/emu/a.f"])
+            default_inputs = tool.VerdiInputs(
+                db_name="db1",
+                emu_root=root,
+                env_vars={"FOO": "1"},
+                env_table={"EMU_ROOT": str(root), "FOO": "1"},
+                setup_scripts=[],
+                max_workers=2,
+                vlog_opts=[],
+                vhdl_opts=[],
+                define_list=[],
+                modules=[mod],
+            )
+            default_script = tool.render_compile_script(default_inputs, mod, "verilog", root)
+            self.assertIn("setenv MODULES_COLOR 'never'\n", default_script)
+
+            override_inputs = tool.VerdiInputs(
+                db_name="db1",
+                emu_root=root,
+                env_vars={"MODULES_COLOR": "always"},
+                env_table={"EMU_ROOT": str(root), "MODULES_COLOR": "always"},
+                setup_scripts=[],
+                max_workers=2,
+                vlog_opts=[],
+                vhdl_opts=[],
+                define_list=[],
+                modules=[mod],
+            )
+            override_script = tool.render_compile_script(override_inputs, mod, "verilog", root)
+            self.assertIn("setenv MODULES_COLOR 'always'\n", override_script)
+            self.assertNotIn("setenv MODULES_COLOR 'never'", override_script)
+
+            ansi_script = root / "ansi.csh"
+            ansi_script.write_text(
+                "#!/usr/bin/env tcsh\n"
+                "printf '\\033[0m\\033[0mLoading\\n\\033[31mOK\\033[0m\\r\\n'\n"
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            log_path = root / "ansi.run.log"
+            rc = tool._exec_command(["tcsh", "-f", str(ansi_script)], root, log_path)
+            self.assertEqual(rc, 0)
+            content = log_path.read_text(encoding="utf-8")
+            self.assertNotIn("\x1b", content)
+            self.assertNotIn("\r", content)
+            self.assertEqual(content, "Loading\nOK\n")
+
+            err = io.StringIO()
+            with mock.patch.object(tool, "load_verdi_inputs", side_effect=KeyboardInterrupt):
+                with mock.patch.object(tool, "terminate_active_processes") as mock_term:
+                    with redirect_stderr(err):
+                        rc_int = tool.main(["--db", "any", "--comdir", "com"])
+            self.assertEqual(rc_int, 130)
+            self.assertIn("ERROR: Interrupted by user (Ctrl+C)", err.getvalue())
+            self.assertNotIn("Traceback", err.getvalue())
+            mock_term.assert_called_once()
+
+    def test_terminate_sigterm_ignoring_grandchild_and_worklib_group_interrupt(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pid_file = root / "gp.pid"
+            script = root / "ignore_term.csh"
+            script.write_text(
+                "#!/usr/bin/env tcsh\n"
+                f"/bin/sh -c 'trap \"\" TERM; sleep 30 & echo $! > \"{pid_file}\"; wait'\n",
+                encoding="utf-8",
+            )
+            log_path = root / "ignore_term.run.log"
+            rcs: list[int] = []
+
+            def _worker() -> None:
+                rcs.append(tool._exec_command(["tcsh", "-f", str(script)], root, log_path))
+
+            def _is_alive(pid: int) -> bool:
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    return False
+                stat_path = Path(f"/proc/{pid}/stat")
+                if stat_path.is_file():
+                    try:
+                        after_comm = (
+                            stat_path.read_text(encoding="utf-8").rsplit(")", 1)[-1].split()
+                        )
+                        if after_comm and after_comm[0] in {"Z", "X"}:
+                            return False
+                    except OSError:
+                        return False
+                return True
+
+            thread = threading.Thread(target=_worker, daemon=True)
+            thread.start()
+            child_pid = 0
+            try:
+                deadline = time.monotonic() + 3.0
+                while time.monotonic() < deadline:
+                    if pid_file.is_file():
+                        raw = pid_file.read_text(encoding="utf-8").strip()
+                        if raw.isdigit():
+                            child_pid = int(raw)
+                            break
+                    time.sleep(0.02)
+                self.assertGreater(child_pid, 0, "SIGTERM-ignoring grandchild did not write PID")
+                self.assertTrue(_is_alive(child_pid), "Grandchild should be running")
+
+                tool.terminate_active_processes(grace_seconds=0.2)
+                thread.join(timeout=3.0)
+                self.assertFalse(
+                    thread.is_alive(),
+                    "Verdi runner thread hung on stdout pipe after leader exited",
+                )
+                dead = False
+                reap_deadline = time.monotonic() + 1.0
+                while time.monotonic() < reap_deadline:
+                    if not _is_alive(child_pid):
+                        dead = True
+                        break
+                    time.sleep(0.02)
+                self.assertTrue(dead, f"Grandchild PID {child_pid} survived SIGKILL")
+                self.assertEqual(len(rcs), 1)
+            finally:
+                tool.terminate_active_processes(grace_seconds=0.1)
+                thread.join(timeout=1.0)
+                if child_pid > 0 and _is_alive(child_pid):
+                    try:
+                        os.kill(child_pid, 9)
+                    except OSError:
+                        pass
+
+            # Verify `_run_worklib_groups` cancels pending jobs and terminates processes on Ctrl+C
+            jobs = [
+                tool.CompileJob(
+                    module_name=f"m{idx}",
+                    worklib=f"w{idx}",
+                    language="verilog",
+                    script_path=root / f"m{idx}.csh",
+                    log_path=root / f"m{idx}.run.log",
+                )
+                for idx in range(3)
+            ]
+            groups = [[jobs[0], jobs[1]], [jobs[2]]]
+            started_event = threading.Event()
+            release_event = threading.Event()
+            started_names: list[str] = []
+
+            def fake_exec(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
+                started_names.append(Path(cmd[-1]).stem)
+                started_event.set()
+                release_event.wait(timeout=3.0)
+                return -15
+
+            def interrupt_result(self_fut: Future[object], timeout: float | None = None) -> object:
+                self.assertTrue(started_event.wait(timeout=3.0))
+                raise KeyboardInterrupt()
+
+            with mock.patch.object(Future, "result", interrupt_result):
+                with mock.patch.object(
+                    tool,
+                    "terminate_active_processes",
+                    side_effect=lambda: release_event.set(),
+                ) as mock_term_groups:
+                    with self.assertRaises(KeyboardInterrupt):
+                        tool._run_worklib_groups(groups, root, max_workers=2, executor=fake_exec)
+            mock_term_groups.assert_called_once()
+            self.assertNotIn("m1", started_names)
 
 
 if __name__ == "__main__":

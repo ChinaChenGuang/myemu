@@ -487,6 +487,21 @@ class TestRender(unittest.TestCase):
             with self.assertRaisesRegex(RenderError, "workdir"):
                 build_env_header_context(cfg, "ixcom_build", workdir=123)  # type: ignore[arg-type]
 
+    def test_env_header_disables_modules_color_by_default_and_allows_override(self) -> None:
+        renderer = TemplateRenderer()
+        default_hdr = renderer.render_string(
+            "shared/_env_header.csh.j2",
+            {**_sample_header("analysis_rtl_vlan"), "env_vars": {"FOO": "bar"}},
+        )
+        self.assertIn("setenv EMU_ROOT '/emu'\nsetenv MODULES_COLOR 'never'\n", default_hdr)
+
+        override_hdr = renderer.render_string(
+            "shared/_env_header.csh.j2",
+            {**_sample_header("analysis_rtl_vlan"), "env_vars": {"MODULES_COLOR": "always"}},
+        )
+        self.assertIn("setenv MODULES_COLOR 'always'\n", override_hdr)
+        self.assertNotIn("setenv MODULES_COLOR 'never'", override_hdr)
+
 
 if __name__ == "__main__":
     unittest.main()
