@@ -404,6 +404,105 @@ class TestRunner(unittest.TestCase):
                 terminate_active_processes(grace_seconds=0.2)
                 thread.join(timeout=1.0)
 
+    def test_terminate_active_processes_kills_sigterm_ignoring_grandchild_after_leader_exits(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pid_file = root / "gp.pid"
+            script = root / "ignore_term.csh"
+            script.write_text(
+                "#!/usr/bin/env tcsh\n"
+                f"/bin/sh -c 'trap \"\" TERM; sleep 30 & echo $! > \"{pid_file}\"; wait'\n",
+                encoding="utf-8",
+            )
+            log_path = root / "ignore_term.run.log"
+            results: list[object] = []
+
+            def _worker() -> None:
+                results.append(
+                    run_script(script, _env(bsub=False), cwd=root, log_path=log_path, check=False)
+                )
+
+            def _is_alive(pid: int) -> bool:
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    return False
+                stat_path = Path(f"/proc/{pid}/stat")
+                if stat_path.is_file():
+                    try:
+                        after_comm = (
+                            stat_path.read_text(encoding="utf-8").rsplit(")", 1)[-1].split()
+                        )
+                        if after_comm and after_comm[0] in {"Z", "X"}:
+                            return False
+                    except OSError:
+                        return False
+                return True
+
+            thread = threading.Thread(target=_worker, daemon=True)
+            thread.start()
+            child_pid = 0
+            try:
+                deadline = time.monotonic() + 3.0
+                while time.monotonic() < deadline:
+                    if pid_file.is_file():
+                        raw = pid_file.read_text(encoding="utf-8").strip()
+                        if raw.isdigit():
+                            child_pid = int(raw)
+                            break
+                    time.sleep(0.02)
+                self.assertGreater(child_pid, 0, "SIGTERM-ignoring grandchild did not write PID")
+                self.assertTrue(_is_alive(child_pid), "Grandchild should be running")
+
+                terminate_active_processes(grace_seconds=0.2)
+                thread.join(timeout=3.0)
+                self.assertFalse(
+                    thread.is_alive(),
+                    "Runner thread hung on stdout pipe after leader exited",
+                )
+
+                dead = False
+                reap_deadline = time.monotonic() + 1.0
+                while time.monotonic() < reap_deadline:
+                    if not _is_alive(child_pid):
+                        dead = True
+                        break
+                    time.sleep(0.02)
+                self.assertTrue(
+                    dead,
+                    f"SIGTERM-ignoring grandchild PID {child_pid} survived SIGKILL",
+                )
+                self.assertEqual(len(results), 1)
+            finally:
+                terminate_active_processes(grace_seconds=0.1)
+                thread.join(timeout=1.0)
+                if child_pid > 0 and _is_alive(child_pid):
+                    try:
+                        os.kill(child_pid, 9)
+                    except OSError:
+                        pass
+
+            # Verify interactive=True keeps direct terminal attachment (no stdin/process_group/PIPE)
+            ok_script = root / "interactive_ok.csh"
+            ok_script.write_text("#!/usr/bin/env tcsh\nexit 0\n", encoding="utf-8")
+            fake_proc = mock.Mock()
+            fake_proc.pid = 424242
+            fake_proc.stdout = None
+            fake_proc.wait.return_value = 0
+            with mock.patch("kemu_src.runner.subprocess.Popen", return_value=fake_proc) as mock_popen:
+                res_int = run_script(
+                    ok_script,
+                    _env(bsub=False),
+                    cwd=root,
+                    log_path=root / "unused.run.log",
+                    interactive=True,
+                )
+            self.assertEqual(res_int.returncode, 0)
+            self.assertIsNone(res_int.log_path)
+            mock_popen.assert_called_once_with(["tcsh", "-f", str(ok_script)], cwd=root)
+
 
 if __name__ == "__main__":
     unittest.main()

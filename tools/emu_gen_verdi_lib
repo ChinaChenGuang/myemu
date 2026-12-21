@@ -51,7 +51,7 @@ VAR_NAME_RE = re.compile(r"\A[A-Za-z_][A-Za-z0-9_]*\Z")
 BARE_VAR_RE = re.compile(r"\$(?!\{)[A-Za-z_][A-Za-z0-9_]*")
 ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 _ACTIVE_PROCS_LOCK = threading.Lock()
-_ACTIVE_PROCS: dict[int, subprocess.Popen[bytes]] = {}
+_ACTIVE_PROCS: dict[int, tuple[subprocess.Popen[bytes], int]] = {}
 
 CommandExecutor = Callable[[list[str], Path | None, Path | None], int]
 
@@ -607,14 +607,49 @@ def strip_ansi(text: str) -> str:
     return ANSI_ESCAPE_RE.sub("", text)
 
 
-def _terminate_proc(proc: subprocess.Popen[bytes], *, sig: int) -> None:
-    """Send `sig` to a running subprocess process group, ignoring exit races."""
-    if proc.poll() is not None:
-        return
+def _pgrp_alive(pgid: int) -> bool:
+    """Return True while at least one process in process group `pgid` still exists."""
     try:
-        os.killpg(proc.pid, sig)
+        os.killpg(pgid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def _target_alive(proc: subprocess.Popen[bytes], pgid: int) -> bool:
+    """Reap `proc` if exited and check whether the child or its process group is still alive."""
+    leader_alive = proc.poll() is None
+    return leader_alive or _pgrp_alive(pgid)
+
+
+def _signal_pgrp(pgid: int, *, sig: int) -> None:
+    """Send `sig` to process group `pgid` (even if leader already exited), ignoring exit races."""
+    try:
+        os.killpg(pgid, sig)
     except (ProcessLookupError, PermissionError, OSError):
         pass
+
+
+def _terminate_proc_group(
+    proc: subprocess.Popen[bytes],
+    pgid: int,
+    *,
+    grace_seconds: float = 0.5,
+) -> None:
+    """Terminate one process group (`SIGTERM`, grace wait on group liveness, then `SIGKILL`)."""
+    _signal_pgrp(pgid, sig=signal.SIGTERM)
+    deadline = time.monotonic() + max(0.0, grace_seconds)
+    while time.monotonic() < deadline:
+        if not _target_alive(proc, pgid):
+            break
+        time.sleep(0.02)
+    if _target_alive(proc, pgid):
+        _signal_pgrp(pgid, sig=signal.SIGKILL)
+    proc.wait()
 
 
 def terminate_active_processes(*, grace_seconds: float = 0.5) -> None:
@@ -623,16 +658,16 @@ def terminate_active_processes(*, grace_seconds: float = 0.5) -> None:
         active = list(_ACTIVE_PROCS.values())
     if not active:
         return
-    for proc in active:
-        _terminate_proc(proc, sig=signal.SIGTERM)
+    for _, pgid in active:
+        _signal_pgrp(pgid, sig=signal.SIGTERM)
     deadline = time.monotonic() + max(0.0, grace_seconds)
     while time.monotonic() < deadline:
-        if all(proc.poll() is not None for proc in active):
+        if not any(_target_alive(proc, pgid) for proc, pgid in active):
             break
         time.sleep(0.02)
-    for proc in active:
-        if proc.poll() is None:
-            _terminate_proc(proc, sig=signal.SIGKILL)
+    for proc, pgid in active:
+        if _target_alive(proc, pgid):
+            _signal_pgrp(pgid, sig=signal.SIGKILL)
 
 
 def _exec_command(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
@@ -658,8 +693,9 @@ def _exec_command(cmd: list[str], cwd: Path | None, capture_log: Path | None) ->
     except OSError as exc:
         raise ToolError(f"Failed to execute '{' '.join(cmd)}': {exc}") from exc
 
+    pgid = proc.pid
     with _ACTIVE_PROCS_LOCK:
-        _ACTIVE_PROCS[proc.pid] = proc
+        _ACTIVE_PROCS[proc.pid] = (proc, pgid)
     try:
         if capture_log is not None:
             assert proc.stdout is not None
@@ -673,20 +709,10 @@ def _exec_command(cmd: list[str], cwd: Path | None, capture_log: Path | None) ->
                         fh.flush()
         return proc.wait()
     except OSError as exc:
-        _terminate_proc(proc, sig=signal.SIGTERM)
-        try:
-            proc.wait(timeout=0.5)
-        except subprocess.TimeoutExpired:
-            _terminate_proc(proc, sig=signal.SIGKILL)
-            proc.wait()
+        _terminate_proc_group(proc, pgid)
         raise ToolError(f"Failed to execute '{' '.join(cmd)}': {exc}") from exc
     except BaseException:
-        _terminate_proc(proc, sig=signal.SIGTERM)
-        try:
-            proc.wait(timeout=0.5)
-        except subprocess.TimeoutExpired:
-            _terminate_proc(proc, sig=signal.SIGKILL)
-            proc.wait()
+        _terminate_proc_group(proc, pgid)
         raise
     finally:
         if proc.stdout is not None:

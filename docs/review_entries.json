@@ -1739,34 +1739,35 @@
       "id": "runner-run_script",
       "file": "kemu_src/runner.py",
       "symbol": "run_script()",
-      "start_line": 206,
-      "end_line": 308,
+      "start_line": 235,
+      "end_line": 353,
       "tags": [
         "M2",
         "单脚本执行",
         "LSF 日志归属",
+        "终端直连",
         "OSError 捕获"
       ],
-      "summary": "使用 tcsh -f 执行单个脚本（本地或 LSF bsub），处理 --gen-only、预检、LSF -oo 日志归属及带日志路径提示的报错。",
+      "summary": "使用 tcsh -f 执行单个脚本（本地或 LSF bsub），处理 --gen-only、预检、interactive 终端直连（本地/交互式 LSF sim）、LSF -oo 日志归属及带日志路径提示的报错。",
       "chunks": [
         {
-          "lines": "206-258",
-          "title": "统一规范化路径、失败结果辅助与 --gen-only",
-          "what_written": "辅助函数 _resolve_run_path() 将相对路径相对 cwd 转为规范绝对 Path；run_script() 解析 resolved_cwd / resolved_script / resolved_log，定义 _fail_result(command) 构造规范化失败 RunResult；包装 build_exec_command()（失败时附带 failures），若 gen_only=True 直接返回 skipped=True。",
-          "what_does": "确保无论成功、--gen-only 还是前置构命令阶段报错，script_path、log_path 与 failures 中的 RunResult 始终指向同一规范绝对路径。",
-          "why_written": "统一解析并提前保留失败上下文，防止相对路径任务在错误分支里丢失解析后路径与命令。"
+          "lines": "235-296",
+          "title": "统一规范化路径、interactive 终端直连判定与 --gen-only",
+          "what_written": "辅助函数 _resolve_run_path() 将相对路径相对 cwd 转为规范绝对 Path；run_script() 接收只读关键字参数 interactive=False，解析路径并调用 build_exec_command() 后计算 is_direct_terminal = interactive and (not bsub or 含 -I/-Is/-Ip) 与 effective_log（终端直连时为 None）；gen_only=True 时返回 skipped=True。",
+          "what_does": "确保无论成功、--gen-only 还是前置构命令阶段报错，script_path 与 log_path 均严格规范化；本地或交互式 LSF sim 不会额外创建管道日志。",
+          "why_written": "统一解析并提前保留失败上下文；终端直连时由 xeDebug 原生写入 xeDebug.log（xecmdref.pdf P248），避免管道截断交互提示符或挂住 GUI 子进程。"
         },
         {
-          "lines": "260-292",
-          "title": "前置目录/脚本预检、LSF 日志安全建目录与异常转换",
-          "what_written": "校验 resolved_cwd.is_dir() 与 resolved_script.is_file()；若处于 bsub 批处理且命令含 '-oo'，在 try/except OSError 内创建 resolved_log.parent 目录并置 capture_log = None；随后调用 active_executor 并将 OSError 转为 RunError；所有异常分支均附带 _fail_result(tuple(cmd))。",
-          "what_does": "保证工作目录/脚本缺失、无权限创建日志目录、以及找不到 tcsh/bsub 命令等情况全都统一抛出附带完整 failures 详情的 RunError，同时防止 Python 与 LSF -oo 竞争写同一日志文件。",
-          "why_written": "收口本地与集群两条路径的异常契约，并保证并发调度 catch 时可直接复用已解析路径与已构造命令。"
+          "lines": "298-336",
+          "title": "前置目录/脚本预检、日志归属分流与执行器调度",
+          "what_written": "校验 resolved_cwd.is_dir() 与 resolved_script.is_file()；若 is_direct_terminal 为真则 capture_log=None；若处于 bsub 批处理且命令含 '-oo' 则建父目录并置 capture_log=None；否则 capture_log=effective_log。若传入自定义 executor 则按 3 参签名调用，否则调用 _exec_command(..., interactive=is_direct_terminal) 并将 OSError 转为 RunError。",
+          "what_does": "保证工作目录/脚本缺失、无权限创建日志目录、以及找不到 tcsh/bsub 命令统一抛出附带 failures 的 RunError，同时保持自定义 3 参测试 executor 兼容。",
+          "why_written": "收口本地批处理、交互终端直连与集群 LSF 三条路径的异常与日志契约。"
         },
         {
-          "lines": "294-308",
+          "lines": "338-353",
           "title": "封装 RunResult 并在非零退出时抛出 RunError",
-          "what_written": "组装 RunResult；若 check=True 且 rc != 0，在报错消息末尾自动附上 (log: <resolved_log>) 并携带 failures=(result,) 抛出 RunError。",
+          "what_written": "组装 RunResult（log_path=effective_log）；若 check=True 且 rc != 0，在报错消息末尾按需附上 (log: <effective_log>) 并携带 failures=(result,) 抛出 RunError。",
           "what_does": "返回结构化执行记录；单步串行阶段遇错即止，并发阶段可传 check=False 先汇总结果再统一报错。",
           "why_written": "把规范化后的路径与退出码一并挂在 RunError.failures 上，便于工程师直接定位失败日志。"
         }
@@ -1857,27 +1858,28 @@
       "file": "kemu_src/runner.py",
       "symbol": "strip_ansi() / terminate_active_processes() / _exec_command()",
       "start_line": 118,
-      "end_line": 203,
+      "end_line": 232,
       "tags": [
         "M2",
         "subprocess",
-        "无 shell 注入"
+        "无 shell 注入",
+        "进程组清理"
       ],
-      "summary": "底层命令执行与中断治理：独立进程组启动 Popen（非交互隔离 stdin）、流式剥离 ANSI 转义序列落盘，以及 SIGTERM->SIGKILL 优雅终止全进程组。",
+      "summary": "底层命令执行与中断治理：按 pgid 追踪整组进程存活（组长先退出仍可 SIGKILL 忽略 SIGTERM 的孙进程）、流式剥离 ANSI 转义序列落盘，并为 interactive/bsub -Is 保留终端直连。",
       "chunks": [
         {
-          "lines": "118-151",
-          "title": "ANSI CSI 清洗与活动进程组 SIGTERM/SIGKILL 终止器",
-          "what_written": "strip_ansi 用 ANSI_ESCAPE_RE 去除 \\x1b[... 控制序列；_terminate_proc 对非交互任务走 os.killpg(proc.pid, sig) 忽略已退出竞态；terminate_active_processes 快照 _ACTIVE_PROCS 后先发 SIGTERM，最多等 grace_seconds(0.5s)，超时仍存活则补发 SIGKILL。",
-          "what_does": "让主线程捕获 Ctrl+C 时能一次性终结 tcsh 及其派生的 vlan/vhan/ixcom 整棵子进程树，避免孤儿 EDA 进程残留。",
-          "why_written": "先给 0.5 秒 SIGTERM 宽限让工具清理锁文件，再兜底 SIGKILL 防止挂死。"
+          "lines": "118-170",
+          "title": "ANSI CSI 清洗与基于 pgid 存活检测的 SIGTERM/SIGKILL 终止器",
+          "what_written": "strip_ansi 用 ANSI_ESCAPE_RE 去除 \\x1b[... 控制序列；_pgrp_alive 用 os.killpg(pgid, 0) 探测进程组内是否仍有成员；_target_alive 先 proc.poll() 回收已退出的僵尸组长再检查 _pgrp_alive(pgid)；_signal_target 在 pgid 非空时直接 os.killpg(pgid, sig)（不以组长 proc.poll() 过滤）；terminate_active_processes 群发 SIGTERM、按 _target_alive 等待宽限期，超时仍存活则补发 SIGKILL。",
+          "what_does": "即使 tcsh 组长收到 SIGTERM 立刻退出而忽略 SIGTERM 的 EDA 孙进程仍在运行，宽限期后仍会被 SIGKILL 彻底终结，不留孤儿进程也不阻塞管道 EOF。",
+          "why_written": "若仅以 proc.poll() 判断存活，组长先退会导致宽限等待提前结束并跳过 SIGKILL，从而使忽略 SIGTERM 的孙进程存活并卡死 pool.shutdown。"
         },
         {
-          "lines": "154-203",
-          "title": "Popen 进程组隔离、流式去 ANSI 写日志与异常兜底回收",
-          "what_written": "_exec_command 按是否含 INTERACTIVE_BSUB_FLAGS 决定 use_pgrp（非交互设 stdin=DEVNULL 与 process_group=0）；capture_log 存在时通过 stdout=PIPE+stderr=STDOUT 经 TextIOWrapper 逐行 strip_ansi 并统一 \\r\\n/\\r 为 \\n 实时 flush 落盘；在 _ACTIVE_PROCS 中登记并在 finally 注销，BaseException 时先杀进程组再重抛。",
-          "what_does": "彻底清除 Rocky 8 Environment Modules 注入到 *.run.log 的 ^[[0m 乱码，同时保留 bsub -I/-Is/-Ip 交互终端直连。",
-          "why_written": "流式逐行 flush 保证长时间编译时 tail -f 实时可见；stdin=DEVNULL 同步断绝子进程误判 TTY 输出彩色控制符。"
+          "lines": "173-232",
+          "title": "Popen 进程组隔离、终端直连、流式去 ANSI 写日志与异常兜底回收",
+          "what_written": "_exec_command 按 interactive 或 INTERACTIVE_BSUB_FLAGS 决定 use_pgrp（非交互设 stdin=DEVNULL 与 process_group=0，交互直连不隔离终端）；在 _ACTIVE_PROCS 登记 (proc, pgid)；capture_log 非空时通过 stdout=PIPE+stderr=STDOUT 逐行 strip_ansi 并统一换行为 \\n 实时 flush 落盘；BaseException 时按同样 pgid 存活逻辑执行 SIGTERM -> 宽限 -> SIGKILL 并 wait() 后重抛。",
+          "what_does": "彻底清除 Rocky 8 Environment Modules 注入到 *.run.log 的 ^[[0m 乱码，保留本地 sim 与 bsub -I/-Is/-Ip 终端直连，并在异常路径彻底清理整个进程组。",
+          "why_written": "流式逐行 flush 保证长时间编译时 tail -f 实时可见；异常路径统一按 pgid 补发 SIGKILL 覆盖组长先退出场景。"
         }
       ],
       "stage": "L4 · tcsh 与 LSF 执行调度 (runner.py)",
@@ -2356,7 +2358,7 @@
       "file": "kemu_src/sim.py",
       "symbol": "run_sim()",
       "start_line": 74,
-      "end_line": 145,
+      "end_line": 146,
       "stage": "L4.6 · M4 仿真编排 (sim.py)",
       "depth": 0,
       "calls": [
@@ -2373,9 +2375,9 @@
       "tags": [
         "M4 仿真",
         "模板渲染",
-        "xrun -R -xeDebug"
+        "xeDebug 终端直连"
       ],
-      "summary": "解析路径并校验激活机台，生成会话名后在 <simdir>/<session> 渲染适配 xeDebug/runtime_options 的 run.tcl 与 sim.csh，再按 [env] 调度执行 sim.csh。",
+      "summary": "解析路径并校验激活机台，生成会话名后在 <simdir>/<session> 渲染适配 xeDebug/runtime_options 的 run.tcl 与 sim.csh，再以 interactive=True 调度执行 sim.csh（本地与交互式 LSF 终端直连，批处理 LSF 走 -oo sim.run.log）。",
       "chunks": [
         {
           "lines": "74-108",
@@ -2385,11 +2387,11 @@
           "why_written": "所有路径与变量都在 Python 层解析完毕后再交给模板，模板不读 os.environ；run.tcl 契约与 #26 的 WXE 25.08 xeDebug 手册依据保持一致。"
         },
         {
-          "lines": "110-145",
-          "title": "调用 run_script() 执行 sim.csh 并返回 SimSummary",
-          "what_written": "以 name=sim、cwd=workdir、log_path=workdir/sim.run.log、job_name=<db>_sim_<session> 调用 run_script(..., gen_only=gen_only, check=True)；返回包含生成文件与 RunResult 的 SimSummary。",
-          "what_does": "本地走 tcsh，[env].bsub=true 时由 runner 自动生成 bsub 命令；--gen-only 只渲染不执行；非零退出由 runner 抛出 RunError。",
-          "why_written": "复用 runner 的全局 LSF 调度与日志捕获，避免在 sim 层重复实现进程执行分支。"
+          "lines": "110-146",
+          "title": "以 interactive=True 调用 run_script() 执行 sim.csh 并返回 SimSummary",
+          "what_written": "以 name=sim、cwd=workdir、log_path=workdir/sim.run.log、job_name=<db>_sim_<session>、interactive=True 调用 run_script(..., gen_only=gen_only, check=True)；返回包含生成文件与 RunResult 的 SimSummary。",
+          "what_does": "本地（bsub=false）与交互式 LSF（bsub -I/-Is/-Ip）直接连接当前终端以便 xeDebug> 提示符与 -gui 交互（xeDebug 原生写 xeDebug.log，xecmdref.pdf P248）；批处理 LSF（bsub -K）仍由 -oo 写 sim.run.log。",
+          "why_written": "复用 runner 的统一调度逻辑，同时避免本地 xeDebug 因 stdin=DEVNULL/PIPE 无法交互或 GUI 子进程继承管道导致退出挂死。"
         }
       ]
     },
@@ -2985,9 +2987,9 @@
     {
       "id": "test_cli-errors_dispatch_smoke",
       "file": "tests/test_cli.py",
-      "symbol": "多阶段 --act 解析、错误处理、_dispatch 钩子与可执行冒烟测试",
+      "symbol": "多阶段 --act 解析、错误处理、_dispatch 钩子、冒烟与 Ctrl+C 中断测试",
       "start_line": 70,
-      "end_line": 139,
+      "end_line": 146,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3000,9 +3002,9 @@
         "CLI 测试",
         "多阶段 --act",
         "mock.patch",
-        "subprocess 冒烟测试"
+        "Ctrl+C 退出码 130"
       ],
-      "summary": "测试多阶段 `--act` 解析与非法写法拒绝、非法 `--session` / 缺失配置返回码 2、`_dispatch` 钩子以及直接子进程运行 `./kemu` 入口脚本。",
+      "summary": "测试多阶段 `--act` 解析与非法写法拒绝、非法 `--session` / 缺失配置返回码 2、`_dispatch` 钩子、直接子进程运行 `./kemu` 入口脚本，以及 `KeyboardInterrupt` 清理并返回 130。",
       "chunks": [
         {
           "lines": "70-93",
@@ -3019,11 +3021,11 @@
           "why_written": "调用方或 CI 脚本可以通过 $? == 2 精确识别配置/参数问题。"
         },
         {
-          "lines": "121-139",
-          "title": "Mock 验证调度钩子与真实进程冒烟测试",
-          "what_written": "L121-125 用 mock.patch('kemu_src.cli._dispatch', return_value=0) 拦截分发并验证 assert_called_once()；L127-135 用 subprocess.run 拉起根目录下真实可执行入口 ./kemu。",
-          "what_does": "分别验证 main() 验证完后能正确转交 _dispatch，以及 ./kemu 作为独立脚本在真实进程里能零报错跑通。",
-          "why_written": "Unit test（mock 隔离）配一条真实 subprocess smoke test，能抓出 sys.path 导入失败或脚本头部遗漏的集成问题。"
+          "lines": "121-146",
+          "title": "Mock 调度钩子、真实进程冒烟与 KeyboardInterrupt 返回 130 测试",
+          "what_written": "L121-125 用 mock.patch('kemu_src.cli._dispatch', return_value=0) 验证调度；L127-135 用 subprocess.run 冒烟 ./kemu；L137-146 模拟 _dispatch 抛出 KeyboardInterrupt，验证调用 terminate_active_processes()、stderr 仅打印单行 ERROR: Interrupted by user (Ctrl+C) 无 Traceback 且返回 130。",
+          "what_does": "确保 CLI 正常分发、独立可执行与 Ctrl+C 优雅中断清理全部锁定。",
+          "why_written": "防止用户按 Ctrl+C 时刷出 Python Traceback 或遗漏活跃子进程组清理。"
         }
       ]
     },
@@ -3270,9 +3272,9 @@
     {
       "id": "test_render-strict_file_isolation",
       "file": "tests/test_render.py",
-      "symbol": "严格契约、StrictUndefined、文件落盘与环境隔离测试",
+      "symbol": "严格契约、StrictUndefined、文件落盘、环境隔离与 MODULES_COLOR 测试",
       "start_line": 352,
-      "end_line": 486,
+      "end_line": 501,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3284,9 +3286,9 @@
         "M2 测试",
         "chmod 0755",
         "原子落盘",
-        "StrictUndefined"
+        "MODULES_COLOR"
       ],
-      "summary": "验证缺/多键与未知模板拦截、Nested StrictUndefined、render_to_file 权限与错误零残留，以及 build_env_header_context 隔离。",
+      "summary": "验证缺/多键与未知模板拦截、Nested StrictUndefined、render_to_file 权限与错误零残留、build_env_header_context 隔离，以及 `_env_header.csh.j2` 默认关闭 `MODULES_COLOR` 与用户覆盖。",
       "chunks": [
         {
           "lines": "352-369",
@@ -3296,11 +3298,11 @@
           "why_written": "防止未来某处临时跳过契约模式时退化成静默空值渲染。"
         },
         {
-          "lines": "371-486",
-          "title": "render_to_file() 权限/换行检查及环境变量隔离测试",
-          "what_written": "验证 executable=True 赋 0o111 可执行位（0o755）、文件不含 \\r\\n、executable=False 不可执行、报错路径连父目录都不创建；最后在 os.environ 注入虚假 EMU_ROOT 校验 build_env_header_context 不受影响且拒绝空白 stage_name。",
-          "what_does": "锁定落盘原子性、脚本跨系统换行安全和彻底的环境变量隔离。",
-          "why_written": "保障生成的 .csh 脚本可以直接 ./ 运行且不会因残留空文件误导后续构建。"
+          "lines": "371-501",
+          "title": "render_to_file() 权限/换行、环境变量隔离与 MODULES_COLOR 默认/覆盖测试",
+          "what_written": "验证 executable=True 赋 0o111 可执行位（0o755）、文件不含 \\r\\n、executable=False 不可执行、报错路径连父目录都不创建；验证 os.environ 隔离与空白 stage_name 拒绝；最后 test_env_header_disables_modules_color_by_default_and_allows_override 验证默认输出 setenv MODULES_COLOR 'never' 且用户显式配置 MODULES_COLOR 时按用户值输出不重复注入。",
+          "what_does": "锁定落盘原子性、环境变量隔离以及从源头抑制 Rocky 8 Environment Modules 颜色转义字符。",
+          "why_written": "保障生成的 .csh 脚本可以直接运行且不在 run.log 中产生 ^[[0m 乱码。"
         }
       ]
     },
@@ -3309,7 +3311,7 @@
       "file": "tests/test_runner.py",
       "symbol": "test_runner 模块头与 _env() 构造助手",
       "start_line": 1,
-      "end_line": 29,
+      "end_line": 35,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 0,
       "calls": [
@@ -3321,13 +3323,13 @@
         "runner.py 测试",
         "脚手架"
       ],
-      "summary": "导入 os/tempfile/unittest 与 runner 核心调度接口，提供精简 _env() 构造辅助用于各种 tcsh -f 与 bsub 组合测试。",
+      "summary": "导入 os/tempfile/threading/time/unittest 与 runner 核心调度接口（含 strip_ansi / terminate_active_processes），提供精简 _env() 构造辅助。",
       "chunks": [
         {
-          "lines": "1-29",
+          "lines": "1-35",
           "title": "标准库导入与 _env() 工厂函数",
-          "what_written": "导入 os、tempfile、unittest、Path、mock 以及 runner.py 的 RunError / RunTask / build_exec_command / run_script；定义 _env(bsub, queues, bsub_opts) 快速生成只读 EnvSection。",
-          "what_does": "让后续所有本地 tcsh -f 与 LSF bsub 测试都能用一行 _env(...) 构造配置，无需重复解析整份 TOML。",
+          "what_written": "导入 os、tempfile、threading、time、unittest、Path、mock 以及 runner.py 的 RunError / RunTask / build_exec_command / run_script / strip_ansi / terminate_active_processes；定义 _env(bsub, queues, bsub_opts) 快速生成只读 EnvSection。",
+          "what_does": "让后续所有本地 tcsh -f、LSF bsub、ANSI 清洗与进程组终止测试都能用一行 _env(...) 构造配置。",
           "why_written": "保持单元测试短小清晰、聚焦被测调度行为。"
         }
       ]
@@ -3336,8 +3338,8 @@
       "id": "test_runner-commands_and_gen_only",
       "file": "tests/test_runner.py",
       "symbol": "命令拼装（tcsh -f / LSF 多队列 / shlex）与 --gen-only 测试",
-      "start_line": 32,
-      "end_line": 171,
+      "start_line": 38,
+      "end_line": 180,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3354,14 +3356,14 @@
       "summary": "覆盖本地 tcsh -f、LSF 0/1/多队列语法、shlex 带引号资源参数、-Is 与 -K 互斥及 --gen-only 零执行跳过。",
       "chunks": [
         {
-          "lines": "32-83",
+          "lines": "38-92",
           "title": "本地 tcsh -f 与 LSF bsub 0/1/多队列及引号参数拼装",
           "what_written": "断言 bsub=False 生成 ['tcsh', '-f', script]；bsub=True 时依次测试 0 队列、单队列加 '-R \"rusage[mem=32000]\"'、以及 2 队列生成 ['-q', 'verif_r8 design_r8', 'tcsh', '-f', script]。",
           "what_does": "验证本地与 LSF 均强制启用 tcsh -f 隔离个人 ~/.cshrc，同时确保引号内资源表达式完整不分裂。",
           "why_written": "真机 Rocky 8 实测发现用户个人 ~/.cshrc 常因无参访问 $argv 报 Subscript out of range，统一使用 tcsh -f 可根除此类故障。"
         },
         {
-          "lines": "85-171",
+          "lines": "94-180",
           "title": "-Is 交互模式、非法参数拦截与 --gen-only 跳过测试",
           "what_written": "测试 -Is 自动省去 -K 和 -oo；测试 -K/-Is 冲突、重复 -q/-J/-oo、未闭合引号、空 token 等抛 RunError；最后在本地与 LSF 两种模式下测试 gen_only=True 零执行返回 skipped=True。",
           "what_does": "确认非法 LSF 参数全被拦截，且 --gen-only 绝对不会触发真实子进程。",
@@ -3372,9 +3374,9 @@
     {
       "id": "test_runner-exec_and_log",
       "file": "tests/test_runner.py",
-      "symbol": "真实 tcsh -f 隔离执行、失败日志提示与 LSF 日志防竞争测试",
-      "start_line": 173,
-      "end_line": 302,
+      "symbol": "真实 tcsh -f 执行、ANSI 清洗、进程组/忽略 SIGTERM 孙进程终结与终端直连测试",
+      "start_line": 182,
+      "end_line": 504,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3384,24 +3386,31 @@
       "tags": [
         "M2 测试",
         "真实 tcsh -f",
-        "~/.cshrc 隔离",
-        "LSF 日志防竞争"
+        "ANSI 清洗",
+        "进程组清理"
       ],
-      "summary": "注入含越界 $argv[99] 的毒化 .cshrc 验证真实 tcsh -f 隔离能力、校验失败退出码与 (log: ...) 报错提示、以及 LSF -oo 日志零竞争归属。",
+      "summary": "验证毒化 .cshrc 隔离、LSF -oo 日志防竞争、run.log 流式 ANSI 剥离、整进程组（含组长先退出且忽略 SIGTERM 的孙进程）清理，以及 `interactive=True` 终端直连。",
       "chunks": [
         {
-          "lines": "173-257",
+          "lines": "182-266",
           "title": "真实 tcsh -f 隔离毒化 ~/.cshrc、失败日志路径提示与预检异常",
           "what_written": "在临时 HOME 下写入含 \"echo $argv[99]\" 的 .cshrc 后实跑 ok.csh 验证返回 0；实跑 exit 7 脚本断言异常消息包含 \"(log: ...fail.log)\"；并覆盖相对路径解析、缺脚本、缺 cwd 与 FileNotFoundError。",
           "what_does": "用真实操作系统 /usr/bin/tcsh 证明 -f 成功跳过用户启动文件，且报错时直接给出失败日志绝对路径。",
           "why_written": "直接回归复现并锁死 Rocky 8 服务器上曾遇到的 argv: Subscript out of range 环境干扰问题。"
         },
         {
-          "lines": "259-302",
+          "lines": "268-311",
           "title": "LSF 批处理 -oo 日志归属与目录创建失败防护",
           "what_written": "对比验证批处理 bsub（含 -oo）向 executor 传入 capture_log=None，而交互式 -Is 传入文件路径；同时测试日志父目录被普通文件阻塞或无权限时抛出清晰 RunError。",
           "what_does": "杜绝 Python 与 LSF bsub -oo 同时写同一个日志文件产生覆盖竞争。",
           "why_written": "批处理模式下由 LSF 独占写入 -oo 日志最稳妥，Python 仅负责提前建好父目录。"
+        },
+        {
+          "lines": "313-504",
+          "title": "ANSI 转义剥离、普通/忽略 SIGTERM 孙进程组清理与 interactive 终端直连回归测试",
+          "what_written": "test_run_script_strips_ansi_escape_codes_from_run_log 实跑带 \\033[0m/\\r\\n 的 tcsh 脚本验证日志零乱码；test_terminate_active_processes_kills_process_group 验证终结 sleep 30 孙进程；test_terminate_active_processes_kills_sigterm_ignoring_grandchild_after_leader_exits 复现 trap '' TERM 孙进程在 tcsh 组长先退出后仍被 SIGKILL 且不挂住管道，并验证 interactive=True 调用 Popen 不设 stdin/process_group/PIPE。",
+          "what_does": "锁死 run.log 洁净度、Ctrl+C 杀干净忽略 SIGTERM 的 EDA 孙进程，以及交互式任务终端直连契约。",
+          "why_written": "直接固化 PR #40 协作评审复现的组长先退出孙进程残留缺口与终端直连需求。"
         }
       ]
     },
@@ -3410,7 +3419,7 @@
       "file": "tests/test_build.py",
       "symbol": "test_build 模块头与 _make_cfg() 测试构造助手",
       "start_line": 1,
-      "end_line": 91,
+      "end_line": 94,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 0,
       "calls": [
@@ -3425,13 +3434,13 @@
         "build.py 测试",
         "脚手架"
       ],
-      "summary": "导入 ThreadPool 屏障、BuildError、cli_main 与构建编排接口，提供最小内存 DbConfig 工厂 `_make_cfg()`。",
+      "summary": "导入 ThreadPool 屏障、Future、BuildError、cli_main 与构建编排接口，提供最小内存 DbConfig 工厂 `_make_cfg()`。",
       "chunks": [
         {
-          "lines": "1-91",
+          "lines": "1-94",
           "title": "导入测试依赖并构造可定制 DbConfig 测试桩",
-          "what_written": "导入 io/os/tempfile/threading/unittest 及 build/cli/db_config 模块；定义 _make_cfg() 支持按参数覆写 modules、clocks_qel、QEL/stub 列表、max_workers 与 vars_dict。",
-          "what_does": "让后续各 M3 单元测试无需重复编写大段 TOML 文本即可聚焦检验工作目录、时钟库、并发与清理行为。",
+          "what_written": "导入 io/os/tempfile/threading/unittest/Future/mock 及 build/cli/db_config/runner 模块；定义 _make_cfg() 支持按参数覆写 modules、clocks_qel、QEL/stub 列表、max_workers 与 vars_dict。",
+          "what_does": "让后续各 M3 单元测试无需重复编写大段 TOML 文本即可聚焦检验工作目录、时钟库、并发、中断取消与清理行为。",
           "why_written": "只在端到端 CLI 测试写入真实 TOML 文件，单元级用 _make_cfg() 可精准隔离测试每个编排分支。"
         }
       ]
@@ -3439,9 +3448,9 @@
     {
       "id": "test_build-cases",
       "file": "tests/test_build.py",
-      "symbol": "TestBuild 全量 M3 编排、多阶段 `--act`、时钟独立库与 CLI 端到端测试",
-      "start_line": 94,
-      "end_line": 589,
+      "symbol": "TestBuild 全量 M3 编排、多阶段 `--act`、时钟独立库、Ctrl+C 取消与 CLI 测试",
+      "start_line": 97,
+      "end_line": 639,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3456,44 +3465,44 @@
         "多阶段 --act",
         "ixcom_clks",
         "并发屏障",
-        "CLI 集成"
+        "Ctrl+C 取消"
       ],
-      "summary": "完整验证 `<comdir>/<name>` 路径解析、独立 `ixcom_clks` 库与保留名冲突拒绝、跨 worklib 并发与同库串行故障隔离、陈旧 QEL 清理、`--act all` 与 `analysis,ixcom` / `ixcom,xrun` 多阶段顺序执行及失败短路。",
+      "summary": "完整验证 `<comdir>/<name>` 路径解析、独立 `ixcom_clks` 库与保留名冲突拒绝、跨 worklib 并发与同库串行故障隔离、陈旧 QEL 清理、`--act all` 与多阶段顺序执行，以及工作池 `KeyboardInterrupt` 取消排队任务并清理活跃进程。",
       "chunks": [
         {
-          "lines": "94-213",
+          "lines": "97-216",
           "title": "工作目录解析与 ixcom_clks 独立时钟库映射/保留名校验",
           "what_written": "验证相对/变量/绝对 --comdir 解析及空白/空展开拒绝；验证共享 worklib 在 libmap.rc 去重且追加 ixcom_clks => ./WORK/ixcom_clks，业务 vlan 不含 ./ixcom_clks.sv；测试纯 VHDL 项目下时钟库生效，以及模块名/库名撞名 ixcom_clks 抛 BuildError。",
           "what_does": "守住 M3 工作目录去 intermediate 规范与时钟独立库编译契约。",
           "why_written": "确保纯 VHDL 设计也能正常编译生成的 SystemVerilog 时钟模块，并防止业务模块意外覆写时钟库。"
         },
         {
-          "lines": "215-280",
+          "lines": "218-283",
           "title": "Barrier 真并发（跨 worklib）与同库串行/错误隔离测试",
           "what_written": "用 threading.Barrier(2) 验证 lib_a 与 lib_b 真并发同时 mod_a2 严格等 mod_a1 结束；模拟 mod_a1 失败返回 4，断言同库 mod_a2 被跳过而跨库 mod_b1 正常完成。",
           "what_does": "证明并行调度的线程安全与故障隔离均准确按 design 预期工作。",
           "why_written": "防止未来改动把同库任务错改成并发或因一个 worklib 报错提前漏跑其他无依赖库。"
         },
         {
-          "lines": "282-373",
+          "lines": "285-376",
           "title": "多 VHDL worklib 独立模块并发、多 vhdl_filelist 及非 *.f filelist 拒绝测试",
           "what_written": "用 gdc_lib/isp_lib/linflex3_lib 验证 libmap.rc 全注册、各自生成单 `-work` 的独立 vhan 脚本并用 Barrier(3) 并发执行；另测手工传入 2 个 vhdl_filelist 或非 *.f/空主干/尾斜杠 filelist 时抛 BuildError。",
           "what_does": "确保多 VHDL 库严格按 1 module = 1 worklib 拆分、并发编译并防御单条 vhan 拼接多 -f 与非法后缀。",
           "why_written": "对应 Issue #30 与 `*.f` 严格校验修复。"
         },
         {
-          "lines": "375-497",
+          "lines": "378-500",
           "title": "陈旧 QEL/stub 清理、all 顺序短路、--gen-only 与 CLI 端到端闭环",
           "what_written": "先后两次运行 run_ixcom_stage 确认清空配置后旧 tieNet/keepNet/compilerOptions/stubConfig 自动删除；验证 run_build --act all 按 analysis->ixcom->xrun 执行且 ixcom 失败不跑 xrun；通过 cli_main 实跑 --act all --gen-only 校验产出文件、+x 权限及错误退出码 2。",
           "what_does": "覆盖从 Python API 到 ./kemu build --act all 的完整 M3 闭环。",
           "why_written": "端到端验证确保 cli.py 与 build.py 的接缝、退出码和磁盘权限与计划零偏差。"
         },
         {
-          "lines": "499-589",
-          "title": "多阶段 `--act` 顺序编排、阶段失败短路与 CLI 端到端测试",
-          "what_written": "test_run_build_multi_act_sequential_and_stop_on_failure 测试 run_build('analysis,ixcom') 与 run_build('ixcom,xrun') 按序执行对应阶段、analysis 失败抛 RunError 且不触发 ixcom_build.csh、非法组合抛 BuildError，并在 cli_main 上端到端验证 --act analysis,ixcom --gen-only 仅生成 analysis 与 ixcom 产物。",
-          "what_does": "锁定多阶段构建既按严格顺序执行且不生成多余阶段脚本，又在任一前置阶段失败时及时中止。",
-          "why_written": "确保 Rocky 8 用户使用 --act analysis,ixcom 时与逐次手动运行两阶段语义完全等价。"
+          "lines": "502-639",
+          "title": "多阶段 `--act` 顺序编排与 `_run_worklib_groups` Ctrl+C 取消清理测试",
+          "what_written": "test_run_build_multi_act_sequential_and_stop_on_failure 验证 analysis,ixcom 与 ixcom,xrun 顺序执行、失败短路与 CLI 闭环；test_run_worklib_groups_cancels_pending_and_terminates_on_keyboard_interrupt 在 max_workers=1 并发池执行 t1 时模拟 Future.result 抛 KeyboardInterrupt，验证调用 terminate_active_processes() 并阻止同组 t2 与排队组 t3 启动。",
+          "what_does": "锁定多阶段构建顺序与 Ctrl+C 中断时立刻停掉排队任务并清理在跑子进程。",
+          "why_written": "防止用户按 Ctrl+C 后线程池仍把剩余排队任务继续发给 tcsh/EDA 工具。"
         }
       ]
     },
@@ -3528,9 +3537,9 @@
     {
       "id": "test_sim-cases",
       "file": "tests/test_sim.py",
-      "symbol": "TestSim 全量 M4 路径、渲染、隔离与 CLI 测试",
+      "symbol": "TestSim 全量 M4 路径、渲染、隔离、终端直连与 CLI 测试",
       "start_line": 82,
-      "end_line": 496,
+      "end_line": 570,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3543,23 +3552,24 @@
       "tags": [
         "M4 测试",
         "模板断言",
-        "环境隔离"
+        "环境隔离",
+        "终端直连"
       ],
-      "summary": "覆盖路径/session 校验、xeDebug sim.csh 与 run.tcl（session_name/runtime_options）渲染、主机选择、环境隔离、gen-only、失败传播与 CLI 退出码。",
+      "summary": "覆盖路径/session 校验、xeDebug sim.csh 与 run.tcl（session_name/runtime_options）渲染、主机选择、环境隔离、gen-only、失败传播、CLI 退出码，以及本地/交互式 LSF 终端直连与批处理 LSF `-oo sim.run.log` 分流。",
       "chunks": [
         {
-          "lines": "85-258",
+          "lines": "85-259",
           "title": "路径解析、模板渲染内容与 --gen-only 调度断言",
-          "what_written": "验证相对/../${VAR}/绝对路径与非法空值/session；用 spy_exec 捕获 tcsh 命令、cwd 与 sim.run.log；逐项断言 sim.csh shebang/setenv/source/cd/XE_HOST_FILE/db_path hw_lib 检查/xeDebug -xmlibdirname hw_lib/opts/--input run.tcl，以及 run.tcl 的 debug -session/host、runtime_options 顺序、sdl/source 段；并在 gen-only 下断言执行器不会被调用。",
-          "what_does": "锁定 M4 产物契约及严格环境隔离，防止来自外部 os.environ 的值泄漏进生成脚本。",
+          "what_written": "验证相对/../${VAR}/绝对路径与非法空值/session；用 spy_exec 捕获本地 tcsh 命令、cwd 与 capture_log=None（终端直连）；逐项断言 sim.csh shebang/setenv/source/cd/XE_HOST_FILE/db_path hw_lib 检查/xeDebug -xmlibdirname hw_lib/opts/--input run.tcl，以及 run.tcl 的 debug -session/host、runtime_options 顺序、sdl/source 段；并在 gen-only 下断言执行器不会被调用。",
+          "what_does": "锁定 M4 产物契约、严格环境隔离及本地 sim 终端直连语义，防止外部 os.environ 泄漏进生成脚本。",
           "why_written": "用假的 executor 替代真实 EDA 进程，测试快速且可在无 Palladium 机器运行。"
         },
         {
-          "lines": "260-496",
-          "title": "主机切换、失败清理与 CLI 端到端退出码",
-          "what_written": "验证 et3confg 为空时导出 XE_HOST 并清除 XE_HOST_FILE（含 [env.vars] 预置 XE_HOST_FILE 的场景）、可选 tcl/tdf/runtime_options 为空时不渲染对应段；测试目录被文件阻塞抛 SimError、执行非零抛 RunError；最后通过 cli.main 跑 --gen-only 成功路径（含 runtime_options 与 xeDebug 渲染）、空 --db-path 与模拟 SimError 的 2/1 退出码。",
-          "what_does": "确保失败路径 fail-closed 且 CLI 摘要与退出码语义正确。",
-          "why_written": "覆盖 M4 的边界与错误处理，避免仅验证 happy path。"
+          "lines": "261-570",
+          "title": "主机切换、失败清理、CLI 退出码与本地/LSF 终端直连分流测试",
+          "what_written": "验证 et3confg 为空时导出 XE_HOST 并清除 XE_HOST_FILE、目录/执行异常及 CLI 端到端 0/1/2 退出码；实跑 tcsh 验证 ./hw_lib 软链更新与真实目录保护；最后 test_run_sim_direct_terminal_local_and_lsf_modes 校验本地 sim（含 -gui）与 bsub -Is 均以纯 {cwd} 直连终端启动 Popen，而批处理 bsub 走 -K -oo sim.run.log 与 process_group=0。",
+          "what_does": "确保本地与交互式 LSF xeDebug 支持交互命令和 -gui 不挂死，同时批处理 LSF 保留日志与进程组隔离。",
+          "why_written": "覆盖 M4 所有边界与三种执行模式分流，避免回归。"
         }
       ]
     },
@@ -3731,9 +3741,9 @@
     {
       "id": "test_cf-fail_closed_and_io",
       "file": "tests/test_emu_gen_computefarm.py",
-      "symbol": "解析器 Fail-Closed、共享主机去重、原子 I/O 与 CLI 冒烟测试",
+      "symbol": "解析器 Fail-Closed、共享主机去重、原子 I/O、冒烟与 Ctrl+C 中断测试",
       "start_line": 501,
-      "end_line": 926,
+      "end_line": 931,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3745,9 +3755,10 @@
       "tags": [
         "M7 测试",
         "fail-closed",
-        "原子写盘"
+        "原子写盘",
+        "Ctrl+C 退出码 130"
       ],
-      "summary": "覆盖配置/LSF OSError、非 UTF-8 输出、表头/bmgroup/HOST 缺失与环检测、共享主机去重算线程上限、写/删盘 OSError 原子防残留及 subprocess 冒烟。",
+      "summary": "覆盖配置/LSF OSError、非 UTF-8 输出、表头/bmgroup/HOST 缺失与环检测、共享主机去重算线程上限、写/删盘 OSError 原子防残留、subprocess 冒烟及 `KeyboardInterrupt` 返回 130。",
       "chunks": [
         {
           "lines": "501-711",
@@ -3757,11 +3768,11 @@
           "why_written": "逐条固化 PR #19 审查期间加固的全部 fail-closed 边界条件。"
         },
         {
-          "lines": "713-926",
-          "title": "主机缺表、共享主机去重、写删失败不留半成品与真实脚本冒烟",
-          "what_written": "验证 lshosts/lsload 缺主机报错、两队列共享主机时 maxCumulativeThreads 只算一次（空闲 84 / 全满 160）、mkdir/os.replace/unlink 失败返回 2 且不留 .tmp 或损坏文件，最后用 subprocess 实跑 examples/ixcom_database.toml。",
-          "what_does": "验证从算法去重到落盘安全及真实脚本可执行的端到端可靠性。",
-          "why_written": "确保集群工具在共享队列与磁盘异常场景下依然精确、安全、可执行。"
+          "lines": "713-931",
+          "title": "主机缺表、共享主机去重、写删失败防护、真实脚本冒烟与 Ctrl+C 返回 130",
+          "what_written": "验证 lshosts/lsload 缺主机报错、两队列共享主机时 maxCumulativeThreads 只算一次（空闲 84 / 全满 160）、mkdir/os.replace/unlink 失败返回 2 且不留 .tmp 或损坏文件、subprocess 实跑 examples/ixcom_database.toml，以及 test_keyboard_interrupt_returns_130 验证 Ctrl+C 打印干净错误并返回 130。",
+          "what_does": "验证从算法去重到落盘安全、真实脚本可执行及优雅中断的端到端可靠性。",
+          "why_written": "确保集群工具在共享队列、磁盘异常和用户中断场景下依然精确、安全、可执行。"
         }
       ]
     },
@@ -3891,9 +3902,9 @@
     {
       "id": "vl-runner",
       "file": "tools/emu_gen_verdi_lib",
-      "symbol": "_prepare_compile_jobs() / _run_worklib_groups() / run_verdi_lib()",
+      "symbol": "_prepare_compile_jobs() / _exec_command() / _run_worklib_groups() / run_verdi_lib()",
       "start_line": 567,
-      "end_line": 796,
+      "end_line": 822,
       "stage": "L5 · 独立集群工具 (tools/emu_gen_verdi_lib)",
       "depth": 1,
       "calls": [
@@ -3903,24 +3914,24 @@
       "tags": [
         "M7",
         "并发调度",
-        "故障隔离",
-        "tcsh 执行"
+        "进程组清理",
+        "ANSI 清洗"
       ],
-      "summary": "按 VHDL->Verilog 两阶段执行 Verdi 编译脚本：默认写入 MODULES_COLOR='never'，子进程独立进程组流式剥离 ANSI，Ctrl+C 时协同取消排队任务并清理进程组。",
+      "summary": "按 VHDL->Verilog 两阶段执行 Verdi 编译脚本：Popen 独立进程组流式剥离 ANSI 落盘、按 pgid 检测组存活彻底清理孙进程，并在 Ctrl+C 时通过 cancel_event 取消排队任务并清理进程组。",
       "chunks": [
         {
-          "lines": "567-734",
-          "title": "两阶段任务准备、tcsh -f 执行器封装与单库串行执行",
-          "what_written": "_prepare_compile_jobs 按模块语言分别生成 verdi_lib_<module>_<lang>.csh 与 .run.log，并输出 VHDL、Verilog 两个按 worklib 聚合的有序分组；_exec_command 用 subprocess.run 执行命令并把合并输出写入日志，OSError 转 ToolError；_run_one_job 以 [\"tcsh\", \"-f\", script] 启动生成脚本并把异常转为 -1 失败结果；_run_worklib_group 顺序执行单库任务，遇到非零立即停止。",
-          "what_does": "保证所有 VHDL 任务先完成再启动 Verilog/SV 任务，且同一阶段内同一 verdi_lib/<worklib> 不会被两个编译命令并发写入，并把每个任务退出码与日志路径带回汇总层。",
-          "why_written": "对齐参考 Makefile lib: lib_vhdl 的两阶段依赖，避免混合语言工程跨 worklib 竞态；tcsh -f 防止用户 rc 文件干扰，同时保留同库串行与首错即停。"
+          "lines": "567-759",
+          "title": "两阶段任务准备、Popen 进程组执行器（流式去 ANSI 与 pgid 清理）及单库串行",
+          "what_written": "_prepare_compile_jobs 生成 VHDL/Verilog 两阶段按 worklib 聚合的任务组；strip_ansi、_pgrp_alive、_target_alive、_signal_pgrp、_terminate_proc_group 与 terminate_active_processes 基于 pgid 存活检测（os.killpg(pgid, 0)）实现 SIGTERM -> 宽限 -> SIGKILL 整组清理；_exec_command 使用 Popen(stdin=DEVNULL, process_group=0, stdout=PIPE, stderr=STDOUT) 流式剥离 ANSI 并统一换行为 \\n 落盘，OSError/BaseException 均调用 _terminate_proc_group 兜底；_run_worklib_group 在检查 cancel_event 下按库串行执行。",
+          "what_does": "保证所有 VHDL 任务先于 Verilog 执行、同库不并发写、run.log 零 ANSI 乱码，且即使 tcsh 组长先退出也能 SIGKILL 忽略 SIGTERM 的孙进程避免挂死。",
+          "why_written": "对齐参考 Makefile 两阶段依赖，并与 kemu_src/runner.py 保持一致的进程组清理与流式日志清洗语义。"
         },
         {
-          "lines": "736-796",
-          "title": "阶段内跨 worklib 线程并发、失败聚合与 run_verdi_lib 两阶段入口",
-          "what_written": "_run_worklib_groups 以 min(max_workers, group_count) 创建 ThreadPoolExecutor 并用 pool.map 保持分组顺序，汇总该阶段成功结果与失败项，若存在失败则拼接 module/language/worklib/rc/log/error 详情抛 ToolError；run_verdi_lib 串起输出目录清理、两阶段脚本准备，先执行 VHDL 阶段，全部成功后再执行 Verilog 阶段。",
-          "what_does": "阶段内一个 worklib 失败不会取消同阶段其它 worklib 的任务并集中报告；而 VHDL 阶段任一失败会立即抛出，不会启动任何 Verilog/SV 任务。",
-          "why_written": "与参考 Makefile 的两阶段库依赖和 kemu build analysis 的 worklib 分组语义一致，并保证失败日志足以定位具体编译器任务。"
+          "lines": "762-822",
+          "title": "阶段内跨 worklib 并发（submit + cancel_event）、失败聚合与 run_verdi_lib 两阶段入口",
+          "what_written": "_run_worklib_groups 以 min(max_workers, len(groups)) 创建 ThreadPoolExecutor，用 pool.submit 配合共享 cancel_event 提交分组并按序 fut.result() 收集结果；捕获 KeyboardInterrupt 时置位 cancel_event、shutdown(wait=False, cancel_futures=True) 并调用 terminate_active_processes() 后重抛，finally 统一 shutdown(wait=True, cancel_futures=interrupted)；run_verdi_lib 先跑 VHDL 再跑 Verilog 阶段。",
+          "what_does": "阶段内一个 worklib 失败仅隔离本库并汇总报错，VHDL 失败阻断 Verilog；Ctrl+C 时立即取消所有排队任务并终结活跃进程组。",
+          "why_written": "与 kemu build analysis 的 worklib 并发与 Ctrl+C 协同取消语义完全一致。"
         }
       ]
     },
@@ -3928,8 +3939,8 @@
       "id": "vl-cli",
       "file": "tools/emu_gen_verdi_lib",
       "symbol": "build_parser() & main() CLI 入口",
-      "start_line": 799,
-      "end_line": 843,
+      "start_line": 825,
+      "end_line": 869,
       "stage": "L5 · 独立集群工具 (tools/emu_gen_verdi_lib)",
       "depth": 0,
       "calls": [
@@ -3946,11 +3957,11 @@
       "summary": "提供仅 --db/--comdir 的严格命令行接口，按配置错误 2、执行错误 1、Ctrl+C 中断 130、成功 0 的约定返回退出码。",
       "chunks": [
         {
-          "lines": "799-843",
-          "title": "固定 CLI 参数、ConfigError/ToolError 分流与成功输出",
-          "what_written": "build_parser 只注册必填 --db 与 --comdir 且关闭参数缩写；main 依次调用 load_verdi_inputs、resolve_verdi_workdir、run_verdi_lib，ConfigError 打印 ERROR 返回 2，ToolError 返回 1，成功时在 stderr 打印任务数并在 stdout 输出 <workdir>/verdi_lib 路径。",
-          "what_does": "让脚本可被人类或上层自动化稳定调用，stdout 仅保留生成目录路径便于命令替换。",
-          "why_written": "与 tools/emu_gen_computefarm 保持一致的独立工具 CLI 风格和可区分退出码。"
+          "lines": "825-869",
+          "title": "固定 CLI 参数、ConfigError/ToolError/KeyboardInterrupt 分流与成功输出",
+          "what_written": "build_parser 只注册必填 --db 与 --comdir 且关闭参数缩写；main 依次调用 load_verdi_inputs、resolve_verdi_workdir、run_verdi_lib，ConfigError 返回 2、ToolError 返回 1、KeyboardInterrupt 调用 terminate_active_processes() 打印单行中断提示并返回 130，成功时在 stderr 打印任务数并在 stdout 输出 <workdir>/verdi_lib 路径。",
+          "what_does": "让脚本可被人类或上层自动化稳定调用，stdout 仅保留生成目录路径，Ctrl+C 退出干净无孤儿进程。",
+          "why_written": "与 kemu 及 tools/emu_gen_computefarm 保持一致的独立工具 CLI 风格和退出码契约（0/1/2/130）。"
         }
       ]
     },
@@ -3959,7 +3970,7 @@
       "file": "tests/test_emu_gen_verdi_lib.py",
       "symbol": "verdi_lib 配置解析、严格校验与工作目录测试",
       "start_line": 1,
-      "end_line": 434,
+      "end_line": 435,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 0,
       "calls": [
@@ -3983,7 +3994,7 @@
           "why_written": "保持 tools/ 目录可执行脚本命名简洁，与 computeFarm 单测方式一致。"
         },
         {
-          "lines": "39-434",
+          "lines": "41-435",
           "title": "配置成功解析、25+ 非法配置分支与 comdir 解析测试",
           "what_written": "第一个测试构造带链式 ${VAR}、setup_scripts、全局/模块 vlog_opts/vhdl_opts 与 define_list 的 TOML 并污染宿主机 os.environ，断言选项仍通过 schema/类型/${VAR} 展开校验；第二个测试用子用例覆盖缺失 Section、未知键、非法 emu_root/vars、重复模块、单模块多 vhdl_filelist、非 *.f/大写 .F/空主干/尾斜杠 filelist、空 filelist、坏 TOML 与 UTF-8；第三个测试验证相对、../、${OUT_SUB}、绝对路径及非法 --comdir。",
           "what_does": "锁定工具与 TOML_SPEC 一致的校验边界，并证明输出路径只来自 database.toml。",
@@ -3995,8 +4006,8 @@
       "id": "test_vl-render_and_schedule",
       "file": "tests/test_emu_gen_verdi_lib.py",
       "symbol": "脚本渲染、并发/串行调度与 I/O 故障测试",
-      "start_line": 435,
-      "end_line": 774,
+      "start_line": 437,
+      "end_line": 775,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -4013,14 +4024,14 @@
       "summary": "使用假执行器验证固定命令骨架与选项隔离、verdi_lib 清理、VHDL→Verilog 两阶段顺序、阶段内跨 worklib 并发/同库串行、失败隔离、XE_HOST 对称清理及 I/O 异常收口。",
       "chunks": [
         {
-          "lines": "435-568",
+          "lines": "437-569",
           "title": "固定脚本骨架、选项隔离、陈旧输出清理、权限与调用参数断言",
           "what_written": "加载含 XE_HOST_FILE、setup_scripts、全局/模块 vlog_opts/vhdl_opts 与 define_list 的配置，预置陈旧 verdi_lib 文件并注入记录执行器，断言旧文件被清理、脚本权限 0755/LF、tcsh header 严格 setenv/source/cd、_quote_tcsh 单引号格式，vhdlcom 仅含 -work/-f、vericom -sv 按 +define+ 后 -f 再固定 +max_error_count+1000 且不透传任何 opts；另用 XE_HOST 配置验证输出 unsetenv XE_HOST_FILE 且不 unsetenv XE_HOST。",
           "what_does": "把生成脚本的固定命令骨架、参数隔离与环境变量互斥清理钉死在单测里，任何重新透传专有选项的回归都会立刻失败。",
           "why_written": "确保 Makefile lib 目标映射关系、Synopsys 命令兼容性与 KEMU tcsh/环境隔离规范可回归验证。"
         },
         {
-          "lines": "569-774",
+          "lines": "571-775",
           "title": "两阶段 Barrier 真并发、VHDL/Verilog 失败隔离、符号链接安全与异常转换",
           "what_written": "用两个 Barrier(2) 分别验证 VHDL 阶段与 Verilog 阶段内不同 worklib 并发，且所有 VHDL 事件先于 Verilog、同库模块按配置顺序串行；分别模拟 VHDL 首任务返回 4 与 Verilog 首任务返回 5，验证 VHDL 失败时完全不启动 Verilog、Verilog 阶段失败时仅跳过同库后续任务而其它库继续并汇总为 ToolError；另测 workdir 普通文件、verdi_lib 符号链接不删外部目标、chmod 拒绝、执行器抛 OSError（首阶段即失败）以及非法 language/缺 filelist。",
           "what_does": "验证两阶段调度依赖、阶段内并发隔离、同库串行与错误转换均能给出可定位信息且不破坏外部数据。",
@@ -4031,9 +4042,9 @@
     {
       "id": "test_vl-cli",
       "file": "tests/test_emu_gen_verdi_lib.py",
-      "symbol": "CLI 退出码、可执行帮助与假编译器端到端测试",
-      "start_line": 775,
-      "end_line": 961,
+      "symbol": "CLI 退出码、假编译器端到端、ANSI 清洗与进程组/工作池 Ctrl+C 中断测试",
+      "start_line": 777,
+      "end_line": 1128,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -4043,23 +4054,24 @@
       "tags": [
         "M7 测试",
         "CLI",
-        "端到端 tcsh"
+        "端到端 tcsh",
+        "进程组清理"
       ],
-      "summary": "验证 main() 成功/编译失败/配置错误退出码与参数缩写拒绝，并通过真实 tcsh + 假 vhdlcom/vericom 完成端到端执行。",
+      "summary": "验证 main() 退出码（0/1/2/130）、真实 tcsh + 假编译器端到端、MODULES_COLOR 默认关闭与 ANSI 清洗、忽略 SIGTERM 孙进程在组长先退出后被 SIGKILL，以及 `_run_worklib_groups` 中断取消。",
       "chunks": [
         {
-          "lines": "775-835",
+          "lines": "777-836",
           "title": "main() 成功输出、退出码 1/2 与 allow_abbrev 校验",
           "what_written": "用 mock 替换 _exec_command 测试 --db 自动补 .toml 的成功路径、tcsh -f 执行参数、stdout 仅输出 verdi_lib 路径、stderr 任务计数，以及编译返回 3 -> 退出码 1、缺失 [analysis] -> 退出码 2、--com 缩写被 argparse 拒绝。",
           "what_does": "锁定独立脚本面向 shell 调用方的输出通道和错误码契约。",
           "why_written": "上层流水线依赖退出码区分配置错误与编译失败，并解析 stdout 获取输出目录。"
         },
         {
-          "lines": "836-961",
-          "title": "真实 tcsh -f 执行与假 vhdlcom/vericom 端到端 + --help 冒烟",
-          "what_written": "在临时 PATH 前置两个记录参数与环境变量的假编译器，通过 subprocess 执行 ./tools/emu_gen_verdi_lib；断言生成脚本经 tcsh -f 真实按 VHDL→Verilog 两阶段运行，假 vhdlcom 仅收到 -work/-f，假 vericom 收到 -sv/-work/+define+/-f/+max_error_count+1000 且不含 vhdl_opts/vlog_opts，EMU_ROOT/TEST_ENV 仅来自 TOML；最后 assert --help 输出 prog、--db、--comdir。",
-          "what_does": "在不依赖真实 Synopsys EDA 软件的前提下验证可执行入口、tcsh shebang、setenv 传递与命令拼装的完整端到端链路。",
-          "why_written": "单元级 mock 无法发现 tcsh 语法、-f 参数或可执行权限问题，真实 tcsh 冒烟补上最后一道可靠性验证。"
+          "lines": "838-1128",
+          "title": "假编译器端到端、MODULES_COLOR/ANSI 清洗、忽略 SIGTERM 孙进程终结与工作池 Ctrl+C 取消",
+          "what_written": "通过真实 tcsh -f + 假 vhdlcom/vericom 端到端冒烟与 --help 校验；test_modules_color_ansi_stripping_and_keyboard_interrupt_returns_130 验证默认 MODULES_COLOR 'never' 与覆盖、实跑日志去 ANSI 及 main() 中断返回 130；test_terminate_sigterm_ignoring_grandchild_and_worklib_group_interrupt 验证忽略 SIGTERM 孙进程在组长先退出后被 SIGKILL 且不卡管道，以及 _run_worklib_groups 捕获 KeyboardInterrupt 取消排队任务并清理进程组。",
+          "what_does": "全链路验证 Verdi 工具的端到端可执行性、日志洁净度及 Ctrl+C 彻底清理能力。",
+          "why_written": "补齐 PR #40 评审指出的孙进程残留与并发取消测试覆盖缺口。"
         }
       ]
     },
@@ -4137,18 +4149,18 @@
         {
           "lines": "372-461",
           "title": "错误码排行榜、片段排版与退出码契约",
-          "what_written": "format_report 输出扫描统计、按频次降序的 Top Error Codes、逐文件上下文摘录及 --max 重跑提示；build_parser 关闭前缀缩写；main 将 CliError 映射为 2、有错映射为 1、全干净映射为 0。",
-          "what_does": "让工程师跑完 build/sim 失败后一条命令就能直接看到所有日志中的关键错误位置和频次统计。",
-          "why_written": "清晰的三分退出码（0/1/2）既便于人工直看，也方便未来上层脚本判断执行结果。"
+          "what_written": "format_report 输出扫描统计、按频次降序的 Top Error Codes、逐文件上下文摘录及 --max 重跑提示；build_parser 关闭前缀缩写；main 将 CliError 映射为 2、有错映射为 1、全干净映射为 0、KeyboardInterrupt 打印单行提示并映射为 130。",
+          "what_does": "让工程师跑完 build/sim 失败后一条命令就能直接看到所有日志中的关键错误位置和频次统计，按 Ctrl+C 也能干净退出。",
+          "why_written": "清晰的退出码契约（0/1/2/130）既便于人工直看，也方便上层脚本判断执行结果或中断状态。"
         }
       ]
     },
     {
       "id": "test_sl-all",
       "file": "tests/test_emu_scan_log.py",
-      "symbol": "TestEmuScanLog 全量分类、发现、流式扫描与 CLI 测试",
+      "symbol": "TestEmuScanLog 全量分类、发现、流式扫描、ANSI 清洗与 CLI 测试",
       "start_line": 1,
-      "end_line": 341,
+      "end_line": 374,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -4159,16 +4171,17 @@
       "tags": [
         "M7 测试",
         "日志筛选",
+        "ANSI 清洗",
         "CLI"
       ],
-      "summary": "验证全类错误匹配（含 Error!/Fatal! 感叹号前缀、ERROR: 0 ... 与混合汇总 Fatal）、伪阳性屏蔽、不可读目录退出码 2、非 UTF-8 截断保尾及全唯一占位下致命错误优先保留。",
+      "summary": "验证全类错误匹配（含 Error!/Fatal! 感叹号前缀、ERROR: 0 ... 与混合汇总 Fatal）、伪阳性屏蔽、不可读目录退出码 2、非 UTF-8 截断保尾、全唯一占位下致命错误优先保留，以及行首 ANSI 剥离与 Ctrl+C 返回 130。",
       "chunks": [
         {
-          "lines": "1-341",
-          "title": "分类边界、伪阳性屏蔽、不可读目录权限、O(1) 淘汰保尾与端到端冒烟",
-          "what_written": "覆盖 29 种错误特征（含 Error! File/Directory ... / Fatal! ... / vlan: ERROR! / *** FATAL! / ERROR: 0 ... 及混合零计数 Fatal）与 21 种伪阳性场景（含 INFO:/localparam/# define/routine ended without FATAL 等）；测试不可读目录抛 CliError 返回 2；测试重复与全唯一占满 --max 2 时让位于 *F,CCC；测试 0/1/2 退出码与 subprocess 实跑。",
-          "what_does": "锁定实机感叹号报错及协作评审全部边界缺陷均被彻底修复且不再回归。",
-          "why_written": "脱离真实 EDA 工具离线验证正则准确率、权限错误处理与摘录优先级边界。"
+          "lines": "1-374",
+          "title": "分类边界、伪阳性屏蔽、不可读目录权限、O(1) 淘汰保尾、ANSI 清洗与 Ctrl+C 测试",
+          "what_written": "覆盖 29 种错误特征与 21 种伪阳性场景；测试不可读目录抛 CliError 返回 2；测试重复与全唯一占满 --max 2 时让位于 *F,CCC；测试 0/1/2 退出码与 subprocess 实跑；最后 test_ansi_stripped_before_classification_and_keyboard_interrupt_returns_130 验证带 ^[[0m 前缀行分类、上下文清洗及 KeyboardInterrupt 返回 130。",
+          "what_does": "锁定实机感叹号报错、ANSI 乱码日志兼容及协作评审全部边界缺陷均被彻底修复且不再回归。",
+          "why_written": "脱离真实 EDA 工具离线验证正则准确率、权限错误处理、ANSI 剥离与摘录优先级边界。"
         }
       ]
     },
@@ -4268,9 +4281,9 @@
     {
       "id": "test_deploy-all",
       "file": "tests/test_deploy.py",
-      "symbol": "TestDeploy 离线打包与 tcsh 端到端部署测试",
+      "symbol": "TestDeploy 离线打包、tcsh 端到端部署与 Ctrl+C 中断测试",
       "start_line": 1,
-      "end_line": 267,
+      "end_line": 284,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 0,
       "calls": [
@@ -4280,23 +4293,24 @@
       "tags": [
         "部署测试",
         "tcsh 端到端",
-        "python -I"
+        "python -I",
+        "Ctrl+C 退出码 130"
       ],
-      "summary": "验证离线压缩包结构洁净（含全部 3 个 tools/ 脚本且无 .so/__pycache__/仓库杂项）、恶意 ~/.cshrc 下直接运行 deploy.csh 安装与全量运行期自测、setup_kemu.csh 环境注入及幂等重部署。",
+      "summary": "验证离线压缩包结构洁净（含全部 3 个 tools/ 脚本且无 .so/__pycache__/仓库杂项）、恶意 ~/.cshrc 下直接运行 deploy.csh 安装与全量运行期自测、setup_kemu.csh 环境注入、幂等重部署及打包工具 Ctrl+C 返回 130。",
       "chunks": [
         {
-          "lines": "1-86",
+          "lines": "1-91",
           "title": "打包产物内容、0755 权限、禁止杂项与非法包名测试",
           "what_written": "subprocess 运行 tools/emu_pack_deploy 后逐项检查 tar 成员权限、vendor/jinja2 与 markupsafe/_native.py 存在性，并断言不含 __pycache__ / .so / .git / Makefile / TAGS 等；测试非法 --name 返回 2。",
           "what_does": "锁死发布包纯净度与可执行权限。",
           "why_written": "避免把本地二进制 .so 或开发临时文件打进服务器压缩包。"
         },
         {
-          "lines": "88-267",
-          "title": "恶意 ~/.cshrc 直跑 Shebang 端到端安装、setup_kemu.csh、python -I 与错误/幂等测试",
-          "what_written": "构造含越界 $argv[99] 的恶意 .cshrc/.tcshrc 与含毒化 kemu_src/__init__.py 的干扰当前工作目录（poison_cwd），解压后直接通过 #!/usr/bin/env -S tcsh -f shebang 在 poison_cwd 下执行 deploy.csh 安装自测与 bin/kemu help；新起 tcsh source setup_kemu.csh 验证全部命令与 build --gen-only；用 python -I 验证 vendor；最后测错误参数与幂等覆盖重装。",
-          "what_does": "真实复现 Rocky 8 复杂 .cshrc 环境，确保 deploy.csh 与 bin/ 包装脚本绝不因外部启动脚本报错，并守住全部边界退出码。",
-          "why_written": "直接用 shebang 拉起脚本（而非手写传 -f）才能真实测出 Rocky 8 环境下 #!/bin/tcsh -f 是否真正生效。"
+          "lines": "93-284",
+          "title": "恶意 ~/.cshrc 直跑 Shebang 端到端安装、setup_kemu.csh、幂等与 Ctrl+C 退出码 130",
+          "what_written": "构造含越界 $argv[99] 的恶意 .cshrc/.tcshrc 与含毒化 kemu_src/__init__.py 的干扰当前工作目录（poison_cwd），解压后直接通过 #!/usr/bin/env -S tcsh -f shebang 执行 deploy.csh 安装自测与 bin/kemu help；新起 tcsh source setup_kemu.csh 验证全部命令与 build --gen-only；用 python -I 验证 vendor；测错误参数、幂等覆盖重装以及 emu_pack_deploy.main() 遇到 KeyboardInterrupt 返回 130。",
+          "what_does": "真实复现 Rocky 8 复杂 .cshrc 环境，确保 deploy.csh 与 bin/ 包装脚本绝不因外部启动脚本报错，并守住全部边界退出码与中断行为。",
+          "why_written": "直接用 shebang 拉起脚本才能真实测出 Rocky 8 环境下 #!/usr/bin/env -S tcsh -f 是否生效，同时锁死打包中断退出码 130。"
         }
       ]
     }
@@ -4447,7 +4461,7 @@
       "name": "test_build_dictionary_data_validates_all_line_ranges",
       "lines": "44-63",
       "scenario": "离线知识字典全量构建与源码/测试 AST 行号、数量一致性校验",
-      "expected": "8 段示例、>=79 条代码解析、58 个测试案例及 4 篇文档校验通过且无硬编码过期计数"
+      "expected": "8 段示例、>=90 条代码解析、115 个测试案例及 5 篇文档校验通过且无硬编码过期计数"
     },
     {
       "suite": "tests/test_build_dict.py",
@@ -5071,6 +5085,41 @@
       "lines": "",
       "scenario": "验证 emu_gen_verdi_lib 默认写入 MODULES_COLOR 'never'、支持覆盖、真实 tcsh 捕获日志去 ANSI，以及 Ctrl+C 退出码 130",
       "expected": "脚本含 MODULES_COLOR 'never' 且可覆盖；.run.log 无 \\x1b/\\r；KeyboardInterrupt 清理进程组并返回 130"
+    },
+    {
+      "suite": "tests/test_runner.py",
+      "name": "test_terminate_active_processes_kills_sigterm_ignoring_grandchild_after_leader_exits",
+      "lines": "",
+      "scenario": "tcsh 组长收到 SIGTERM 先退出但孙进程通过 trap '' TERM 忽略 SIGTERM 且持有 stdout 管道，以及 interactive=True 调用 run_script",
+      "expected": "宽限期后对进程组 pgid 补发 SIGKILL 终结孙进程并解除管道阻塞；interactive=True 不向 Popen 传 stdin/process_group/stdout 管道"
+    },
+    {
+      "suite": "tests/test_sim.py",
+      "name": "test_run_sim_direct_terminal_local_and_lsf_modes",
+      "lines": "",
+      "scenario": "分别在本地（含 -gui）、交互式 LSF（bsub -Is）与批处理 LSF（bsub -K）三种模式下调用 run_sim",
+      "expected": "本地与 bsub -Is 保留终端直连（capture_log/log_path 为 None，Popen 仅传 cwd）；批处理 LSF 使用 -K -oo sim.run.log 与 process_group=0"
+    },
+    {
+      "suite": "tests/test_emu_gen_verdi_lib.py",
+      "name": "test_terminate_sigterm_ignoring_grandchild_and_worklib_group_interrupt",
+      "lines": "",
+      "scenario": "emu_gen_verdi_lib 遇到组长先退出且忽略 SIGTERM 的孙进程，以及 _run_worklib_groups 并发池收到 KeyboardInterrupt",
+      "expected": "pgid 兜底 SIGKILL 彻底清理孙进程；并发池取消未执行任务并调用 terminate_active_processes"
+    },
+    {
+      "suite": "tests/test_emu_gen_computefarm.py",
+      "name": "test_keyboard_interrupt_returns_130",
+      "lines": "",
+      "scenario": "模拟 emu_gen_computefarm.main() 执行过程中收到 KeyboardInterrupt",
+      "expected": "stderr 仅打印单行 ERROR: Interrupted by user (Ctrl+C) 无 Traceback，返回退出码 130"
+    },
+    {
+      "suite": "tests/test_deploy.py",
+      "name": "test_keyboard_interrupt_returns_130",
+      "lines": "",
+      "scenario": "模拟 emu_pack_deploy.main() 打包过程中收到 KeyboardInterrupt",
+      "expected": "stderr 仅打印单行 ERROR: Interrupted by user (Ctrl+C) 无 Traceback，返回退出码 130"
     }
   ],
   "glossary": [

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import importlib.machinery
+import importlib.util
+import io
 import os
 import shutil
 import stat
@@ -10,7 +13,9 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
+from unittest import mock
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _PACK_TOOL = _REPO_ROOT / "tools" / "emu_pack_deploy"
@@ -261,6 +266,22 @@ class TestDeploy(unittest.TestCase):
             self.assertEqual(re_res.returncode, 0, msg=re_res.stderr or re_res.stdout)
             self.assertFalse(stale_file.exists())
             self.assertTrue((prefix / "bin" / "kemu").is_file())
+
+    def test_keyboard_interrupt_returns_130(self) -> None:
+        loader = importlib.machinery.SourceFileLoader("emu_pack_deploy", str(_PACK_TOOL))
+        spec = importlib.util.spec_from_loader("emu_pack_deploy", loader)
+        assert spec is not None
+        pack_tool = importlib.util.module_from_spec(spec)
+        sys.modules["emu_pack_deploy"] = pack_tool
+        loader.exec_module(pack_tool)
+
+        err = io.StringIO()
+        with mock.patch.object(pack_tool, "build_deploy_tarball", side_effect=KeyboardInterrupt):
+            with redirect_stderr(err):
+                rc = pack_tool.main([])
+        self.assertEqual(rc, 130)
+        self.assertIn("ERROR: Interrupted by user (Ctrl+C)", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
 
 
 if __name__ == "__main__":

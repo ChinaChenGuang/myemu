@@ -22,7 +22,7 @@ INTERACTIVE_BSUB_FLAGS = frozenset({"-I", "-Is", "-Ip"})
 SYNC_BSUB_FLAGS = INTERACTIVE_BSUB_FLAGS | frozenset({"-K"})
 ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
 _ACTIVE_PROCS_LOCK = threading.Lock()
-_ACTIVE_PROCS: dict[int, tuple[subprocess.Popen[bytes], bool]] = {}
+_ACTIVE_PROCS: dict[int, tuple[subprocess.Popen[bytes], int | None]] = {}
 
 
 class RunError(RuntimeError):
@@ -120,14 +120,33 @@ def strip_ansi(text: str) -> str:
     return ANSI_ESCAPE_RE.sub("", text)
 
 
-def _terminate_proc(proc: subprocess.Popen[bytes], *, use_pgrp: bool, sig: int) -> None:
-    """Send `sig` to a running subprocess or its process group, ignoring exit races."""
-    if proc.poll() is not None:
-        return
+def _pgrp_alive(pgid: int) -> bool:
+    """Return True while at least one process in process group `pgid` still exists."""
     try:
-        if use_pgrp:
-            os.killpg(proc.pid, sig)
-        else:
+        os.killpg(pgid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def _target_alive(proc: subprocess.Popen[bytes], pgid: int | None) -> bool:
+    """Reap `proc` if exited and check whether the child or its process group is still alive."""
+    leader_alive = proc.poll() is None
+    if pgid is not None:
+        return leader_alive or _pgrp_alive(pgid)
+    return leader_alive
+
+
+def _signal_target(proc: subprocess.Popen[bytes], pgid: int | None, *, sig: int) -> None:
+    """Send `sig` to a process group (even if the group leader already exited) or single child."""
+    try:
+        if pgid is not None:
+            os.killpg(pgid, sig)
+        elif proc.poll() is None:
             proc.send_signal(sig)
     except (ProcessLookupError, PermissionError, OSError):
         pass
@@ -139,21 +158,27 @@ def terminate_active_processes(*, grace_seconds: float = 0.5) -> None:
         active = list(_ACTIVE_PROCS.values())
     if not active:
         return
-    for proc, use_pgrp in active:
-        _terminate_proc(proc, use_pgrp=use_pgrp, sig=signal.SIGTERM)
+    for proc, pgid in active:
+        _signal_target(proc, pgid, sig=signal.SIGTERM)
     deadline = time.monotonic() + max(0.0, grace_seconds)
     while time.monotonic() < deadline:
-        if all(proc.poll() is not None for proc, _ in active):
+        if not any(_target_alive(proc, pgid) for proc, pgid in active):
             break
         time.sleep(0.02)
-    for proc, use_pgrp in active:
-        if proc.poll() is None:
-            _terminate_proc(proc, use_pgrp=use_pgrp, sig=signal.SIGKILL)
+    for proc, pgid in active:
+        if _target_alive(proc, pgid):
+            _signal_target(proc, pgid, sig=signal.SIGKILL)
 
 
-def _exec_command(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
+def _exec_command(
+    cmd: list[str],
+    cwd: Path | None,
+    capture_log: Path | None,
+    *,
+    interactive: bool = False,
+) -> int:
     """Execute `cmd` via `Popen`, stripping ANSI from captured logs and isolating process groups."""
-    is_interactive = bool(set(cmd) & INTERACTIVE_BSUB_FLAGS)
+    is_interactive = interactive or bool(set(cmd) & INTERACTIVE_BSUB_FLAGS)
     use_pgrp = not is_interactive
     popen_kwargs: dict[str, object] = {"cwd": cwd}
     if use_pgrp:
@@ -171,8 +196,9 @@ def _exec_command(cmd: list[str], cwd: Path | None, capture_log: Path | None) ->
     else:
         proc = subprocess.Popen(cmd, **popen_kwargs)
 
+    pgid = proc.pid if use_pgrp else None
     with _ACTIVE_PROCS_LOCK:
-        _ACTIVE_PROCS[proc.pid] = (proc, use_pgrp)
+        _ACTIVE_PROCS[proc.pid] = (proc, pgid)
     try:
         if capture_log is not None:
             assert proc.stdout is not None
@@ -186,12 +212,15 @@ def _exec_command(cmd: list[str], cwd: Path | None, capture_log: Path | None) ->
                         fh.flush()
         return proc.wait()
     except BaseException:
-        _terminate_proc(proc, use_pgrp=use_pgrp, sig=signal.SIGTERM)
-        try:
-            proc.wait(timeout=0.5)
-        except subprocess.TimeoutExpired:
-            _terminate_proc(proc, use_pgrp=use_pgrp, sig=signal.SIGKILL)
-            proc.wait()
+        _signal_target(proc, pgid, sig=signal.SIGTERM)
+        deadline = time.monotonic() + 0.5
+        while time.monotonic() < deadline:
+            if not _target_alive(proc, pgid):
+                break
+            time.sleep(0.02)
+        if _target_alive(proc, pgid):
+            _signal_target(proc, pgid, sig=signal.SIGKILL)
+        proc.wait()
         raise
     finally:
         if proc.stdout is not None:
@@ -223,12 +252,14 @@ def run_script(
     job_name: str = "",
     gen_only: bool = False,
     check: bool = True,
+    interactive: bool = False,
     executor: CommandExecutor | None = None,
 ) -> RunResult:
     """Execute one tcsh script locally or via LSF `bsub`, or return skipped result under `--gen-only`."""
     resolved_cwd = _resolve_run_path(cwd, None) if cwd is not None else None
     resolved_script = _resolve_run_path(script_path, resolved_cwd)
     resolved_log = _resolve_run_path(log_path, resolved_cwd) if log_path is not None else None
+    effective_log = resolved_log
 
     task_name = name or resolved_script.stem
 
@@ -238,7 +269,7 @@ def run_script(
             script_path=resolved_script,
             command=command,
             returncode=-1,
-            log_path=resolved_log,
+            log_path=effective_log,
             skipped=False,
         )
 
@@ -247,13 +278,18 @@ def run_script(
     except RunError as exc:
         raise RunError(str(exc), failures=(_fail_result(()),)) from exc
 
+    is_direct_terminal = interactive and (
+        not env_cfg.bsub or bool(set(cmd) & INTERACTIVE_BSUB_FLAGS)
+    )
+    effective_log = None if is_direct_terminal else resolved_log
+
     if gen_only:
         return RunResult(
             name=task_name,
             script_path=resolved_script,
             command=tuple(cmd),
             returncode=0,
-            log_path=resolved_log,
+            log_path=effective_log,
             skipped=True,
         )
 
@@ -269,22 +305,31 @@ def run_script(
         )
 
     # Let LSF batch `-oo` own the log file directly to avoid concurrent double-write races.
-    lsf_owns_log = env_cfg.bsub and resolved_log is not None and "-oo" in cmd
-    if lsf_owns_log and resolved_log is not None:
+    lsf_owns_log = env_cfg.bsub and effective_log is not None and "-oo" in cmd
+    if is_direct_terminal:
+        capture_log: Path | None = None
+    elif lsf_owns_log and effective_log is not None:
         try:
-            resolved_log.parent.mkdir(parents=True, exist_ok=True)
+            effective_log.parent.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             raise RunError(
-                f"Failed to prepare log directory '{resolved_log.parent}' for '{task_name}': {exc}",
+                f"Failed to prepare log directory '{effective_log.parent}' for '{task_name}': {exc}",
                 failures=(_fail_result(tuple(cmd)),),
             ) from exc
-        capture_log: Path | None = None
+        capture_log = None
     else:
-        capture_log = resolved_log
+        capture_log = effective_log
 
-    active_executor = executor or _exec_command
     try:
-        rc = active_executor(cmd, resolved_cwd, capture_log)
+        if executor is not None:
+            rc = executor(cmd, resolved_cwd, capture_log)
+        else:
+            rc = _exec_command(
+                cmd,
+                resolved_cwd,
+                capture_log,
+                interactive=is_direct_terminal,
+            )
     except OSError as exc:
         raise RunError(
             f"Failed to launch '{task_name}' ({cmd[0]}): {exc}",
@@ -296,11 +341,11 @@ def run_script(
         script_path=resolved_script,
         command=tuple(cmd),
         returncode=rc,
-        log_path=resolved_log,
+        log_path=effective_log,
         skipped=False,
     )
     if check and rc != 0:
-        log_hint = f" (log: {resolved_log})" if resolved_log is not None else ""
+        log_hint = f" (log: {effective_log})" if effective_log is not None else ""
         raise RunError(
             f"Task '{task_name}' exited with status {rc}{log_hint}",
             failures=(result,),

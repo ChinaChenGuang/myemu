@@ -133,6 +133,7 @@ def run_sim(
         job_name=f"{cfg.database.name}_sim_{session}",
         gen_only=gen_only,
         check=True,
+        interactive=True,
         executor=executor,
     )
     return SimSummary(
