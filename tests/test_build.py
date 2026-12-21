@@ -9,6 +9,7 @@ import threading
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 from kemu_src.build import (
     BuildError,
@@ -180,7 +181,7 @@ class TestBuild(unittest.TestCase):
             )
             fake_vlan.chmod(0o755)
             from kemu_src.runner import run_script
-            with unittest.mock.patch.dict(os.environ, {"PATH": f"{fake_bin}:{os.environ.get('PATH', '')}"}):
+            with mock.patch.dict(os.environ, {"PATH": f"{fake_bin}:{os.environ.get('PATH', '')}"}):
                 run_script(workdir / "analysis_ixcom_clks_vlan.csh", cfg.env, cwd=workdir)
             argv_lines = captured_args.read_text(encoding="utf-8").splitlines()
             self.assertIn("/opt/cadence/wxe/share/etc/ixcom/IXCclkgen.sv", argv_lines)
