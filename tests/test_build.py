@@ -7,11 +7,14 @@ import os
 import tempfile
 import threading
 import unittest
+from concurrent.futures import Future
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 from kemu_src.build import (
     BuildError,
+    _run_worklib_groups,
     resolve_build_workdir,
     run_analysis_stage,
     run_build,
@@ -33,7 +36,7 @@ from kemu_src.db_config import (
     XrunSection,
 )
 from kemu_src.render import DEFAULT_TEMPLATES_DIR, TemplateRenderer
-from kemu_src.runner import RunError
+from kemu_src.runner import RunError, RunTask
 
 
 def _make_cfg(
@@ -587,6 +590,53 @@ class TestBuild(unittest.TestCase):
             for expected in ("libmap.rc", "analysis_m1_vlan.csh", "ixcom_build.csh"):
                 self.assertTrue((workdir / expected).is_file())
             self.assertFalse((workdir / "xrun_comp.csh").exists())
+
+    def test_run_worklib_groups_cancels_pending_and_terminates_on_keyboard_interrupt(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            scripts = []
+            for idx in range(3):
+                script = root / f"t{idx + 1}.csh"
+                script.write_text("#!/usr/bin/env tcsh\nexit 0\n", encoding="utf-8")
+                scripts.append(script)
+
+            groups = [
+                [
+                    RunTask(name="t1", script_path=scripts[0], cwd=root),
+                    RunTask(name="t2", script_path=scripts[1], cwd=root),
+                ],
+                [RunTask(name="t3", script_path=scripts[2], cwd=root)],
+            ]
+
+            t1_started = threading.Event()
+            release_t1 = threading.Event()
+            started_scripts: list[str] = []
+
+            def fake_exec(cmd: list[str], cwd: Path | None, capture_log: Path | None) -> int:
+                started_scripts.append(Path(cmd[-1]).stem)
+                t1_started.set()
+                release_t1.wait(timeout=3.0)
+                return -15
+
+            def interrupt_wait(self_fut: Future[object], timeout: float | None = None) -> object:
+                self.assertTrue(t1_started.wait(timeout=3.0))
+                raise KeyboardInterrupt()
+
+            with mock.patch.object(Future, "result", interrupt_wait):
+                with mock.patch(
+                    "kemu_src.build.terminate_active_processes",
+                    side_effect=lambda: release_t1.set(),
+                ) as mock_term:
+                    with self.assertRaises(KeyboardInterrupt):
+                        _run_worklib_groups(
+                            groups,
+                            EnvSection(emu_root=root),
+                            max_workers=1,
+                            gen_only=False,
+                            executor=fake_exec,
+                        )
+            mock_term.assert_called_once()
+            self.assertEqual(started_scripts, ["t1"])
 
 
 if __name__ == "__main__":

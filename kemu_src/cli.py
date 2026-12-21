@@ -16,7 +16,7 @@ from kemu_src.db_config import (
 )
 from kemu_src.release import ReleaseError, run_release
 from kemu_src.render import RenderError
-from kemu_src.runner import RunError
+from kemu_src.runner import RunError, terminate_active_processes
 from kemu_src.sim import SimError, run_sim
 
 RELEASE_TYPES = ("tar", "DB")
@@ -150,21 +150,26 @@ def _dispatch(args: argparse.Namespace, cfg: DbConfig) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     """Parse CLI arguments, validate TOML config on demand, and dispatch."""
-    parser = build_parser()
-    args = parser.parse_args(argv)
-
-    if args.command in (None, "help"):
-        print(format_help_text(), end="")
-        return 0
-
     try:
-        if args.command == "sim":
-            validate_name("--session", args.session)
-        cfg = load_db_config(args.db)
-        act = getattr(args, "act", "")
-        validate_for_command(cfg, args.command, act=act)
-    except ConfigError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 2
+        parser = build_parser()
+        args = parser.parse_args(argv)
 
-    return _dispatch(args, cfg)
+        if args.command in (None, "help"):
+            print(format_help_text(), end="")
+            return 0
+
+        try:
+            if args.command == "sim":
+                validate_name("--session", args.session)
+            cfg = load_db_config(args.db)
+            act = getattr(args, "act", "")
+            validate_for_command(cfg, args.command, act=act)
+        except ConfigError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 2
+
+        return _dispatch(args, cfg)
+    except KeyboardInterrupt:
+        terminate_active_processes()
+        print("ERROR: Interrupted by user (Ctrl+C)", file=sys.stderr)
+        return 130

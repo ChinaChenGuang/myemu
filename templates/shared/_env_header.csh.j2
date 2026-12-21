@@ -4,6 +4,9 @@
 {% if emu_root %}
 setenv EMU_ROOT '{{ emu_root }}'
 {% endif %}
+{% if 'MODULES_COLOR' not in env_vars %}
+setenv MODULES_COLOR 'never'
+{% endif %}
 {% if 'XE_HOST_FILE' in env_vars %}
 unsetenv XE_HOST
 {% elif 'XE_HOST' in env_vars %}
