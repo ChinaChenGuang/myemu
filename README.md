@@ -4,11 +4,28 @@
 
 ---
 
-## 1. 环境要求
+## 1. 环境要求与部署加载
 
 - **操作系统 & Shell**：Linux（如 Rocky Linux 8），系统需安装 `tcsh`
 - **Python**：Python `>= 3.11`（使用标准库 `tomllib`）
 - **第三方 Python 依赖**：仅 `jinja2 >= 3.1`
+
+### 离线部署与 `module load` 加载（无需 `setup` 脚本）
+```csh
+# 1. 本地打包离线部署包（含纯 Python jinja2/markupsafe 与 modulefile 模板）
+./tools/emu_pack_deploy
+
+# 2. 在目标服务器解压并安装（自动生成 <prefix>/modulefiles/kemu/<version> 与 .version）
+tar -xzf kemu_deploy_<YYMMDDHHMM>.tar.gz
+cd kemu_deploy_<YYMMDDHHMM>
+./deploy.csh --prefix /tools/kemu
+
+# 3. 通过 Environment Modules 加载（跨 tcsh / csh / bash 通用，无需 source setup 脚本）
+module use /tools/kemu/modulefiles
+module load kemu
+kemu help
+```
+> 若集群维护统一 `MODULEPATH`，可直接将 `/tools/kemu/modulefiles/kemu/<version>` 拷贝至公共模块目录，之后全员执行 `module load kemu` 即可直接调用 `kemu`、`emu_gen_computefarm`、`emu_gen_verdi_lib` 与 `emu_scan_log`。
 
 ---
 

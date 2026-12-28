@@ -1,7 +1,8 @@
 #!/usr/bin/env -S tcsh -f
 # Rootless deployment script for KEMU on Rocky 8 (csh/tcsh).
 # Installs runtime sources, templates, tools, vendored dependencies, and wrappers
-# into --prefix, emits setup_kemu.csh, and optionally runs post-deploy tests.
+# into --prefix, emits Environment Modules files (<prefix>/modulefiles/kemu/<version>),
+# and optionally runs post-deploy tests.
 # `-f` skips /etc/csh.cshrc, ~/.tcshrc, and ~/.cshrc so user startup hooks cannot
 # access or shift `$argv` out of range.
 
@@ -70,7 +71,7 @@ if ( $status != 0 ) then
     exit 2
 endif
 
-if ( ! -f "$SCRIPT_DIR/kemu" || ! -d "$SCRIPT_DIR/kemu_src" || ! -d "$SCRIPT_DIR/templates" ) then
+if ( ! -f "$SCRIPT_DIR/kemu" || ! -d "$SCRIPT_DIR/kemu_src" || ! -d "$SCRIPT_DIR/templates" || ! -f "$SCRIPT_DIR/tools/kemu.modulefile" ) then
     echo "ERROR: Incomplete KEMU payload in '$SCRIPT_DIR'; run from unpacked deploy directory"
     exit 2
 endif
@@ -126,7 +127,7 @@ echo "Installing KEMU into: $ABS_PREFIX"
 echo "Using Python (>=3.11): $ABS_PYTHON"
 
 # Remove managed subdirectories first so upgrades never leave stale files behind
-foreach managed_dir ( kemu_src templates tools vendor tests examples bin )
+foreach managed_dir ( kemu_src templates tools vendor tests examples bin modulefiles )
     if ( -e "$ABS_PREFIX/$managed_dir" ) then
         rm -rf "$ABS_PREFIX/$managed_dir"
         if ( $status != 0 ) then
@@ -135,6 +136,13 @@ foreach managed_dir ( kemu_src templates tools vendor tests examples bin )
         endif
     endif
 end
+if ( -e "$ABS_PREFIX/setup_kemu.csh" ) then
+    rm -f "$ABS_PREFIX/setup_kemu.csh"
+    if ( $status != 0 ) then
+        echo "ERROR: Failed to remove obsolete '$ABS_PREFIX/setup_kemu.csh'"
+        exit 1
+    endif
+endif
 
 foreach f ( kemu pyproject.toml TOML_SPEC.md TEMPLATE_SPEC.md )
     cp -f "$SCRIPT_DIR/$f" "$ABS_PREFIX/$f"
@@ -199,40 +207,121 @@ EOF
     if ( $status != 0 ) exit 1
 end
 
-cat << EOF > "$ABS_PREFIX/setup_kemu.csh"
-# KEMU Rocky 8 csh/tcsh environment setup
-# Usage: source ${ABS_PREFIX}/setup_kemu.csh
-setenv KEMU_HOME "${ABS_PREFIX}"
-setenv KEMU_PYTHON "${ABS_PYTHON}"
-if ( \$?PATH ) then
-    if ( ":\${PATH}:" !~ "*:\${KEMU_HOME}/bin:*" ) then
-        setenv PATH "\${KEMU_HOME}/bin:\${PATH}"
-    endif
-else
-    setenv PATH "\${KEMU_HOME}/bin"
+# Emit Environment Modules files (<prefix>/modulefiles/kemu/<version> and .version)
+"$ABS_PYTHON" -P - "$ABS_PREFIX" "$ABS_PYTHON" << 'PYEOF'
+import os
+import sys
+import tomllib
+from pathlib import Path
+
+prefix = Path(sys.argv[1])
+py_bin = sys.argv[2]
+ver = str(tomllib.loads((prefix / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]).strip()
+if not ver or "/" in ver or any(ch.isspace() for ch in ver):
+    raise SystemExit(f"Invalid project.version in pyproject.toml: {ver!r}")
+
+def tcl_escape(val: str) -> str:
+    return (
+        val.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("$", "\\$")
+        .replace("[", "\\[")
+        .replace("]", "\\]")
+    )
+
+tpl = (prefix / "tools" / "kemu.modulefile").read_text(encoding="utf-8")
+rendered = (
+    tpl.replace("@KEMU_VERSION@", tcl_escape(ver))
+    .replace("@KEMU_HOME@", tcl_escape(str(prefix)))
+    .replace("@KEMU_PYTHON@", tcl_escape(py_bin))
+)
+mod_dir = prefix / "modulefiles" / "kemu"
+mod_dir.mkdir(parents=True, exist_ok=True)
+mod_file = mod_dir / ver
+ver_file = mod_dir / ".version"
+mod_file.write_text(rendered, encoding="utf-8")
+ver_file.write_text(f'#%Module1.0\nset ModulesVersion "{tcl_escape(ver)}"\n', encoding="utf-8")
+os.chmod(mod_file, 0o644)
+os.chmod(ver_file, 0o644)
+'PYEOF'
+if ( $status != 0 ) then
+    echo "ERROR: Failed to generate Environment Modulefile under '$ABS_PREFIX/modulefiles/kemu'"
+    exit 1
 endif
-rehash
-EOF
-if ( $status != 0 ) exit 1
-chmod 644 "$ABS_PREFIX/setup_kemu.csh"
-if ( $status != 0 ) exit 1
 
 if ( $SKIP_TEST == 0 ) then
     echo "Running post-deploy verification..."
-    source "$ABS_PREFIX/setup_kemu.csh"
-    if ( $status != 0 ) then
-        echo "ERROR: Failed to source '$ABS_PREFIX/setup_kemu.csh'"
-        exit 1
+    setenv KEMU_HOME "$ABS_PREFIX"
+    setenv KEMU_PYTHON "$ABS_PYTHON"
+    if ( $?PATH ) then
+        setenv PATH "${ABS_PREFIX}/bin:${PATH}"
+    else
+        setenv PATH "${ABS_PREFIX}/bin"
+    endif
+    rehash
+
+    which tclsh >& /dev/null
+    if ( $status == 0 ) then
+        tclsh << 'TCLEOF'
+set prefix $env(KEMU_HOME)
+set pybin  $env(KEMU_PYTHON)
+source "$prefix/modulefiles/kemu/.version"
+if { ![info exists ModulesVersion] || $ModulesVersion eq "" } {
+    puts stderr "ERROR: ModulesVersion missing in .version"
+    exit 1
+}
+set modpath "$prefix/modulefiles/kemu/$ModulesVersion"
+array set set_vars {}
+set path_entries {}
+set conflicts {}
+set whatis_msg ""
+proc module-whatis {msg} { global whatis_msg; set whatis_msg $msg }
+proc conflict {name} { global conflicts; lappend conflicts $name }
+proc module-info {sub {arg ""}} {
+    if { $sub eq "mode" && $arg eq "load" } { return 1 }
+    return 0
+}
+proc setenv {k v} { global set_vars; set set_vars($k) $v }
+proc prepend-path {k v} {
+    global path_entries
+    if { $k eq "PATH" } { lappend path_entries $v }
+}
+set rc [catch { source $modpath } err]
+if { $rc != 0 } {
+    puts stderr "ERROR: Modulefile evaluation failed (rc=$rc): $err"
+    exit 1
+}
+if { ![info exists set_vars(KEMU_HOME)] || $set_vars(KEMU_HOME) ne $prefix } {
+    puts stderr "ERROR: KEMU_HOME mismatch in modulefile"
+    exit 1
+}
+if { ![info exists set_vars(KEMU_PYTHON)] || $set_vars(KEMU_PYTHON) ne $pybin } {
+    puts stderr "ERROR: KEMU_PYTHON mismatch in modulefile"
+    exit 1
+}
+if { [lsearch -exact $path_entries "$prefix/bin"] < 0 } {
+    puts stderr "ERROR: PATH missing $prefix/bin in modulefile"
+    exit 1
+}
+if { [lsearch -exact $conflicts "kemu"] < 0 || $whatis_msg eq "" } {
+    puts stderr "ERROR: Modulefile missing conflict or module-whatis metadata"
+    exit 1
+}
+'TCLEOF'
+        if ( $status != 0 ) then
+            echo "ERROR: Deployed modulefile Tcl verification failed"
+            exit 1
+        endif
     endif
 
-    "$ABS_PREFIX/bin/kemu" help >& /dev/null
+    kemu help >& /dev/null
     if ( $status != 0 ) then
         echo "ERROR: Deployed 'kemu help' failed"
         exit 1
     endif
 
     foreach tool_name ( emu_gen_computefarm emu_gen_verdi_lib emu_scan_log )
-        "$ABS_PREFIX/bin/$tool_name" --help >& /dev/null
+        "$tool_name" --help >& /dev/null
         if ( $status != 0 ) then
             echo "ERROR: Deployed '$tool_name --help' failed"
             exit 1
@@ -255,7 +344,7 @@ if ( $SKIP_TEST == 0 ) then
         echo "ERROR: Failed to create temporary smoke directory"
         exit 1
     endif
-    "$ABS_PREFIX/bin/kemu" build --db "$ABS_PREFIX/examples/ixcom_database" --comdir "$SMOKE_DIR" --act all --gen-only
+    kemu build --db "$ABS_PREFIX/examples/ixcom_database" --comdir "$SMOKE_DIR" --act all --gen-only
     set smoke_rc = $status
     if ( $smoke_rc != 0 || ! -f "$SMOKE_DIR/ixcom_database/libmap.rc" || ! -f "$SMOKE_DIR/ixcom_database/ixcom_build.csh" ) then
         rm -rf "$SMOKE_DIR"
@@ -268,7 +357,8 @@ endif
 
 echo ""
 echo "KEMU deployment succeeded!"
-echo "Next steps in Rocky 8 csh/tcsh:"
-echo "  source $ABS_PREFIX/setup_kemu.csh"
+echo "Next steps with Environment Modules (csh/tcsh/bash):"
+echo "  module use $ABS_PREFIX/modulefiles"
+echo "  module load kemu"
 echo "  kemu help"
 echo "  kemu build --db <your_db.toml> --comdir <comdir> --act all --gen-only"

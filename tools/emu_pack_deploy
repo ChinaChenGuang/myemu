@@ -2,8 +2,8 @@
 """Offline deployment bundler for KEMU targeting Rocky 8 + csh/tcsh servers.
 
 Creates a self-contained `.tar.gz` bundle under `dist/` (or `--out-dir`) containing:
-- `deploy.csh` (rootless installer + `setup_kemu.csh` generator + self-test)
-- `kemu`, `kemu_src/`, `templates/`, `tools/{emu_gen_computefarm,emu_gen_verdi_lib,emu_scan_log}`, `examples/`, runtime `tests/`
+- `deploy.csh` (rootless installer + Environment Modules `modulefile` generator + self-test)
+- `kemu`, `kemu_src/`, `templates/`, `tools/{kemu.modulefile,emu_gen_computefarm,emu_gen_verdi_lib,emu_scan_log}`, `examples/`, runtime `tests/`
 - Pure-Python vendored `jinja2` + `markupsafe` under `vendor/` (no `.so` binaries or `pip` needed)
 """
 
@@ -122,8 +122,9 @@ def _render_deploy_readme(bundle_name: str, *, include_vendor: bool) -> str:
         f"  cd {bundle_name}\n"
         "  ./deploy.csh --prefix /path/to/install_kemu\n"
         "  # Optional: pass --python /path/to/python3.11+ if Python >=3.11 is not on PATH\n\n"
-        "Activate & Run in csh/tcsh:\n"
-        "  source /path/to/install_kemu/setup_kemu.csh\n"
+        "Activate & Run with Environment Modules (csh/tcsh/bash):\n"
+        "  module use /path/to/install_kemu/modulefiles\n"
+        "  module load kemu\n"
         "  kemu help\n"
         "  kemu build --db <your_db.toml> --comdir <comdir> --act all --gen-only\n"
         "  emu_scan_log --path <comdir_or_simdir>\n"
@@ -155,6 +156,7 @@ def stage_deploy_tree(
         (repo_root / "TOML_SPEC.md", "TOML_SPEC.md"),
         (repo_root / "TEMPLATE_SPEC.md", "TEMPLATE_SPEC.md"),
         (repo_root / "examples" / "ixcom_database.toml", "examples/ixcom_database.toml"),
+        (repo_root / "tools" / "kemu.modulefile", "tools/kemu.modulefile"),
         (repo_root / "tools" / "emu_gen_computefarm", "tools/emu_gen_computefarm"),
         (repo_root / "tools" / "emu_gen_verdi_lib", "tools/emu_gen_verdi_lib"),
         (repo_root / "tools" / "emu_scan_log", "tools/emu_scan_log"),
