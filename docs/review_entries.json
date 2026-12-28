@@ -3148,7 +3148,7 @@
       "file": "tests/test_db_config.py",
       "symbol": "字段约束、按需校验、多阶段 --act、非空列表与路径安全防御测试",
       "start_line": 189,
-      "end_line": 483,
+      "end_line": 674,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3187,6 +3187,20 @@
           "what_written": "test_parse_build_actions_and_multi_act_validation 验证 parse_build_actions('all'/'analysis'/'analysis,ixcom'/'ixcom,xrun'/'analysis,xrun'/'analysis,ixcom,xrun') 返回精确顺序元组并拒绝空串/空格/重复/混用 all/空分段；随后对无 [[analysis.module]] 的配置验证 validate_for_command(act='ixcom,xrun') 放行而 act='analysis,ixcom' 抛出缺少 analysis.module 错误。",
           "what_does": "锁死多阶段语法与按组合叠加校验规则，防止遗漏任一包含阶段所需字段。",
           "why_written": "把解析层与命令按需校验层解耦测试，确保 CLI 与直调 Python API 行为完全一致。"
+        },
+        {
+          "lines": "485-586",
+          "title": "mixed_hdl_demo 混合语言全流程示例与 --gen-only 渲染回归测试",
+          "what_written": "test_load_example_mixed_hdl_demo_and_render_gen_only 加载 examples/mixed_hdl_demo/mixed_hdl_demo.toml，校验 12 个源码/清单/Tcl 配套文件与 Verilog 例化 VHDL 标记，执行 run_build(all, gen_only=True) 与 run_sim(gen_only=True) 断言 libmap.rc（含 default_libmaprc）、vhan/vlan、compilerOptions/keepNet/tieNet/stubConfig、ixcom -L、xrun DPI 与 run.tcl。",
+          "what_does": "保障 SystemVerilog TB -> Verilog DUT -> VHDL + SV 全流程自包含示例在离线单测与 Rocky 8 deploy.csh 自测中持续可编译、可渲染。",
+          "why_written": "锁死混合语言多库编译、实例裁剪、QEL 约束与软硬两步编译契约，防止回归破坏。"
+        },
+        {
+          "lines": "588-674",
+          "title": "cdn_vuart_avip 示例配置与全流程 --gen-only 渲染回归测试",
+          "what_written": "test_load_example_cdn_vuart_avip_toml_and_render_gen_only 加载 examples/cdn_vuart_avip/cdn_vuart_avip.toml，校验 build/sim/release 按需规则、vuart_hw.f 与 run_sa.tcl 配套内容，并在临时目录执行 run_build(all, gen_only=True) 与 run_sim(gen_only=True) 检查全部生成脚本关键参数。",
+          "what_does": "确保 Cadence UART AVIP SendData 演示配置在离线单测与 Rocky 8 deploy.csh 自测中持续保持可解析、可渲染且与 WXE 25.08 契约一致。",
+          "why_written": "防止后续修改 TOML 校验或模板时意外破坏真实的 AVIP 多步 DPI 演示配置。"
         }
       ]
     },
@@ -4211,8 +4225,8 @@
       "id": "deploy-pack_main",
       "file": "tools/emu_pack_deploy",
       "symbol": "build_parser() & main()",
-      "start_line": 289,
-      "end_line": 344,
+      "start_line": 353,
+      "end_line": 408,
       "stage": "L5 · 离线部署打包与 Rocky 8 csh 安装 (tools/)",
       "depth": 0,
       "calls": [
@@ -4226,7 +4240,7 @@
       "summary": "离线发布包命令行入口：构造刚性参数解析器，调用 build_deploy_tarball 产出 .tar.gz，捕获 DeployPackError(2) 与 KeyboardInterrupt(130)。",
       "chunks": [
         {
-          "lines": "289-344",
+          "lines": "353-408",
           "title": "刚性参数解析与打包主流程",
           "what_written": "build_parser(allow_abbrev=False) 定义 --out-dir（默认 dist）、--name（默认 kemu_deploy_<YYMMDDHHMM>）和 --no-vendor；main() 解析路径并调用 build_deploy_tarball，DeployPackError 统一转成 stderr ERROR 并返回退出码 2。",
           "what_does": "一键将 KEMU 运行时、deploy.csh、自测用例及纯 Python jinja2/markupsafe 打成干净的 .tar.gz，可直接拷上无网 Rocky 8 服务器解压部署。",
@@ -4239,7 +4253,7 @@
       "file": "tools/emu_pack_deploy",
       "symbol": "collect_vendor_packages / stage_deploy_tree / build_deploy_tarball",
       "start_line": 1,
-      "end_line": 286,
+      "end_line": 350,
       "stage": "L5 · 离线部署打包与 Rocky 8 csh 安装 (tools/)",
       "depth": 1,
       "calls": [],
@@ -4258,7 +4272,7 @@
           "why_written": "开发机上的 markupsafe/_speedups.*.so 与 Rocky 8 Python ABI 不一定匹配；markupsafe 原生自带纯 Python _native.py，去掉 .so 反而跨平台 100% 稳定。"
         },
         {
-          "lines": "109-286",
+          "lines": "109-350",
           "title": "目录清理筛选、DEPLOY_README 生成与原子写 tar.gz",
           "what_written": "stage_deploy_tree 只复制 deploy.csh、kemu、kemu_src、templates、tools/{kemu.modulefile,emu_gen_computefarm,emu_gen_verdi_lib,emu_scan_log}、examples、全部运行期单测与 vendor/（若存在 README.md 一并复制），并在 DEPLOY_README.txt 中给出 module use / module load kemu 启用说明；build_deploy_tarball 用 NamedTemporaryFile + _normalize_tarinfo 设 0755/0644 权限再 os.replace。",
           "what_does": "排除 .git/docs/__pycache__/Makefile/TAGS 等非运行期文件，写盘失败绝不留半截压缩包。",
@@ -4332,7 +4346,7 @@
       "file": "tests/test_deploy.py",
       "symbol": "TestDeploy 离线打包、tcsh 端到端部署与 Ctrl+C 中断测试",
       "start_line": 1,
-      "end_line": 435,
+      "end_line": 454,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 0,
       "calls": [
@@ -4348,14 +4362,14 @@
       "summary": "验证离线压缩包结构洁净（含 kemu.modulefile 与全部 3 个 tools/ 脚本且无 .so/setup_kemu.csh/仓库杂项）、恶意 ~/.cshrc 下直接运行 deploy.csh 安装与自测、真实 tclsh 解析 modulefile 并注入 tcsh 执行 kemu、modulefile 边界语义（load/unload/help/特殊路径字符）、幂等重部署清理旧 setup_kemu.csh 及 Ctrl+C 返回 130。",
       "chunks": [
         {
-          "lines": "1-102",
+          "lines": "1-108",
           "title": "打包产物内容、0755 权限、禁止杂项与非法包名测试",
           "what_written": "subprocess 运行 tools/emu_pack_deploy 后逐项检查 tar 成员权限、vendor/jinja2 与 markupsafe/_native.py 存在性，并断言不含 __pycache__ / .so / .git / Makefile / TAGS 等；测试非法 --name 返回 2。",
           "what_does": "锁死发布包纯净度与可执行权限。",
           "why_written": "避免把本地二进制 .so 或开发临时文件打进服务器压缩包。"
         },
         {
-          "lines": "104-435",
+          "lines": "110-454",
           "title": "恶意 ~/.cshrc 端到端安装、tclsh/tcsh module load 验证、幂等清理与 Ctrl+C 130",
           "what_written": "构造含越界 [99] 的恶意 .cshrc/.tcshrc 与毒化 kemu_src/__init__.py，直跑 deploy.csh 验证不生成 setup_kemu.csh 而生成 modulefiles/kemu/0.1.0 与 .version；用真实 tclsh 模拟 modulecmd tcsh load 评估 modulefile 后在干净 tcsh 中执行 kemu 与全部 3 个工具；测试幂等重装清理旧 setup_kemu.csh / 旧版本 modulefile、未渲染模板 load 阻断 / unload 放行 / 特殊字符路径转义，以及 KeyboardInterrupt 返回 130。",
           "what_does": "真实复现 Rocky 8 复杂 .cshrc 环境，确保 deploy.csh 与 bin/ 包装脚本绝不因外部启动脚本报错，并守住全部边界退出码与中断行为。",
@@ -5563,6 +5577,20 @@
       "expected": "所有非法输入与读取异常均精确抛出 ConfigError，不再出现未捕获异常或污染生成的 tcsh 脚本。"
     },
     {
+      "suite": "tests/test_db_config.py",
+      "name": "test_load_example_mixed_hdl_demo_and_render_gen_only",
+      "lines": "485-586",
+      "scenario": "加载 examples/mixed_hdl_demo/mixed_hdl_demo.toml 及全部 SV/Verilog/VHDL/C++ 配套文件，执行 build(all) 与 sim --gen-only 全流程渲染",
+      "expected": "配置校验通过，生成 libmap.rc（含系统 STD/IEEE 引入）、vhan/vlan、QEL/stubConfig、ixcom -L、xrun DPI 及 run.tcl 全部符合 WXE 25.08 规范"
+    },
+    {
+      "suite": "tests/test_db_config.py",
+      "name": "test_load_example_cdn_vuart_avip_toml_and_render_gen_only",
+      "lines": "588-674",
+      "scenario": "加载 examples/cdn_vuart_avip/cdn_vuart_avip.toml 与配套 vuart_hw.f/run_sa.tcl，执行 build(all) 与 sim 的 --gen-only 全流程渲染",
+      "expected": "配置校验通过，且生成的 libmap.rc / vlan / ixcom / xrun / sim.csh / run.tcl 包含全部 WXE 25.08 AVIP DPI 必需参数"
+    },
+    {
       "suite": "tests/test_sim.py",
       "name": "test_sim_csh_real_tcsh_hw_lib_symlink_and_real_dir_preservation",
       "lines": "456-497",
@@ -5572,28 +5600,28 @@
     {
       "suite": "tests/test_deploy.py",
       "name": "test_pack_deploy_creates_clean_offline_tarball_without_so_or_junk",
-      "lines": "27-102",
+      "lines": "27-108",
       "scenario": "运行 tools/emu_pack_deploy 生成离线发布包并传入非法 --name",
       "expected": "tar.gz 权限与纯 Python vendor 完备且零 .so/__pycache__/杂项，非法 --name 返回退出码 2"
     },
     {
       "suite": "tests/test_deploy.py",
       "name": "test_deploy_csh_end_to_end_unpack_install_and_selftest",
-      "lines": "104-259",
-      "scenario": "解压 tar.gz 后用真实 tcsh 执行 deploy.csh 安装，经 tclsh 解析 modulefile 并注入 tcsh 运行 kemu 与 build --gen-only",
-      "expected": "不生成 setup_kemu.csh，生成 modulefiles/kemu/0.1.0 与 .version，tclsh/tcsh 加载后可直接调用 kemu 与全部 tools"
+      "lines": "110-278",
+      "scenario": "解压 tar.gz 后用真实 tcsh 执行 deploy.csh 安装，经 tclsh 解析 modulefile 并注入 tcsh 运行 kemu 与全部示例 build/sim --gen-only",
+      "expected": "不生成 setup_kemu.csh，生成 modulefiles/kemu/0.1.0 与 .version，tclsh/tcsh 加载后可直接调用 kemu 与全部 tools 并渲染三个示例"
     },
     {
       "suite": "tests/test_deploy.py",
       "name": "test_deploy_csh_cli_errors_and_redeploy_idempotency",
-      "lines": "261-337",
+      "lines": "280-356",
       "scenario": "测试 deploy.csh --help、缺 --prefix/未知选项/自覆写/坏 python 报错，以及向已安装目录覆盖重部署",
       "expected": "非法参数均返回退出码 2，幂等重装清空旧文件、历史 setup_kemu.csh 与旧版 modulefile 后恢复可用环境"
     },
     {
       "suite": "tests/test_deploy.py",
       "name": "test_modulefile_tcl_semantics_help_unload_and_missing_path_guard",
-      "lines": "339-419",
+      "lines": "358-438",
       "scenario": "用真实 tclsh 测试 tools/kemu.modulefile 在 load/unload/ModulesHelp 及含 Tcl 元字符路径下的解析行为",
       "expected": "未渲染模板 load 触发 break 阻断且不污染环境、unload 正常放行，含特殊字符的渲染路径精确还原且元信息完整"
     },
@@ -5677,7 +5705,7 @@
     {
       "suite": "tests/test_deploy.py",
       "name": "test_keyboard_interrupt_returns_130",
-      "lines": "421-435",
+      "lines": "440-454",
       "scenario": "模拟 emu_pack_deploy.main() 打包过程中收到 KeyboardInterrupt",
       "expected": "stderr 仅打印单行 ERROR: Interrupted by user (Ctrl+C) 无 Traceback，返回退出码 130"
     },

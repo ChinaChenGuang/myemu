@@ -156,6 +156,70 @@ def stage_deploy_tree(
         (repo_root / "TOML_SPEC.md", "TOML_SPEC.md"),
         (repo_root / "TEMPLATE_SPEC.md", "TEMPLATE_SPEC.md"),
         (repo_root / "examples" / "ixcom_database.toml", "examples/ixcom_database.toml"),
+        (
+            repo_root / "examples" / "mixed_hdl_demo" / "mixed_hdl_demo.toml",
+            "examples/mixed_hdl_demo/mixed_hdl_demo.toml",
+        ),
+        (
+            repo_root / "examples" / "mixed_hdl_demo" / "flist" / "vhdl_core.f",
+            "examples/mixed_hdl_demo/flist/vhdl_core.f",
+        ),
+        (
+            repo_root / "examples" / "mixed_hdl_demo" / "flist" / "dut_rtl.f",
+            "examples/mixed_hdl_demo/flist/dut_rtl.f",
+        ),
+        (
+            repo_root / "examples" / "mixed_hdl_demo" / "flist" / "tb_top.f",
+            "examples/mixed_hdl_demo/flist/tb_top.f",
+        ),
+        (
+            repo_root / "examples" / "mixed_hdl_demo" / "rtl" / "vhdl" / "vhdl_mac_core.vhd",
+            "examples/mixed_hdl_demo/rtl/vhdl/vhdl_mac_core.vhd",
+        ),
+        (
+            repo_root / "examples" / "mixed_hdl_demo" / "rtl" / "sv" / "demo_pkg.sv",
+            "examples/mixed_hdl_demo/rtl/sv/demo_pkg.sv",
+        ),
+        (
+            repo_root / "examples" / "mixed_hdl_demo" / "rtl" / "sv" / "sv_post_stage.sv",
+            "examples/mixed_hdl_demo/rtl/sv/sv_post_stage.sv",
+        ),
+        (
+            repo_root / "examples" / "mixed_hdl_demo" / "rtl" / "verilog" / "ana_sensor_stub.v",
+            "examples/mixed_hdl_demo/rtl/verilog/ana_sensor_stub.v",
+        ),
+        (
+            repo_root / "examples" / "mixed_hdl_demo" / "rtl" / "verilog" / "verilog_dut_top.v",
+            "examples/mixed_hdl_demo/rtl/verilog/verilog_dut_top.v",
+        ),
+        (
+            repo_root / "examples" / "mixed_hdl_demo" / "tb" / "tb_mixed_top.sv",
+            "examples/mixed_hdl_demo/tb/tb_mixed_top.sv",
+        ),
+        (
+            repo_root / "examples" / "mixed_hdl_demo" / "tb" / "sw_sim_mon.sv",
+            "examples/mixed_hdl_demo/tb/sw_sim_mon.sv",
+        ),
+        (
+            repo_root / "examples" / "mixed_hdl_demo" / "tb" / "dpi_mon.cpp",
+            "examples/mixed_hdl_demo/tb/dpi_mon.cpp",
+        ),
+        (
+            repo_root / "examples" / "mixed_hdl_demo" / "sim" / "run_sa.tcl",
+            "examples/mixed_hdl_demo/sim/run_sa.tcl",
+        ),
+        (
+            repo_root / "examples" / "cdn_vuart_avip" / "cdn_vuart_avip.toml",
+            "examples/cdn_vuart_avip/cdn_vuart_avip.toml",
+        ),
+        (
+            repo_root / "examples" / "cdn_vuart_avip" / "vuart_hw.f",
+            "examples/cdn_vuart_avip/vuart_hw.f",
+        ),
+        (
+            repo_root / "examples" / "cdn_vuart_avip" / "run_sa.tcl",
+            "examples/cdn_vuart_avip/run_sa.tcl",
+        ),
         (repo_root / "tools" / "kemu.modulefile", "tools/kemu.modulefile"),
         (repo_root / "tools" / "emu_gen_computefarm", "tools/emu_gen_computefarm"),
         (repo_root / "tools" / "emu_gen_verdi_lib", "tools/emu_gen_verdi_lib"),

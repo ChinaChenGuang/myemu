@@ -62,6 +62,12 @@ class TestDeploy(unittest.TestCase):
             self.assertIn("kemu_pkg_test/DEPLOY_README.txt", members)
             self.assertIn("kemu_pkg_test/tools/kemu.modulefile", members)
             self.assertEqual(stat.S_IMODE(members["kemu_pkg_test/tools/kemu.modulefile"].mode), 0o644)
+            self.assertIn("kemu_pkg_test/examples/mixed_hdl_demo/mixed_hdl_demo.toml", members)
+            self.assertIn("kemu_pkg_test/examples/mixed_hdl_demo/rtl/vhdl/vhdl_mac_core.vhd", members)
+            self.assertIn("kemu_pkg_test/examples/mixed_hdl_demo/tb/dpi_mon.cpp", members)
+            self.assertIn("kemu_pkg_test/examples/cdn_vuart_avip/cdn_vuart_avip.toml", members)
+            self.assertIn("kemu_pkg_test/examples/cdn_vuart_avip/vuart_hw.f", members)
+            self.assertIn("kemu_pkg_test/examples/cdn_vuart_avip/run_sa.tcl", members)
             with tarfile.open(tar_path, "r:gz") as tf:
                 readme_file = tf.extractfile("kemu_pkg_test/DEPLOY_README.txt")
                 assert readme_file is not None
@@ -225,7 +231,13 @@ class TestDeploy(unittest.TestCase):
                 "emu_gen_computefarm --help >/dev/null && "
                 "emu_gen_verdi_lib --help >/dev/null && "
                 "emu_scan_log --help >/dev/null && "
-                f'kemu build --db "$KEMU_HOME/examples/ixcom_database" --comdir "{smoke_com}" --act all --gen-only'
+                f'kemu build --db "$KEMU_HOME/examples/ixcom_database" --comdir "{smoke_com}" --act all --gen-only && '
+                f'kemu build --db "$KEMU_HOME/examples/mixed_hdl_demo/mixed_hdl_demo" --comdir "{smoke_com}" --act all --gen-only && '
+                f'kemu sim --db "$KEMU_HOME/examples/mixed_hdl_demo/mixed_hdl_demo" '
+                f'--db-path "{smoke_com}/mixed_hdl_demo" --simdir "{smoke_com}/sim" --session smoke_mixed --gen-only && '
+                f'kemu build --db "$KEMU_HOME/examples/cdn_vuart_avip/cdn_vuart_avip" --comdir "{smoke_com}" --act all --gen-only && '
+                f'kemu sim --db "$KEMU_HOME/examples/cdn_vuart_avip/cdn_vuart_avip" '
+                f'--db-path "{smoke_com}/cdn_vuart_avip" --simdir "{smoke_com}/sim" --session smoke_vuart --gen-only'
             )
             csh_res = subprocess.run(
                 ["tcsh", "-f", "-c", csh_cmd],
@@ -237,6 +249,13 @@ class TestDeploy(unittest.TestCase):
             self.assertEqual(csh_res.returncode, 0, msg=csh_res.stderr or csh_res.stdout)
             self.assertTrue((smoke_com / "ixcom_database" / "libmap.rc").is_file())
             self.assertTrue((smoke_com / "ixcom_database" / "ixcom_build.csh").is_file())
+            self.assertTrue((smoke_com / "mixed_hdl_demo" / "analysis_vhdl_core_vhan.csh").is_file())
+            self.assertTrue((smoke_com / "mixed_hdl_demo" / "compilerOptions.qel").is_file())
+            self.assertTrue((smoke_com / "mixed_hdl_demo" / "stubConfig").is_file())
+            self.assertTrue((smoke_com / "sim" / "smoke_mixed" / "run.tcl").is_file())
+            self.assertTrue((smoke_com / "cdn_vuart_avip" / "ixcom_build.csh").is_file())
+            self.assertTrue((smoke_com / "cdn_vuart_avip" / "xrun_comp.csh").is_file())
+            self.assertTrue((smoke_com / "sim" / "smoke_vuart" / "run.tcl").is_file())
 
             # Verify bundled pure-Python jinja2/markupsafe work in isolated mode (-I, no site-packages)
             iso_res = subprocess.run(

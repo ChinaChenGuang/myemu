@@ -1,0 +1,168 @@
+# ==============================================================================
+# KEMU 混合语言全流程 Demo 配置（SV TB -> Verilog DUT -> VHDL + SV · WXE 25.08）
+# ------------------------------------------------------------------------------
+# 设计层次与语言覆盖（零外部 IP / .so 依赖）：
+#   - tb_mixed_top    [SystemVerilog, tb_lib]   : 顶层 TB（map_delays 时钟 + 激励 + DPI 校验）
+#   - verilog_dut_top [Verilog-2001,  dut_lib]  : DUT 包装层，直接例化 VHDL 实体与 SV 子模块
+#   - vhdl_mac_core   [VHDL-1993,     vhdl_lib] : 乘累加核心（vhan -93，依赖 IEEE 标准库）
+#   - sv_post_stage   [SystemVerilog, dut_lib]  : 偏置后处理流水级（import demo_pkg::*）
+#   - ana_sensor_stub [Verilog-2001,  dut_lib]  : 非综合模拟桩（由 instance_stubs 裁剪 + tie_nets 绑 0）
+#   - sw_sim_mon + dpi_mon.cpp [Xcelium HVL]    : 软模监控与 DPI-C 汇总（xrun -elaborate -> hw_lib）
+#
+# 上机前仅需按 Rocky 8 实际环境修改顶部标注 TODO 的以下几行：
+#   1. [env].emu_root              — 本地编译/仿真工作根目录（纯绝对路径）
+#   2. [env.vars].XLM_HOME         — Xcelium 安装目录（提供 svdpi.h 头文件）
+#   3. [env.vars].KEMU_HOME        — KEMU 部署目录（定位 DEMO_DIR 下的源码与 .f）
+#   4. [emulator] & [ixcom].boards — 实际 Palladium 机台 host / et3confg / 板卡号
+#
+# Rocky 8 全流程实测命令（先 source <KEMU_HOME>/setup_kemu.csh）：
+#   kemu build   --db <KEMU_HOME>/examples/mixed_hdl_demo/mixed_hdl_demo --comdir com --act all
+#   kemu sim     --db <KEMU_HOME>/examples/mixed_hdl_demo/mixed_hdl_demo \
+#                --db-path com/mixed_hdl_demo --simdir sim_runs --session mixed_smoke_01
+#   kemu release --db <KEMU_HOME>/examples/mixed_hdl_demo/mixed_hdl_demo --comdir com --type tar
+#   emu_gen_verdi_lib --db <KEMU_HOME>/examples/mixed_hdl_demo/mixed_hdl_demo --comdir com
+#   emu_scan_log --path com/mixed_hdl_demo
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# [1/8] [database] — 数据库身份标识与 SystemVerilog 顶层 TB
+# ------------------------------------------------------------------------------
+[database]
+name = 'mixed_hdl_demo'
+top = 'tb_mixed_top'
+
+# ------------------------------------------------------------------------------
+# [2/8] [env] & [env.vars] — 环境隔离根路径与集中式工具/Demo 路径
+# ------------------------------------------------------------------------------
+[env]
+# TODO(上机前修改): 项目编译/仿真工作根目录（纯绝对路径，作为相对 --comdir / --simdir 基准）
+emu_root = '/proj/emu/mixed_demo'
+# 如需在 tcsh 内 source 项目工具链脚本，可在此配置 setup_scripts
+setup_scripts = []
+# setup_scripts = ['env/setup_palladium.csh']
+bsub = false
+queues = []
+
+[env.vars]
+XE_SA_FAST_DOWNLOAD = '1'
+# Rocky 8 真机已验证的 IXCOM / MMP 路径（若版本不同可按需调整）
+IXCOM_HOME = '/tools/cadence/IXCOM/2508.s003'
+AXIS_HOME = '${IXCOM_HOME}/share'
+MMP_HOME = '/tools/cadence/mmp/2306/23.06.000.s000'
+# TODO(上机前修改): Rocky 8 真机上的 Xcelium 安装目录与 KEMU 部署目录
+XLM_HOME = '/tools/cadence/XCELIUM/2503'
+KEMU_HOME = '/proj/emu/kemu'
+DEMO_DIR = '${KEMU_HOME}/examples/mixed_hdl_demo'
+
+# ------------------------------------------------------------------------------
+# [3/8] [emulator] & [emulator.machines] — Palladium 硬件机台配置
+# ------------------------------------------------------------------------------
+[emulator]
+# TODO(上机前修改): 切换为目标 Palladium 机台别名
+active = 'horizon_z2'
+
+[emulator.machines]
+horizon_z2 = { host = 'horizon_z2', et3confg = '/match3/scd.et3confg' }
+# 若机台无需 et3confg 文件、直接通过 XE_HOST 连接，可改用：
+# z2_direct = { host = 'horizon_z2' }
+
+# ------------------------------------------------------------------------------
+# [4/8] [analysis] & [[analysis.module]] — 混合语言多库并发分析（vhan + vlan）
+# ------------------------------------------------------------------------------
+[analysis]
+max_workers = 3
+# 含 VHDL 源码时必须在 libmap.rc 开头引入系统 libmaprc 以映射 STD / IEEE（compileIXCOM.pdf P31-P32, P89）
+default_libmaprc = '${AXIS_HOME}/packages/libmaprc'
+define_list = ['PALLADIUM']
+vlog_opts = ['-64', '-vtimescale 1ns/1ps']
+vhdl_opts = ['-64', '-93']
+
+[[analysis.module]]
+name = 'vhdl_core'
+worklib = 'vhdl_lib'
+vhdl_filelist = ['${DEMO_DIR}/flist/vhdl_core.f']
+
+[[analysis.module]]
+name = 'dut_rtl'
+worklib = 'dut_lib'
+verilog_filelist = ['${DEMO_DIR}/flist/dut_rtl.f']
+
+[[analysis.module]]
+name = 'tb_top'
+worklib = 'tb_lib'
+verilog_filelist = ['${DEMO_DIR}/flist/tb_top.f']
+
+# ------------------------------------------------------------------------------
+# [5/8] [ixcom] — IXCOM 混合语言编译、实例裁剪与 QEL 约束
+# ------------------------------------------------------------------------------
+[ixcom]
+# TODO(上机前修改): 按实际机台板卡分配填写（如 '0' / '0-11'，留空则不导出 XE_BOARDS）
+boards = '0'
+# 说明：compileIXCOM.pdf P45 指出 -bbcell（wipe_modules）仅支持纯 Verilog/SV；
+#       混合语言设计裁剪模拟桩实例必须使用 instance_stubs（-instanceStubFile ./stubConfig，compileIXCOM.pdf P39-P40）
+instance_stubs = ['tb_mixed_top.u_dut.u_ana_sensor']
+compiler_options = ['compilerOption -add {SAProtocol CLASSIC}']
+# 裁剪 u_ana_sensor 后其输出线 scan_mode 悬空，通过 tieNet 绑 0 供 sv_post_stage 正常工作（xecmdref.pdf P501-P502）
+tie_nets = [['tb_mixed_top.u_dut.scan_mode', '0']]
+# 保留 VHDL -> Verilog 内部连线供运行期 value 查询（xecmdref.pdf P395-P396, P879-P881）
+keep_nets = ['tb_mixed_top.u_dut.vhdl_mac_val']
+# -work tb_lib 解析顶层 tb_mixed_top；-L dut_lib 与 -L vhdl_lib 解析跨库例化（compileIXCOM.pdf P23, xecmdref.pdf P1026/P1058）
+opts = [
+  '-64',
+  '-xmcompile',
+  '-work tb_lib',
+  '-L dut_lib',
+  '-L vhdl_lib',
+  '-timescale 1ns/1ps',
+  '-rtlchk error',
+  '+nowarn+_IGNORE_DELAY',
+]
+
+# ------------------------------------------------------------------------------
+# [6/8] [xrun] — 软模 HVL / C++ DPI Elaboration（生成 hw_lib）
+# ------------------------------------------------------------------------------
+[xrun]
+opts = [
+  '-dpi',
+  '-sv',
+  '-top sw_sim_mon',
+  '${DEMO_DIR}/tb/sw_sim_mon.sv',
+  '-timescale 1ns/1ps',
+  '-Wcxx,-std=c++17',
+  '-D_GLIBCXX_USE_CXX11_ABI=1',
+  '-I${XLM_HOME}/tools.lnx86/include',
+]
+cpp_files = ['${DEMO_DIR}/tb/dpi_mon.cpp']
+
+# ------------------------------------------------------------------------------
+# [7/8] [sim] — SA 仿真运行（xeDebug + TBrun 热切）
+# ------------------------------------------------------------------------------
+[sim]
+tcl_file = '${DEMO_DIR}/sim/run_sa.tcl'
+opts = [
+  '--ncsim',
+  '-xmfatal NOTEXP',
+]
+runtime_options = [
+  'xeset allowExtraForcing warn',
+  'xc on -xt0 -zt0 -tbrun',
+  'run -swap',
+]
+
+# ------------------------------------------------------------------------------
+# [8/8] [release] — 数据库发布打包
+# ------------------------------------------------------------------------------
+[release]
+dest_dir = 'release'
+db_prefix = 'database'
+include = [
+  'xc_work',
+  'WORK',
+  'hw_lib',
+  'libmap.rc',
+  'compilerOptions.qel',
+  'keepNet.qel',
+  'tieNet.qel',
+  'stubConfig',
+]
+exclude = ['*.tmp', '*.bak']
