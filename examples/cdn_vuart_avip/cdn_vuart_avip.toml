@@ -5,14 +5,14 @@
 #   - 双 UART transactor（dut0 / dut1）+ C++ DPI Proxy（test.cpp）
 #   - 收到 UART1 终止字符 '#' 后自动调用 c_stop_sim() 退出，无需外部文件或 xterm
 #
-# 上机前仅需按 Rocky 8 实际环境修改顶部集中配置的以下几行：
-#   1. [env].emu_root           — 本地编译/仿真工作根目录（纯绝对路径）
+# 上机前按 Rocky 8 实际环境核对顶部集中配置的以下几行（deploy.csh 已自动填入 KEMU_HOME）：
+#   1. [env].emu_root           — 项目根目录（纯绝对路径，供 TOML 内相对路径解析；CLI --comdir/--simdir 相对当前终端目录 $PWD）
 #   2. [env.vars].XLM_HOME      — Xcelium 安装目录（提供 tools.lnx86/include）
-#   3. [env.vars].KEMU_HOME     — KEMU 部署目录（定位 vuart_hw.f / run_sa.tcl）
+#   3. [env.vars].KEMU_HOME     — KEMU 部署目录（deploy.csh 安装时已自动替换为实际 <prefix>）
 #   4. [env.vars].AVIP_ROOT     — 包含 cdn_vuart_avip 与 cdn_avip_utils 的父目录
 #   5. [emulator] & [ixcom].boards — 实际 Palladium 机台 host / et3confg / 板卡号
 #
-# Rocky 8 真机运行示例（先 source <KEMU_HOME>/setup_kemu.csh）：
+# Rocky 8 真机运行示例（先 module use <KEMU_HOME>/modulefiles && module load kemu）：
 #   kemu build --db <KEMU_HOME>/examples/cdn_vuart_avip/cdn_vuart_avip --comdir com --act all
 #   kemu sim   --db <KEMU_HOME>/examples/cdn_vuart_avip/cdn_vuart_avip \
 #              --db-path com/cdn_vuart_avip --simdir sim_runs --session send_data_01
@@ -29,7 +29,7 @@ top = 'hw_top'
 # [2/8] [env] & [env.vars] — 环境隔离根路径与集中式工具/包路径变量
 # ------------------------------------------------------------------------------
 [env]
-# TODO(上机前修改): 项目编译/仿真工作根目录（纯绝对路径，作为相对 --comdir / --simdir 基准）
+# TODO(上机前修改): 项目根目录（纯绝对路径，供 TOML 内相对路径解析；CLI --comdir / --simdir 相对当前终端 $PWD）
 emu_root = '/proj/emu/vuart_demo'
 # 如需初始化 Cadence 工具 PATH / License，可在此配置按序 source 的 csh 脚本
 setup_scripts = []

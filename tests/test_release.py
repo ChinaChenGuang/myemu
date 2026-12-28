@@ -7,7 +7,7 @@ import os
 import tarfile
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from datetime import datetime
 from pathlib import Path
 from unittest import mock
@@ -109,16 +109,21 @@ class TestRelease(unittest.TestCase):
     """Test M5 release selection, tar/DB packaging, fail-closed checks, and CLI integration."""
 
     def test_resolve_release_source_dir_and_invalid_comdir(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            root = Path(tmp).resolve()
+            other_emu_root = root / "distinct_emu_root"
             cfg = _make_cfg(
-                root,
+                other_emu_root,
                 name="chip_a",
                 vars_dict={"OUT_SUB": "build/runs", "BLANK": "   "},
             )
             self.assertEqual(
                 resolve_release_source_dir(cfg, "${OUT_SUB}"),
                 root / "build" / "runs" / "chip_a",
+            )
+            self.assertEqual(
+                resolve_release_source_dir(cfg, "${EMU_ROOT}/com"),
+                other_emu_root / "com" / "chip_a",
             )
             abs_comdir = root / "abs_com"
             self.assertEqual(
@@ -137,8 +142,8 @@ class TestRelease(unittest.TestCase):
                 resolve_release_source_dir(cfg, 123)
 
     def test_run_release_tar_creates_timestamped_archive_with_dirs_and_excludes(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            root = Path(tmp).resolve()
             source = _create_source_tree(root)
             cfg = _make_cfg(
                 root,
@@ -182,8 +187,8 @@ class TestRelease(unittest.TestCase):
             self.assertTrue((source / "xc_work" / "keep.tmp").is_file())
 
     def test_release_does_not_follow_symlink_directories(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            root = Path(tmp).resolve()
             source = _create_source_tree(root)
             outside = root / "outside"
             outside.mkdir()
@@ -210,8 +215,8 @@ class TestRelease(unittest.TestCase):
                 run_release(cfg_link_child, "com", "tar", now=datetime(2026, 12, 17, 10, 0))
 
     def test_run_release_db_creates_single_layer_timestamped_directory(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            root = Path(tmp).resolve()
             source = _create_source_tree(root, name="chip_1")
             cfg = _make_cfg(
                 root,
@@ -247,8 +252,8 @@ class TestRelease(unittest.TestCase):
                 self.assertFalse((target / excluded).exists())
 
     def test_release_missing_include_source_and_empty_selection_fail_closed(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            root = Path(tmp).resolve()
             _create_source_tree(root)
             for pattern in ("no_such_file", "no_match_*"):
                 with self.subTest(pattern=pattern):
@@ -277,8 +282,8 @@ class TestRelease(unittest.TestCase):
                 run_release(cfg_empty_selection, "com", "tar")
 
     def test_release_rejects_invalid_types_patterns_and_missing_required_fields(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            root = Path(tmp).resolve()
             _create_source_tree(root)
 
             valid_cfg = _make_cfg(root, include=["sim.csh"])
@@ -319,8 +324,8 @@ class TestRelease(unittest.TestCase):
                 run_release(cfg_no_dest, "com", "tar")
 
     def test_release_refuses_to_overwrite_existing_target(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            root = Path(tmp).resolve()
             _create_source_tree(root)
             cfg = _make_cfg(root, include=["sim.csh"])
             fixed_time = datetime(2026, 12, 17, 9, 5)
@@ -339,8 +344,8 @@ class TestRelease(unittest.TestCase):
             self.assertEqual((db_summary.output_path / "sim.csh").read_text(encoding="utf-8"), "#!/usr/bin/env tcsh\n")
 
     def test_release_io_failures_cleanup_temporary_output(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            root = Path(tmp).resolve()
             _create_source_tree(root)
 
             cfg_tar = _make_cfg(root, dest_dir=str(root / "tar_out"), include=["sim.csh"])
@@ -372,8 +377,8 @@ class TestRelease(unittest.TestCase):
                 run_release(cfg_blocked, "com", "tar")
 
     def test_cli_release_end_to_end_and_exit_codes(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            root = Path(tmp).resolve()
             toml_path = root / "rel_cli_db.toml"
             source = root / "com" / "rel_cli_db"
             source.mkdir(parents=True)

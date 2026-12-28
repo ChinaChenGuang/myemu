@@ -45,7 +45,7 @@ class ReleaseSummary:
 
 
 def resolve_release_source_dir(cfg: DbConfig, comdir: str | Path) -> Path:
-    """Resolve `<comdir>/<database.name>` against `[env].emu_root`."""
+    """Resolve `<comdir>/<database.name>` against the current working directory."""
     return cfg.resolve_cli_path(comdir, "--comdir") / cfg.database.name
 
 

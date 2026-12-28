@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import tempfile
 import unittest
@@ -478,7 +479,10 @@ z2 = { host = 'z2' }
                 "guard_db.toml",
             )
             cfg = load_db_config(str(valid))
-            self.assertEqual(cfg.resolve_cli_path("${SUB}/work", "--comdir"), Path("/proj/emu/out/work"))
+            with contextlib.chdir(root):
+                self.assertEqual(cfg.resolve_cli_path("./db", "--comdir"), (root / "db").resolve())
+                self.assertEqual(cfg.resolve_cli_path("${SUB}/work", "--comdir"), (root / "out" / "work").resolve())
+                self.assertEqual(cfg.resolve_cli_path("${EMU_ROOT}/work", "--comdir"), Path("/proj/emu/work"))
             with self.assertRaisesRegex(ConfigError, "--comdir must not be empty"):
                 cfg.resolve_cli_path("   ", "--comdir")
 
@@ -578,10 +582,11 @@ z2 = { host = 'z2' }
 
             sim_summary = run_sim(cfg, db_workdir, sim_dir, "mixed_smoke_01", gen_only=True)
             run_tcl = (sim_summary.workdir / "run.tcl").read_text(encoding="utf-8")
+            expected_run_sa = cfg.resolve_path("${DEMO_DIR}/sim/run_sa.tcl")
             for token in (
                 "xc on -xt0 -zt0 -tbrun",
                 "run -swap",
-                'source "/proj/emu/kemu/examples/mixed_hdl_demo/sim/run_sa.tcl"',
+                f'source "{expected_run_sa}"',
             ):
                 self.assertIn(token, run_tcl)
 
@@ -629,12 +634,13 @@ z2 = { host = 'z2' }
             self.assertIn("vuart_lib => ./WORK/vuart_lib", libmap_text)
 
             vlan_text = (db_workdir / "analysis_vuart_hw_vlan.csh").read_text(encoding="utf-8")
+            expected_vuart_f = cfg.resolve_path("${KEMU_HOME}/examples/cdn_vuart_avip/vuart_hw.f")
             for token in (
                 "-vtimescale 1ns/1ns",
                 "+define+CDN_AVIP_USING_DPI_AND_MULTI_CHANNEL",
                 "+define+C_TEST_CONFIG",
                 "+define+VUART_AVIP_FLOW",
-                "-f '/proj/emu/kemu/examples/cdn_vuart_avip/vuart_hw.f'",
+                f"-f '{expected_vuart_f}'",
             ):
                 self.assertIn(token, vlan_text)
 
@@ -666,10 +672,11 @@ z2 = { host = 'z2' }
                 "-sv_lib /proj/emu/avip_packages/cdn_vuart_avip/lib/64bit/libAVIP_vuart_cpp.so",
                 sim_csh,
             )
+            expected_vuart_tcl = cfg.resolve_path("${KEMU_HOME}/examples/cdn_vuart_avip/run_sa.tcl")
             for token in (
                 "xc on -xt0 -zt0 -tbrun",
                 "run -swap",
-                'source "/proj/emu/kemu/examples/cdn_vuart_avip/run_sa.tcl"',
+                f'source "{expected_vuart_tcl}"',
             ):
                 self.assertIn(token, run_tcl)
 

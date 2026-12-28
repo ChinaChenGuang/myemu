@@ -243,6 +243,27 @@ mod_file.write_text(rendered, encoding="utf-8")
 ver_file.write_text(f'#%Module1.0\nset ModulesVersion "{tcl_escape(ver)}"\n', encoding="utf-8")
 os.chmod(mod_file, 0o644)
 os.chmod(ver_file, 0o644)
+
+prefix_str = str(prefix)
+if not any(ord(ch) < 32 or ch in ("'", '"') for ch in prefix_str):
+    mixed_toml = prefix / "examples" / "mixed_hdl_demo" / "mixed_hdl_demo.toml"
+    if mixed_toml.is_file():
+        mixed_txt = mixed_toml.read_text(encoding="utf-8")
+        mixed_txt = mixed_txt.replace(
+            "emu_root = '/proj/emu/mixed_demo'",
+            f"emu_root = '{prefix_str}/examples/mixed_hdl_demo'",
+        ).replace(
+            "KEMU_HOME = '/proj/emu/kemu'",
+            f"KEMU_HOME = '{prefix_str}'",
+        )
+        mixed_toml.write_text(mixed_txt, encoding="utf-8")
+    vuart_toml = prefix / "examples" / "cdn_vuart_avip" / "cdn_vuart_avip.toml"
+    if vuart_toml.is_file():
+        vuart_txt = vuart_toml.read_text(encoding="utf-8").replace(
+            "KEMU_HOME = '/proj/emu/kemu'",
+            f"KEMU_HOME = '{prefix_str}'",
+        )
+        vuart_toml.write_text(vuart_txt, encoding="utf-8")
 'PYEOF'
 if ( $status != 0 ) then
     echo "ERROR: Failed to generate Environment Modulefile under '$ABS_PREFIX/modulefiles/kemu'"

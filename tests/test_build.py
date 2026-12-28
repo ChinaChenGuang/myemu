@@ -8,7 +8,7 @@ import tempfile
 import threading
 import unittest
 from concurrent.futures import Future
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -99,12 +99,22 @@ class TestBuild(unittest.TestCase):
 
     def test_resolve_build_workdir_and_invalid_comdir(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            cfg = _make_cfg(root, name="chip_a", vars_dict={"OUT_SUB": "build/runs", "BLANK": "   "})
-            self.assertEqual(
-                resolve_build_workdir(cfg, "${OUT_SUB}"),
-                root / "build" / "runs" / "chip_a",
-            )
+            root = Path(tmp).resolve()
+            other_emu_root = root / "distinct_emu_root"
+            cfg = _make_cfg(other_emu_root, name="chip_a", vars_dict={"OUT_SUB": "build/runs", "BLANK": "   "})
+            with chdir(root):
+                self.assertEqual(
+                    resolve_build_workdir(cfg, "./db"),
+                    root / "db" / "chip_a",
+                )
+                self.assertEqual(
+                    resolve_build_workdir(cfg, "${OUT_SUB}"),
+                    root / "build" / "runs" / "chip_a",
+                )
+                self.assertEqual(
+                    resolve_build_workdir(cfg, "${EMU_ROOT}/com"),
+                    other_emu_root / "com" / "chip_a",
+                )
             abs_target = root / "abs_com"
             self.assertEqual(resolve_build_workdir(cfg, str(abs_target)), abs_target / "chip_a")
 
@@ -425,8 +435,8 @@ class TestBuild(unittest.TestCase):
                 self.assertFalse((workdir / fname).exists(), f"Stale {fname} should be removed")
 
     def test_xrun_and_all_stage_ordering_gen_only_and_stop_on_failure(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            root = Path(tmp).resolve()
             cfg = _make_cfg(
                 root,
                 modules=[
@@ -471,8 +481,8 @@ class TestBuild(unittest.TestCase):
                 run_build(cfg, "com_bad", "bogus")
 
     def test_cli_build_end_to_end_gen_only_and_error_exit_codes(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            root = Path(tmp).resolve()
             toml_path = root / "demo_db.toml"
             toml_path.write_text(
                 "\n".join(
@@ -523,8 +533,8 @@ class TestBuild(unittest.TestCase):
             self.assertIn("--comdir must not be empty", err_buf.getvalue())
 
     def test_run_build_multi_act_sequential_and_stop_on_failure(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            root = Path(tmp).resolve()
             cfg = _make_cfg(
                 root,
                 modules=[

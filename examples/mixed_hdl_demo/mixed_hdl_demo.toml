@@ -9,13 +9,13 @@
 #   - ana_sensor_stub [Verilog-2001,  dut_lib]  : 非综合模拟桩（由 instance_stubs 裁剪 + tie_nets 绑 0）
 #   - sw_sim_mon + dpi_mon.cpp [Xcelium HVL]    : 软模监控与 DPI-C 汇总（xrun -elaborate -> hw_lib）
 #
-# 上机前仅需按 Rocky 8 实际环境修改顶部标注 TODO 的以下几行：
-#   1. [env].emu_root              — 本地编译/仿真工作根目录（纯绝对路径）
+# 上机前按 Rocky 8 实际环境核对顶部标注 TODO 的以下几行（deploy.csh 已自动填入 KEMU_HOME 与默认 emu_root）：
+#   1. [env].emu_root              — 项目根目录（纯绝对路径，供 TOML 内相对路径解析；CLI --comdir/--simdir 相对当前终端目录 $PWD）
 #   2. [env.vars].XLM_HOME         — Xcelium 安装目录（提供 svdpi.h 头文件）
-#   3. [env.vars].KEMU_HOME        — KEMU 部署目录（定位 DEMO_DIR 下的源码与 .f）
+#   3. [env.vars].KEMU_HOME        — KEMU 部署目录（deploy.csh 安装时已自动替换为实际 <prefix>）
 #   4. [emulator] & [ixcom].boards — 实际 Palladium 机台 host / et3confg / 板卡号
 #
-# Rocky 8 全流程实测命令（先 source <KEMU_HOME>/setup_kemu.csh）：
+# Rocky 8 全流程实测命令（先 module use <KEMU_HOME>/modulefiles && module load kemu）：
 #   kemu build   --db <KEMU_HOME>/examples/mixed_hdl_demo/mixed_hdl_demo --comdir com --act all
 #   kemu sim     --db <KEMU_HOME>/examples/mixed_hdl_demo/mixed_hdl_demo \
 #                --db-path com/mixed_hdl_demo --simdir sim_runs --session mixed_smoke_01
@@ -35,7 +35,7 @@ top = 'tb_mixed_top'
 # [2/8] [env] & [env.vars] — 环境隔离根路径与集中式工具/Demo 路径
 # ------------------------------------------------------------------------------
 [env]
-# TODO(上机前修改): 项目编译/仿真工作根目录（纯绝对路径，作为相对 --comdir / --simdir 基准）
+# TODO(上机前核对): 项目根目录（deploy.csh 已自动填入安装目录；CLI --comdir / --simdir 相对当前终端 $PWD）
 emu_root = '/proj/emu/mixed_demo'
 # 如需在 tcsh 内 source 项目工具链脚本，可在此配置 setup_scripts
 setup_scripts = []

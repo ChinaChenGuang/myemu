@@ -176,6 +176,15 @@ class TestDeploy(unittest.TestCase):
                 self.assertTrue((prefix / "bin" / tool_name).is_file())
                 self.assertTrue((prefix / "tools" / tool_name).is_file())
             self.assertTrue((prefix / "vendor" / "jinja2" / "__init__.py").is_file())
+            deployed_mixed_toml = (
+                prefix / "examples" / "mixed_hdl_demo" / "mixed_hdl_demo.toml"
+            ).read_text(encoding="utf-8")
+            self.assertIn(f"KEMU_HOME = '{prefix}'", deployed_mixed_toml)
+            self.assertIn(f"emu_root = '{prefix}/examples/mixed_hdl_demo'", deployed_mixed_toml)
+            deployed_vuart_toml = (
+                prefix / "examples" / "cdn_vuart_avip" / "cdn_vuart_avip.toml"
+            ).read_text(encoding="utf-8")
+            self.assertIn(f"KEMU_HOME = '{prefix}'", deployed_vuart_toml)
 
             # Direct wrapper execution must also bypass hostile ~/.cshrc/.tcshrc
             direct_wrapper = subprocess.run(
@@ -225,6 +234,7 @@ class TestDeploy(unittest.TestCase):
             module_env_csh = root / "module_load_eval.csh"
             module_env_csh.write_text(mod_eval.stdout + "rehash\n", encoding="utf-8")
 
+            smoke_com.mkdir(parents=True, exist_ok=True)
             csh_cmd = (
                 f'source "{module_env_csh}" && '
                 "kemu help >/dev/null && "
@@ -232,15 +242,16 @@ class TestDeploy(unittest.TestCase):
                 "emu_gen_verdi_lib --help >/dev/null && "
                 "emu_scan_log --help >/dev/null && "
                 f'kemu build --db "$KEMU_HOME/examples/ixcom_database" --comdir "{smoke_com}" --act all --gen-only && '
-                f'kemu build --db "$KEMU_HOME/examples/mixed_hdl_demo/mixed_hdl_demo" --comdir "{smoke_com}" --act all --gen-only && '
+                f'kemu build --db "$KEMU_HOME/examples/mixed_hdl_demo/mixed_hdl_demo" --comdir ./rel_db --act all --gen-only && '
                 f'kemu sim --db "$KEMU_HOME/examples/mixed_hdl_demo/mixed_hdl_demo" '
-                f'--db-path "{smoke_com}/mixed_hdl_demo" --simdir "{smoke_com}/sim" --session smoke_mixed --gen-only && '
+                f'--db-path ./rel_db/mixed_hdl_demo --simdir ./sim --session smoke_mixed --gen-only && '
                 f'kemu build --db "$KEMU_HOME/examples/cdn_vuart_avip/cdn_vuart_avip" --comdir "{smoke_com}" --act all --gen-only && '
                 f'kemu sim --db "$KEMU_HOME/examples/cdn_vuart_avip/cdn_vuart_avip" '
                 f'--db-path "{smoke_com}/cdn_vuart_avip" --simdir "{smoke_com}/sim" --session smoke_vuart --gen-only'
             )
             csh_res = subprocess.run(
                 ["tcsh", "-f", "-c", csh_cmd],
+                cwd=smoke_com,
                 capture_output=True,
                 text=True,
                 env=deploy_env,
@@ -249,9 +260,9 @@ class TestDeploy(unittest.TestCase):
             self.assertEqual(csh_res.returncode, 0, msg=csh_res.stderr or csh_res.stdout)
             self.assertTrue((smoke_com / "ixcom_database" / "libmap.rc").is_file())
             self.assertTrue((smoke_com / "ixcom_database" / "ixcom_build.csh").is_file())
-            self.assertTrue((smoke_com / "mixed_hdl_demo" / "analysis_vhdl_core_vhan.csh").is_file())
-            self.assertTrue((smoke_com / "mixed_hdl_demo" / "compilerOptions.qel").is_file())
-            self.assertTrue((smoke_com / "mixed_hdl_demo" / "stubConfig").is_file())
+            self.assertTrue((smoke_com / "rel_db" / "mixed_hdl_demo" / "analysis_vhdl_core_vhan.csh").is_file())
+            self.assertTrue((smoke_com / "rel_db" / "mixed_hdl_demo" / "compilerOptions.qel").is_file())
+            self.assertTrue((smoke_com / "rel_db" / "mixed_hdl_demo" / "stubConfig").is_file())
             self.assertTrue((smoke_com / "sim" / "smoke_mixed" / "run.tcl").is_file())
             self.assertTrue((smoke_com / "cdn_vuart_avip" / "ixcom_build.csh").is_file())
             self.assertTrue((smoke_com / "cdn_vuart_avip" / "xrun_comp.csh").is_file())

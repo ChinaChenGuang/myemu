@@ -449,7 +449,7 @@ def load_verdi_inputs(db_arg: str) -> VerdiInputs:
 def resolve_verdi_workdir(
     emu_root: Path, comdir: str, db_name: str, env_table: dict[str, str] | None = None
 ) -> Path:
-    """Resolve `<comdir>/<database.name>` against `emu_root`."""
+    """Resolve `<comdir>/<database.name>` against the current working directory."""
     raw = comdir.strip()
     if not raw:
         raise ConfigError("--comdir must not be empty")
@@ -459,7 +459,7 @@ def resolve_verdi_workdir(
     if os.path.isabs(expanded):
         resolved_comdir = os.path.normpath(expanded)
     else:
-        resolved_comdir = os.path.normpath(os.path.join(str(emu_root), expanded))
+        resolved_comdir = os.path.normpath(os.path.join(os.getcwd(), expanded))
     return Path(resolved_comdir) / db_name
 
 

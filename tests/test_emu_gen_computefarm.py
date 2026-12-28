@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -138,8 +138,9 @@ h_big               ok   1.0   1.0   0.9  30%   0.0   4     0  200G   32G  780G
         )
 
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp) / "proj" / "emu"
+            root = Path(tmp).resolve() / "proj" / "emu"
             root.mkdir(parents=True)
+            other_emu_root = Path(tmp).resolve() / "distinct_emu_root"
             db_toml = self._write_toml(
                 Path(tmp),
                 f"""
@@ -147,7 +148,7 @@ h_big               ok   1.0   1.0   0.9  30%   0.0   4     0  200G   32G  780G
 name = 'soc_db'
 
 [env]
-emu_root = '{root}'
+emu_root = '{other_emu_root}'
 bsub = true
 queues = ['${{Q_FAST}}', 'bigmem_r8']
 bsub_opts = ['-Is', '-R "rusage[mem=999]"']
@@ -159,7 +160,7 @@ Q_FAST = 'verif_r8'
             )
             out_buf = io.StringIO()
             err_buf = io.StringIO()
-            with mock.patch.object(tool, "_run_lsf_cmd", side_effect=fake_runner):
+            with chdir(root), mock.patch.object(tool, "_run_lsf_cmd", side_effect=fake_runner):
                 with redirect_stdout(out_buf), redirect_stderr(err_buf):
                     rc = tool.main(
                         [
@@ -172,7 +173,7 @@ Q_FAST = 'verif_r8'
                         ]
                     )
             self.assertEqual(rc, 0)
-            expected = Path(tmp) / "proj" / "build_com" / "soc_db" / "computeFarm.json"
+            expected = Path(tmp).resolve() / "proj" / "build_com" / "soc_db" / "computeFarm.json"
             self.assertEqual(out_buf.getvalue().strip(), str(expected))
 
             data = json.loads(expected.read_text(encoding="utf-8"))
@@ -228,7 +229,7 @@ h2                  ok   8.0   8.0   8.0  99%   0.0   2     0  100G   16G   40G
             lshosts_out=lshosts_out,
             lsload_out=lsload_out,
         )
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
             p = self._write_toml(
                 Path(tmp),
                 f"[database]\nname='full_q'\n[env]\nemu_root='{tmp}'\nbsub=true\nqueues=['q_low_pend', 'q_big_busy']\n",
@@ -379,7 +380,7 @@ h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  400G
             lshosts_out=lshosts_out,
             lsload_out=lsload_out,
         )
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
             p = self._write_toml(
                 Path(tmp),
                 f"[database]\nname='thr'\n[env]\nemu_root='{tmp}'\nbsub=true\nqueues=['q1']\n",
@@ -857,42 +858,43 @@ h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  200G
                 f"[database]\nname='io_err'\n[env]\nemu_root='{tmp}'\nbsub=true\nqueues=['q1']\n",
                 "io_err.toml",
             )
-            # Case 1: mkdir failure when comdir points to an existing regular file
-            (root / "file_as_comdir").write_text("not a dir", encoding="utf-8")
-            err1 = io.StringIO()
-            with mock.patch.object(tool, "_run_lsf_cmd", side_effect=fake_runner):
-                with redirect_stderr(err1):
-                    rc1 = tool.main(["--db", str(p_bsub_true), "--comdir", "file_as_comdir"])
-            self.assertEqual(rc1, 2)
-            self.assertIn("ERROR: Failed to write", err1.getvalue())
+            with chdir(root):
+                # Case 1: mkdir failure when comdir points to an existing regular file
+                (root / "file_as_comdir").write_text("not a dir", encoding="utf-8")
+                err1 = io.StringIO()
+                with mock.patch.object(tool, "_run_lsf_cmd", side_effect=fake_runner):
+                    with redirect_stderr(err1):
+                        rc1 = tool.main(["--db", str(p_bsub_true), "--comdir", "file_as_comdir"])
+                self.assertEqual(rc1, 2)
+                self.assertIn("ERROR: Failed to write", err1.getvalue())
 
-            # Case 2: os.replace failure cleans up temp file and leaves no partial computeFarm.json
-            err2 = io.StringIO()
-            with mock.patch.object(tool, "_run_lsf_cmd", side_effect=fake_runner):
-                with mock.patch.object(tool.os, "replace", side_effect=PermissionError("disk full")):
-                    with redirect_stderr(err2):
-                        rc2 = tool.main(["--db", str(p_bsub_true), "--comdir", "com_replace_fail"])
-            self.assertEqual(rc2, 2)
-            self.assertIn("ERROR: Failed to write", err2.getvalue())
-            target_dir = root / "com_replace_fail" / "io_err"
-            self.assertFalse((target_dir / "computeFarm.json").exists())
-            self.assertEqual(list(target_dir.glob(".computeFarm.json.*.tmp")), [])
+                # Case 2: os.replace failure cleans up temp file and leaves no partial computeFarm.json
+                err2 = io.StringIO()
+                with mock.patch.object(tool, "_run_lsf_cmd", side_effect=fake_runner):
+                    with mock.patch.object(tool.os, "replace", side_effect=PermissionError("disk full")):
+                        with redirect_stderr(err2):
+                            rc2 = tool.main(["--db", str(p_bsub_true), "--comdir", "com_replace_fail"])
+                self.assertEqual(rc2, 2)
+                self.assertIn("ERROR: Failed to write", err2.getvalue())
+                target_dir = root / "com_replace_fail" / "io_err"
+                self.assertFalse((target_dir / "computeFarm.json").exists())
+                self.assertEqual(list(target_dir.glob(".computeFarm.json.*.tmp")), [])
 
-            # Case 3: bsub=false stale unlink OSError returns exit code 2
-            p_bsub_false = self._write_toml(
-                root,
-                f"[database]\nname='rm_err'\n[env]\nemu_root='{tmp}'\nbsub=false\n",
-                "rm_err.toml",
-            )
-            stale_file = root / "com_unlink_fail" / "rm_err" / "computeFarm.json"
-            stale_file.parent.mkdir(parents=True)
-            stale_file.write_text("stale", encoding="utf-8")
-            err3 = io.StringIO()
-            with mock.patch.object(tool.Path, "unlink", side_effect=PermissionError("read-only")):
-                with redirect_stderr(err3):
-                    rc3 = tool.main(["--db", str(p_bsub_false), "--comdir", "com_unlink_fail"])
-            self.assertEqual(rc3, 2)
-            self.assertIn("ERROR: Failed to remove stale", err3.getvalue())
+                # Case 3: bsub=false stale unlink OSError returns exit code 2
+                p_bsub_false = self._write_toml(
+                    root,
+                    f"[database]\nname='rm_err'\n[env]\nemu_root='{tmp}'\nbsub=false\n",
+                    "rm_err.toml",
+                )
+                stale_file = root / "com_unlink_fail" / "rm_err" / "computeFarm.json"
+                stale_file.parent.mkdir(parents=True)
+                stale_file.write_text("stale", encoding="utf-8")
+                err3 = io.StringIO()
+                with mock.patch.object(tool.Path, "unlink", side_effect=PermissionError("read-only")):
+                    with redirect_stderr(err3):
+                        rc3 = tool.main(["--db", str(p_bsub_false), "--comdir", "com_unlink_fail"])
+                self.assertEqual(rc3, 2)
+                self.assertIn("ERROR: Failed to remove stale", err3.getvalue())
 
     def test_executable_smoke_help_and_example_bsub_false(self) -> None:
         res_help = subprocess.run(
