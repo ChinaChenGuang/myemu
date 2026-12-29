@@ -50,7 +50,7 @@ active = 'horizon_z2'
 # [emulator.machines] — 每项写法：alias = { host = '...', et3confg = '...' }
 # [规则] et3confg 为空时生成 setenv XE_HOST <host>；非空时生成 unsetenv XE_HOST + setenv XE_HOST_FILE <path>
 [emulator.machines]
-horizon_z2 = { host = 'horizon_z2', et3confg = '/match3/scd.et3confg' }
+horizon_z2 = { host = 'horizon_z2', et3confg = '/et3mach/scd.et3conf' }
 emu_z2 = { host = 'emu_z2', et3confg = 'match3/scd.et3confg.emu_z2' }
 
 # ------------------------------------------------------------------------------
