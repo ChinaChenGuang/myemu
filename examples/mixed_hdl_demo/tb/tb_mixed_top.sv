@@ -9,12 +9,9 @@ module tb_mixed_top;
     wire         out_valid;
     wire  [15:0] out_data;
 
+`ifndef PALLADIUM
+    // Software simulation only: under Palladium +1xua, `ixcom_clks` drives `clk` via IXCclkgen.
     always #5 clk = ~clk;
-
-`ifdef AXIS
-    initial begin
-        $ixc_ctrl("map_delays");
-    end
 `endif
 
     import "DPI-C" context function void dpi_record_sample(
