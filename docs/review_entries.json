@@ -3266,7 +3266,7 @@
       "file": "tests/test_render.py",
       "symbol": "test_render_all_13_templates_success()",
       "start_line": 90,
-      "end_line": 354,
+      "end_line": 355,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3287,7 +3287,7 @@
           "why_written": "特别传入空字符串 '' 触发 {{ var | default('...', true) }} 分支，验证不会写出 '-module .sv' 这类残缺命令。"
         },
         {
-          "lines": "227-354",
+          "lines": "227-355",
           "title": "验证 ixcom_build、xrun_comp、sim.csh 与 run.tcl 双分支",
           "what_written": "渲染 ixcom_build（分别覆盖 et3confg 优先覆盖 XE_HOST 与无 et3confg 回退 setenv XE_HOST 并 unsetenv XE_HOST_FILE）、xrun_comp、sim.csh（校验 db_path 前置检查、xeDebug -xmlibdirname hw_lib、-sv_lib 透传、--input run.tcl 与 unsetenv XE_HOST_FILE）以及 run.tcl（分别验证含/不含 runtime_options 与 tdf_file、tcl_file，且固定先输出参数化的 debug <db_path> -session <session_name> / host <emu_host> 会话上下文，runtime_options 在 host 之后、tdf/tcl 之前渲染）。",
           "what_does": "确保所有编译与仿真脚本在完整配置和极简配置两种场景下都不含多余语法或遗漏参数。",
@@ -3299,8 +3299,8 @@
       "id": "test_render-strict_file_isolation",
       "file": "tests/test_render.py",
       "symbol": "严格契约、StrictUndefined、文件落盘、环境隔离与 MODULES_COLOR 测试",
-      "start_line": 356,
-      "end_line": 505,
+      "start_line": 357,
+      "end_line": 506,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3317,14 +3317,14 @@
       "summary": "验证缺/多键与未知模板拦截、Nested StrictUndefined、render_to_file 权限与错误零残留、build_env_header_context 隔离，以及 `_env_header.csh.j2` 默认关闭 `MODULES_COLOR` 与用户覆盖。",
       "chunks": [
         {
-          "lines": "356-373",
+          "lines": "357-374",
           "title": "双向契约检查 + 关闭契约后的 StrictUndefined 兜底",
           "what_written": "测试缺字段 missing=、多字段 unexpected= 和未知模板报错；再令 strict_contracts=False，验证缺变量与 worklibs 元素缺 path 键依然被 StrictUndefined 拦住。",
           "what_does": "证明两层防线（键名契约 + Jinja2 StrictUndefined）各自独立生效。",
           "why_written": "防止未来某处临时跳过契约模式时退化成静默空值渲染。"
         },
         {
-          "lines": "375-505",
+          "lines": "376-506",
           "title": "render_to_file() 权限/换行、环境变量隔离与 MODULES_COLOR 默认/覆盖测试",
           "what_written": "验证 executable=True 赋 0o111 可执行位（0o755）、文件不含 \\r\\n、executable=False 不可执行、报错路径连父目录都不创建；验证 os.environ 隔离与空白 stage_name 拒绝；最后 test_env_header_disables_modules_color_by_default_and_allows_override 验证默认输出 setenv MODULES_COLOR 'never' 且用户显式配置 MODULES_COLOR 时按用户值输出不重复注入。",
           "what_does": "锁定落盘原子性、环境变量隔离以及从源头抑制 Rocky 8 Environment Modules 颜色转义字符。",
@@ -4656,7 +4656,7 @@
         {
           "lines": "26-49",
           "title": "ixcom 主命令骨架、时钟联动、-vaelabargs 合并与裁剪选项",
-          "what_written": "固定骨架 `+sv -ua -libmaprc ... +dut+<top>[+<clk_module>] -top <top> +1xua +targetTop+<top>`；有 `clk_module` 时追加 `-top <clk_module>`、`-timescale` 并在 `-vaelabargs` 末尾自动拼入 `-iscDelay=<clk_module>`；遍历 `wipe_modules` 生成 `-bbcell`，按需附加 `-instanceStubFile ./stubConfig` 与 `opts`，最后落盘 `-l ixcom_build.log` 并校验 `$status`。",
+          "what_written": "固定骨架 `+sv -ua -libmaprc ... +dut+<top>[+<clk_module>] -top <top> +1xua +targetTop+<top>`；有 `clk_module` 时追加 `-top <clk_module>` 与 `-timescale`（不再向 `-vaelabargs` 注入无效的 `-iscDelay=<clk_module>`，`ixclkgen` 产物已自带 `map_delays`）；遍历 `wipe_modules` 生成 `-bbcell`，按需附加 `-instanceStubFile ./stubConfig` 与 `opts`，最后落盘 `-l ixcom_build.log` 并校验 `$status`。",
           "what_does": "一次编译完成硬件 RTL 综合、时钟绑定、黑盒裁剪与（在 `opts` 含 `-xmcompile` 时）导出 `xc_work/xrun.f`。",
           "why_written": "依据 `compileIXCOM.pdf` P19/P40–P41/P45–P46/P162–P163/P282；把项目级开关留给 `opts` 透传，保持模板最小刚性骨架。"
         }
@@ -5155,35 +5155,35 @@
     {
       "suite": "tests/test_render.py",
       "name": "test_render_all_13_templates_success",
-      "lines": "90-354",
+      "lines": "90-355",
       "scenario": "逐一渲染全部 13 个模板（含 default(..., true) 空串回退、et3confg 覆写 XE_HOST、run.tcl 参数化 debug <db_path> -session <session_name>/host <emu_host>、[sim].runtime_options 固定配置与可选段）",
       "expected": "全部渲染成功且生成的 tcsh/QEL/Tcl/stubConfig 关键字完全符合 WXE 25.08 规范，run.tcl 先输出 debug/host 并随后渲染 runtime_options 固定配置行"
     },
     {
       "suite": "tests/test_render.py",
       "name": "test_strict_contract_rejects_missing_extra_and_unknown_template",
-      "lines": "356-363",
+      "lines": "357-364",
       "scenario": "缺传字段、多传未知字段或指定不存在模板名进行渲染",
       "expected": "均抛出精确提示 missing=/unexpected=/Unknown 的 RenderError"
     },
     {
       "suite": "tests/test_render.py",
       "name": "test_strict_undefined_in_non_contract_mode_and_nested_attr",
-      "lines": "365-373",
+      "lines": "366-374",
       "scenario": "关闭契约前置校验后测试缺变量或 worklibs 列表元素缺失 path 键",
       "expected": "Jinja2 StrictUndefined 立即拦截并包装抛出 RenderError"
     },
     {
       "suite": "tests/test_render.py",
       "name": "test_render_to_file_creates_dirs_sets_executable_and_no_partial_on_error",
-      "lines": "375-428",
+      "lines": "376-429",
       "scenario": "分别以 executable=True/False 落盘脚本与 QEL，再测试渲染失败时不写文件",
       "expected": "自动创建父目录、仅 LF 换行、.csh 获 0o755 权限；失败路径连父目录都不创建"
     },
     {
       "suite": "tests/test_render.py",
       "name": "test_build_env_header_context_isolated_from_os_environ",
-      "lines": "430-490",
+      "lines": "431-491",
       "scenario": "在外部 os.environ 注入干扰 EMU_ROOT 后调用 build_env_header_context()",
       "expected": "只采用 DbConfig 字段，空白 stage_name 抛 RenderError"
     },
@@ -5729,7 +5729,7 @@
     {
       "suite": "tests/test_render.py",
       "name": "test_env_header_disables_modules_color_by_default_and_allows_override",
-      "lines": "492-505",
+      "lines": "493-506",
       "scenario": "验证 shared/_env_header.csh.j2 默认注入 setenv MODULES_COLOR 'never'，并在 [env.vars] 显式指定 MODULES_COLOR 时尊重用户覆盖",
       "expected": "默认紧跟 EMU_ROOT 后输出 MODULES_COLOR 'never'；显式配置时仅保留用户值不重复注入"
     },

@@ -252,7 +252,8 @@ class TestRender(unittest.TestCase):
         self.assertIn('if ( ! -f "libmap.rc" ) then', ixcom_build_et3)
         self.assertIn("unsetenv XE_HOST\nsetenv XE_HOST_FILE '/emu/scd.et3confg'", ixcom_build_et3)
         self.assertIn("+dut+tb_top+ixcom_clks", ixcom_build_et3)
-        self.assertIn('-vaelabargs "-parallel 64 -iscDelay=ixcom_clks"', ixcom_build_et3)
+        self.assertIn('-vaelabargs "-parallel 64"', ixcom_build_et3)
+        self.assertNotIn("-iscDelay", ixcom_build_et3)
         self.assertIn("-bbcell analog_pll", ixcom_build_et3)
         self.assertIn("-instanceStubFile ./stubConfig", ixcom_build_et3)
 
