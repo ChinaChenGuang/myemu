@@ -118,7 +118,7 @@ opts = [
   '-L vhdl_lib',
   '-L ixcom_clks',
   '-rtlchk error',
-  '+nowarn+_IGNORE_DELAY',
+  '+nowarn+IGNORE_DELAY',
 ]
 
 # ------------------------------------------------------------------------------

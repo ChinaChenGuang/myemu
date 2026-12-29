@@ -97,7 +97,7 @@ opts = [
   '-top cdn_avip_utils_top',
   '-timescale 1ns/1ns',
   '-rtlchk error',
-  '+nowarn+_IGNORE_DELAY',
+  '+nowarn+IGNORE_DELAY',
 ]
 
 # ------------------------------------------------------------------------------
