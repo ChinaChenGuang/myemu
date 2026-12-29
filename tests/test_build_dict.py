@@ -49,7 +49,7 @@ class TestBuildDict(unittest.TestCase):
         payload = build_dict.build_dictionary_data()
         self.assertEqual(len(payload["example_sections"]), 8)
         self.assertGreaterEqual(len(payload["code_reviews"]), 130)
-        self.assertEqual(len(payload["test_cases"]), 124)
+        self.assertEqual(len(payload["test_cases"]), 127)
         self.assertGreaterEqual(len(payload["glossary"]), 21)
         self.assertEqual(len(payload["docs"]), 5)
         review_by_id = {entry["id"]: entry for entry in payload["code_reviews"]}
@@ -109,7 +109,7 @@ class TestBuildDict(unittest.TestCase):
             p.relative_to(_REPO_ROOT).as_posix()
             for p in (_REPO_ROOT / "templates").rglob("*.j2")
         )
-        self.assertEqual(len(expected_templates), 13)
+        self.assertEqual(len(expected_templates), 15)
         for tpl in expected_templates:
             self.assertIn(tpl, covered_files, f"Template missing from code_reviews: {tpl}")
         self.assertIn("docs/build_dict.py", covered_files)

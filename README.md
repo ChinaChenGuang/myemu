@@ -31,7 +31,7 @@ kemu help
 
 ## 2. 核心命令速查（`./kemu`）
 
-> 约定：`--db` 传入配置文件路径（`.toml` 后缀可省略，按普通文件系统路径相对 `$PWD` 解析），配置文件名主干必须与 `[database].name` 完全一致（例如 `examples/ixcom_database.toml` 对应 `name = 'ixcom_database'`）。CLI 相对路径参数 `--comdir` / `--db-path` / `--simdir` 在展开 `${VAR}` 后基于当前工作目录（`$PWD`）解析（如需指向项目根可显式写 `${EMU_ROOT}/...`）；TOML 文件内部相对路径以 `[env].emu_root` 为基准。
+> 约定：`--db-cfg` 传入配置文件路径（`.toml` 后缀可省略，按普通文件系统路径相对 `$PWD` 解析），配置文件名主干必须与 `[database].name` 完全一致（例如 `examples/ixcom_database.toml` 对应 `name = 'ixcom_database'`）。CLI 相对路径参数 `--comdir` / `--db-path` / `--simdir` 在展开 `${VAR}` 后基于当前工作目录（`$PWD`）解析（如需指向项目根可显式写 `${EMU_ROOT}/...`）；TOML 文件内部相对路径以 `[env].emu_root` 为基准。
 
 ### 2.1 查看帮助
 ```csh
@@ -42,34 +42,44 @@ kemu help
 支持单阶段（`analysis` / `ixcom` / `xrun`）、全流程（`all`）或逗号分隔的无重复多阶段顺序执行（如 `analysis,ixcom`、`ixcom,xrun`）；加 `--gen-only` 仅生成脚本不执行：
 ```csh
 # 仅渲染全流程脚本进行检查（不启动 EDA 工具）
-./kemu build --db examples/ixcom_database --comdir com --act all --gen-only
+./kemu build --db-cfg examples/ixcom_database --comdir com --act all --gen-only
 
 # 顺序执行前端分析与 IXCOM 硬件编译
-./kemu build --db full_chip_a --comdir ./trial --act analysis,ixcom
+./kemu build --db-cfg full_chip_a --comdir ./trial --act analysis,ixcom
 
 # 单独重编 SA 软件侧（xrun -elaborate -> hw_lib）
-./kemu build --db full_chip_a --comdir ./trial --act xrun
+./kemu build --db-cfg full_chip_a --comdir ./trial --act xrun
 ```
 产物输出至 `<comdir>/<database.name>/`。
 
 ### 2.3 运行仿真（`kemu sim`）
 ```csh
+# 硬件加速 SA 模式（默认 --mode hw，启动 xeDebug + run.tcl）
 ./kemu sim \
-  --db full_chip_a \
+  --db-cfg full_chip_a \
   --db-path ./trial/full_chip_a \
   --simdir ./sim_runs \
   --session smoke_01
+
+# 纯软件仿真模式（--mode sw，复用同一份 hw_lib 启动 xrun -R，不占硬件机台）
+./kemu sim \
+  --db-cfg full_chip_a \
+  --db-path ./trial/full_chip_a \
+  --simdir ./sim_runs \
+  --session smoke_sw_01 \
+  --mode sw
 ```
-- 外层工作目录为 `<simdir>/<session>/`（`sim.csh` 会检查 `<db_path>/hw_lib` 并自动创建 `./hw_lib` 软链）；
-- `run.tcl` 内自动以 `debug "<db_path>" -session <username>_session_<MMDDHHMMSS>` 建立独立会话目录归集 `xe.msg` 与波形。
+- 外层工作目录为 `<simdir>/<session>/`（`sim.csh` 自动软链 `./hw_lib`，`sim_sw.csh` 自动软链必需的 `hw_lib`/`xc_work` 及存在的编译期 DB 目录 `dbFiles`/`QTDB`/`PDB` 等）；
+- `--mode hw`：`run.tcl` 内自动以 `debug "<db_path>" -session <username>_session_<MMDDHHMMSS>` 建立独立会话目录归集 `xe.msg` 与波形，再绑定 `host` 并执行 `[sim].runtime_options` / `tdf_file` / `tcl_file`；
+- `--mode sw`：参考 `cdn_vuart_avip` `xm_hwRun_pd_dpi_f.csh` 与 WXE 25.08 `DebuggingDesigns.pdf` P15 / `xceliumIXCOM.pdf` P22–P23，`sim_sw.csh` 显式清理 `XE_HOST` / `XE_HOST_FILE` 并运行 `xrun -R -64 -xmlibdirname hw_lib ... -input sw_run.tcl`（默认仅含 `run` / `exit`，不含 `debug`、`host`、`xc on`、`run -swap` 或 `sdl`）。
 
 ### 2.4 发布归档（`kemu release`）
 ```csh
 # 打包为 <dest_dir>/<db_prefix>_<name>_<yymmddhhmm>.tar.gz
-./kemu release --db full_chip_a --comdir ./trial --type tar
+./kemu release --db-cfg full_chip_a --comdir ./trial --type tar
 
 # 拷贝为单层时间戳目录 <dest_dir>/<db_prefix>_<name>_<yymmddhhmm>/
-./kemu release --db full_chip_a --comdir ./trial --type DB
+./kemu release --db-cfg full_chip_a --comdir ./trial --type DB
 ```
 
 ---
@@ -85,11 +95,11 @@ kemu help
    - 表格列契约：必填列 `clock_signal`、`frequency`（支持 `Hz` / `kHz` / `MHz` / `GHz`，裸数值默认按 `MHz` 解析）；可选列 `primary`（仅允许至多一个主时钟）、`enabled`、`comment`。
 2. **生成 LSF `computeFarm.json`**（当 `[env].bsub = true` 时实时探测队列负载与内存）：
    ```csh
-   ./tools/emu_gen_computefarm --db full_chip_a --comdir ./trial
+   ./tools/emu_gen_computefarm --db-cfg full_chip_a --comdir ./trial
    ```
 3. **并行生成 Synopsys Verdi 库（`verdi_lib`）**（先 `vhdlcom` 后 `vericom -sv`）：
    ```csh
-   ./tools/emu_gen_verdi_lib --db full_chip_a --comdir ./trial
+   ./tools/emu_gen_verdi_lib --db-cfg full_chip_a --comdir ./trial
    ```
 4. **编译/仿真失败后快速提取报错摘要（`emu_scan_log`）**：
    ```csh

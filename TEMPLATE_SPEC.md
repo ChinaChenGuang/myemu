@@ -20,7 +20,7 @@
 
 ---
 
-## 3. 全量模板渲染字段契约（共 13 个模板）
+## 3. 全量模板渲染字段契约（共 15 个模板）
 
 ### 3.1 公共环境头模板（`templates/shared/`，1 个）
 
@@ -39,7 +39,7 @@
 
 ---
 
-### 3.2 IXCOM 统一流模板（`templates/ixcom/`，12 个）
+### 3.2 IXCOM 统一流模板（`templates/ixcom/`，14 个）
 
 | 模板 | 产物文件名 | 触发条件 | 自身模板变量（除 `_env_header` 外） | WXE 25.08 依据 |
 |---|---|---|---|---|
@@ -54,7 +54,9 @@
 | `ixcom/ixcom_build.csh.j2` | `ixcom_build.csh` | `build --act` 包含 `ixcom`（或 `all`） | `emu_host`, `et3confg`, `boards`, `libmaprc`, `top`, `clk_module`, `clk_timescale`, `vaelab_opts`, `wipe_modules`, `instance_stubs`, `opts` | `compileIXCOM.pdf` P19/P40–41/P45–46/P163, `emulator.pdf` P13–15 |
 | `ixcom/xrun_comp.csh.j2` | `xrun_comp.csh` | `build --act` 包含 `xrun`（或 `all`） | `opts`, `cpp_files` | `compileIXCOM.pdf` P85–88, P92, P155 |
 | `ixcom/sim.csh.j2` | `sim.csh` | `kemu sim` | `emu_host`, `et3confg`, `db_path`, `opts`, `run_tcl` | `xecmdref.pdf` P243–249, `DebuggingDesigns.pdf` P15/P26–28/P49–50, `compileIXCOM.pdf` P92, `emulator.pdf` P13–15 |
-| `ixcom/run.tcl.j2` | `run.tcl` | `kemu sim` | `db_name`, `db_path`, `emu_host`, `session_name`, `runtime_options`, `tdf_file`, `tcl_file` | `DebuggingDesigns.pdf` P49/P52/P31, `xecmdref.pdf` P246/P614–P615/P673/P798/P801/P821/P830/P836/P892/P919/P1215, `emulator.pdf` P14–15 |
+| `ixcom/run.tcl.j2` | `run.tcl` | `kemu sim --mode hw` | `db_name`, `db_path`, `emu_host`, `session_name`, `runtime_options`, `tdf_file`, `tcl_file` | `DebuggingDesigns.pdf` P49/P52/P31, `xecmdref.pdf` P246/P614–P615/P673/P798/P801/P821/P830/P836/P892/P919/P1215, `emulator.pdf` P14–15 |
+| `ixcom/sim_sw.csh.j2` | `sim_sw.csh` | `kemu sim --mode sw` | `db_path`, `sw_opts`, `sw_run_tcl` | `DebuggingDesigns.pdf` P15, `xceliumIXCOM.pdf` P22–P23, `compileIXCOM.pdf` P92, `emulator.pdf` P92, `xecmdref.pdf` P216–P217 |
+| `ixcom/sw_run.tcl.j2` | `sw_run.tcl` | `kemu sim --mode sw` | `db_name`, `sw_tcl_file` | `DebuggingDesigns.pdf` P15, `xceliumIXCOM.pdf` P22 |
 
 #### 逐模板字段类型与来源说明
 
@@ -111,6 +113,15 @@
    - `runtime_options` (`list[str]`): `[sim].runtime_options`（固定 Runtime XEL 配置行，已展开 `${VAR}`；非空时逐行原样渲染在 `host {{ emu_host }}` 之后、`tdf_file`/`tcl_file` 之前，用于 ICE/SA 模式固定步骤，如 SA 的 `xeset allowExtraForcing warn` / `xeset mtHost {host1 host2}`（参数化写法，`xecmdref.pdf` P919） / `xc on -xt0 -zt0 -tbrun` / `run -swap`（`DebuggingDesigns.pdf` P49/P53/P57、`xecmdref.pdf` P798/P801/P892/P919/P1215）或 ICE 的 `download` / `configPM -vd|-stb|-la`（`DebuggingDesigns.pdf` P31））。
    - `tdf_file` (`str`): `[sim].tdf_file`（已解析路径；空串则不渲染 `sdl` 段）。
    - `tcl_file` (`str`): `[sim].tcl_file`（已解析路径；空串则不渲染 `source` 段）。
+10. **`ixcom/sim_sw.csh.j2`**
+   - 继承 `shared/_env_header.csh.j2`，显式执行 `unsetenv XE_HOST` / `unsetenv XE_HOST_FILE` 防止硬件主机环境变量泄露；以 `xrun -R -64 -xmlibdirname hw_lib ... -input <sw_run_tcl>` 复用同一份 `hw_lib` 运行纯软件仿真（`DebuggingDesigns.pdf` P15、`xceliumIXCOM.pdf` P22–P23、`compileIXCOM.pdf` P92）。
+   - `db_path` (`str`): CLI `--db-path` 解析后的绝对路径（安全软链必需的 `hw_lib`/`xc_work`、存在的编译期 DB 目录 `dbFiles`/`QTDB`/`PDB`/`WORK`/`AxisWork`/`PARTITIONS`/`fullDesign.vwdb`/`rmxs.sig.vwdb`/`cellList` 以及可选 `.design` 隐藏文件，供 `libxcrt` 读取与避免 `legacy-50795`，`emulator.pdf` P92、`xecmdref.pdf` P216–P217）。
+   - `sw_opts` (`list[str]`): `[sim].sw_opts`（透传给 `xrun -R`，如 `'-xmfatal NOTEXP'`、`'-status'`、`'-exit'`）。
+   - `sw_run_tcl` (`str`): 固定传 `'sw_run.tcl'`，模板以 `-input` 传入。
+11. **`ixcom/sw_run.tcl.j2`**
+   - 纯软件仿真 Tcl 入口，严禁包含 `debug` / `host` / `xc on` / `run -swap` / `sdl` 等硬件或 `xeDebug` XEL 命令（`DebuggingDesigns.pdf` P15、`xceliumIXCOM.pdf` P22）。
+   - `db_name` (`str`): `[database].name`。
+   - `sw_tcl_file` (`str`): `[sim].sw_tcl_file`（已解析绝对路径；非空时检查存在并 `source`，留空时默认输出 `run` 与 `exit`）。
 
 ---
 

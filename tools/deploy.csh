@@ -365,7 +365,7 @@ if { [lsearch -exact $conflicts "kemu"] < 0 || $whatis_msg eq "" } {
         echo "ERROR: Failed to create temporary smoke directory"
         exit 1
     endif
-    kemu build --db "$ABS_PREFIX/examples/ixcom_database" --comdir "$SMOKE_DIR" --act all --gen-only
+    kemu build --db-cfg "$ABS_PREFIX/examples/ixcom_database" --comdir "$SMOKE_DIR" --act all --gen-only
     set smoke_rc = $status
     if ( $smoke_rc != 0 || ! -f "$SMOKE_DIR/ixcom_database/libmap.rc" || ! -f "$SMOKE_DIR/ixcom_database/ixcom_build.csh" ) then
         rm -rf "$SMOKE_DIR"
@@ -382,4 +382,4 @@ echo "Next steps with Environment Modules (csh/tcsh/bash):"
 echo "  module use $ABS_PREFIX/modulefiles"
 echo "  module load kemu"
 echo "  kemu help"
-echo "  kemu build --db <your_db.toml> --comdir <comdir> --act all --gen-only"
+echo "  kemu build --db-cfg <your_db.toml> --comdir <comdir> --act all --gen-only"

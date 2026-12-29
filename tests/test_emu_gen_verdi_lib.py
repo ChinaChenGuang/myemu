@@ -389,7 +389,7 @@ class TestEmuGenVerdiLib(unittest.TestCase):
             with self.assertRaisesRegex(tool.ConfigError, "Filename stem 'other_name' does not match"):
                 tool.load_verdi_inputs(str(mismatch))
 
-            with self.assertRaisesRegex(tool.ConfigError, "--db must not be empty"):
+            with self.assertRaisesRegex(tool.ConfigError, "--db-cfg must not be empty"):
                 tool.load_verdi_inputs("   ")
             with self.assertRaisesRegex(tool.ConfigError, "config file not found"):
                 tool.load_verdi_inputs(str(root / "missing_db"))
@@ -804,7 +804,7 @@ class TestEmuGenVerdiLib(unittest.TestCase):
             err_buf = io.StringIO()
             with chdir(root), mock.patch.object(tool, "_exec_command", return_value=0) as mocked_exec:
                 with redirect_stdout(out_buf), redirect_stderr(err_buf):
-                    rc = tool.main(["--db", str(root / "cli_db"), "--comdir", "builds"])
+                    rc = tool.main(["--db-cfg", str(root / "cli_db"), "--comdir", "builds"])
             self.assertEqual(rc, 0)
             workdir = root.resolve() / "builds" / "cli_db"
             self.assertEqual(out_buf.getvalue().strip(), str(workdir / "verdi_lib"))
@@ -818,7 +818,7 @@ class TestEmuGenVerdiLib(unittest.TestCase):
             err_fail = io.StringIO()
             with chdir(root), mock.patch.object(tool, "_exec_command", return_value=3):
                 with redirect_stderr(err_fail), redirect_stdout(io.StringIO()):
-                    rc_fail = tool.main(["--db", str(toml_path), "--comdir", "builds"])
+                    rc_fail = tool.main(["--db-cfg", str(toml_path), "--comdir", "builds"])
             self.assertEqual(rc_fail, 1)
             self.assertIn("ERROR:", err_fail.getvalue())
             self.assertIn("verdi_lib compile job(s) failed", err_fail.getvalue())
@@ -831,13 +831,13 @@ class TestEmuGenVerdiLib(unittest.TestCase):
             )
             err_cfg = io.StringIO()
             with redirect_stderr(err_cfg), redirect_stdout(io.StringIO()):
-                rc_cfg = tool.main(["--db", str(bad_toml), "--comdir", "builds"])
+                rc_cfg = tool.main(["--db-cfg", str(bad_toml), "--comdir", "builds"])
             self.assertEqual(rc_cfg, 2)
             self.assertIn("Missing required [analysis]", err_cfg.getvalue())
 
             with redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as ctx:
-                    tool.main(["--db", str(toml_path), "--com", "builds"])
+                    tool.main(["--db-cfg", str(toml_path), "--com", "builds"])
             self.assertEqual(ctx.exception.code, 2)
 
     def test_executable_end_to_end_with_fake_tcsh_compilers(self) -> None:
@@ -920,7 +920,7 @@ class TestEmuGenVerdiLib(unittest.TestCase):
             env = dict(os.environ)
             env["PATH"] = f"{fake_bin}:{env.get('PATH', '')}"
             proc = subprocess.run(
-                [sys.executable, str(_TOOL_PATH), "--db", str(toml_path), "--comdir", "com"],
+                [sys.executable, str(_TOOL_PATH), "--db-cfg", str(toml_path), "--comdir", "com"],
                 cwd=root,
                 env=env,
                 capture_output=True,
@@ -963,7 +963,7 @@ class TestEmuGenVerdiLib(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("usage: emu_gen_verdi_lib", proc.stdout)
-        self.assertIn("--db DB", proc.stdout)
+        self.assertIn("--db-cfg DB_CFG", proc.stdout)
         self.assertIn("--comdir COMDIR", proc.stdout)
 
     def test_modules_color_ansi_stripping_and_keyboard_interrupt_returns_130(self) -> None:
@@ -1020,7 +1020,7 @@ class TestEmuGenVerdiLib(unittest.TestCase):
             with mock.patch.object(tool, "load_verdi_inputs", side_effect=KeyboardInterrupt):
                 with mock.patch.object(tool, "terminate_active_processes") as mock_term:
                     with redirect_stderr(err):
-                        rc_int = tool.main(["--db", "any", "--comdir", "com"])
+                        rc_int = tool.main(["--db-cfg", "any", "--comdir", "com"])
             self.assertEqual(rc_int, 130)
             self.assertIn("ERROR: Interrupted by user (Ctrl+C)", err.getvalue())
             self.assertNotIn("Traceback", err.getvalue())

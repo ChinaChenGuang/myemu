@@ -34,12 +34,14 @@ def _sample_header(stage_name: str, workdir: str = "/emu/com/database/db1") -> d
 class TestRender(unittest.TestCase):
     """Test AST contract checks, StrictUndefined rendering, and file output behavior."""
 
-    def test_validate_template_contracts_all_13_templates(self) -> None:
+    def test_validate_template_contracts_all_15_templates(self) -> None:
         contracts = validate_template_contracts()
-        self.assertEqual(len(contracts), 13)
+        self.assertEqual(len(contracts), 15)
         self.assertIn("shared/_env_header.csh.j2", contracts)
         self.assertIn("ixcom/ixcom_build.csh.j2", contracts)
         self.assertIn("ixcom/run.tcl.j2", contracts)
+        self.assertIn("ixcom/sim_sw.csh.j2", contracts)
+        self.assertIn("ixcom/sw_run.tcl.j2", contracts)
 
     def test_validate_template_contracts_detects_drift(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -87,7 +89,7 @@ class TestRender(unittest.TestCase):
                 with self.assertRaisesRegex(RenderError, "Failed to read template"):
                     validate_template_contracts(tpl_dir)
 
-    def test_render_all_13_templates_success(self) -> None:
+    def test_render_all_15_templates_success(self) -> None:
         renderer = TemplateRenderer()
 
         # 1. shared/_env_header.csh.j2
@@ -504,6 +506,54 @@ class TestRender(unittest.TestCase):
         )
         self.assertIn("setenv MODULES_COLOR 'always'\n", override_hdr)
         self.assertNotIn("setenv MODULES_COLOR 'never'", override_hdr)
+
+    def test_render_sw_sim_templates(self) -> None:
+        renderer = TemplateRenderer()
+        sim_sw_csh = renderer.render_string(
+            "ixcom/sim_sw.csh.j2",
+            {
+                **_sample_header("sim_sw"),
+                "db_path": "/emu/com/database/db1",
+                "sw_opts": ["-xmfatal NOTEXP", "-status", "-exit"],
+                "sw_run_tcl": "sw_run.tcl",
+            },
+        )
+        self.assertIn("unsetenv XE_HOST\n", sim_sw_csh)
+        self.assertIn("unsetenv XE_HOST_FILE\n", sim_sw_csh)
+        self.assertIn("foreach req_dir ( hw_lib xc_work )", sim_sw_csh)
+        self.assertIn('if ( ! -d "/emu/com/database/db1/$req_dir" ) then', sim_sw_csh)
+        self.assertIn('ln -snf "/emu/com/database/db1/$req_dir" "./$req_dir"', sim_sw_csh)
+        self.assertIn(
+            "foreach opt_dir ( dbFiles QTDB PDB WORK AxisWork PARTITIONS fullDesign.vwdb rmxs.sig.vwdb cellList )",
+            sim_sw_csh,
+        )
+        self.assertIn('if ( -d "/emu/com/database/db1/$opt_dir" ) then', sim_sw_csh)
+        self.assertIn('ln -snf "/emu/com/database/db1/$opt_dir" "./$opt_dir"', sim_sw_csh)
+        self.assertIn('if ( -f "/emu/com/database/db1/.design" ) then', sim_sw_csh)
+        self.assertIn('ln -snf "/emu/com/database/db1/.design" "./.design"', sim_sw_csh)
+        self.assertIn("xrun \\\n  -R \\\n  -64 \\\n  -xmlibdirname hw_lib \\", sim_sw_csh)
+        self.assertIn("  -xmfatal NOTEXP \\", sim_sw_csh)
+        self.assertIn("  -input sw_run.tcl", sim_sw_csh)
+        self.assertNotIn("xeDebug", sim_sw_csh)
+        self.assertNotIn("\nsetenv XE_HOST", sim_sw_csh)
+        self.assertNotIn("\nsetenv XE_HOST_FILE", sim_sw_csh)
+
+        sw_run_default = renderer.render_string(
+            "ixcom/sw_run.tcl.j2",
+            {"db_name": "db1", "sw_tcl_file": ""},
+        )
+        self.assertIn("run\nexit\n", sw_run_default)
+        for forbidden in ("debug ", "host ", "xc on", "run -swap", "sdl "):
+            self.assertNotIn(forbidden, sw_run_default)
+
+        sw_run_custom = renderer.render_string(
+            "ixcom/sw_run.tcl.j2",
+            {"db_name": "db1", "sw_tcl_file": "/emu/sim/run_sw.tcl"},
+        )
+        self.assertIn('if { [file exists "/emu/sim/run_sw.tcl"] } {', sw_run_custom)
+        self.assertIn('source "/emu/sim/run_sw.tcl"', sw_run_custom)
+        for forbidden in ("debug ", "host ", "xc on", "run -swap", "sdl "):
+            self.assertNotIn(forbidden, sw_run_custom)
 
 
 if __name__ == "__main__":

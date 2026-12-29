@@ -53,9 +53,11 @@ SECTION_KEYS: dict[str, frozenset[str]] = {
         }
     ),
     "xrun": frozenset({"opts", "cpp_files"}),
-    "sim": frozenset({"tcl_file", "tdf_file", "runtime_options", "opts"}),
+    "sim": frozenset({"tcl_file", "tdf_file", "runtime_options", "opts", "sw_tcl_file", "sw_opts"}),
     "release": frozenset({"dest_dir", "db_prefix", "include", "exclude"}),
 }
+
+SIM_MODES: tuple[str, ...] = ("hw", "sw")
 
 
 class ConfigError(ValueError):
@@ -154,6 +156,8 @@ class SimSection:
     tdf_file: str = ""
     runtime_options: list[str] = field(default_factory=list)
     opts: list[str] = field(default_factory=list)
+    sw_tcl_file: str = ""
+    sw_opts: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -218,10 +222,10 @@ class DbConfig:
 
 
 def resolve_db_file(db_arg: str) -> Path:
-    """Normalize `--db` path (append `.toml` if omitted) and verify it exists."""
+    """Normalize `--db-cfg` path (append `.toml` if omitted) and verify it exists."""
     cleaned = db_arg.strip()
     if not cleaned:
-        raise ConfigError("--db must not be empty")
+        raise ConfigError("--db-cfg must not be empty")
     candidate = Path(cleaned if cleaned.endswith(".toml") else f"{cleaned}.toml")
     if not candidate.is_file():
         raise ConfigError(f"Database config file not found: {candidate}")
@@ -693,8 +697,17 @@ def _parse_sim(
         data, "runtime_options", "sim", env_table, "[sim].runtime_options"
     )
     opts = _expand_nonempty_list(data, "opts", "sim", env_table, "[sim].opts")
+    sw_tcl_file = _resolve_optional_path(
+        _as_str(data, "sw_tcl_file", "sim"), emu_root, env_table, "[sim].sw_tcl_file"
+    )
+    sw_opts = _expand_nonempty_list(data, "sw_opts", "sim", env_table, "[sim].sw_opts")
     return SimSection(
-        tcl_file=tcl_file, tdf_file=tdf_file, runtime_options=runtime_options, opts=opts
+        tcl_file=tcl_file,
+        tdf_file=tdf_file,
+        runtime_options=runtime_options,
+        opts=opts,
+        sw_tcl_file=sw_tcl_file,
+        sw_opts=sw_opts,
     )
 
 
@@ -791,7 +804,9 @@ def parse_build_actions(act: str) -> tuple[str, ...]:
     return tuple(stages)
 
 
-def validate_for_command(cfg: DbConfig, command: str, act: str = "") -> None:
+def validate_for_command(
+    cfg: DbConfig, command: str, act: str = "", sim_mode: str = "hw"
+) -> None:
     """Perform on-demand validation required for the invoked CLI subcommand."""
     if command == "build":
         stages = parse_build_actions(act)
@@ -804,7 +819,12 @@ def validate_for_command(cfg: DbConfig, command: str, act: str = "") -> None:
         return
 
     if command == "sim":
-        cfg.active_machine()
+        if sim_mode not in SIM_MODES:
+            raise ConfigError(
+                f"Unsupported simulation --mode '{sim_mode}' (expected one of {', '.join(SIM_MODES)})"
+            )
+        if sim_mode == "hw":
+            cfg.active_machine()
         return
 
     if command == "release":

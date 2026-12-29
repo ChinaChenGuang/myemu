@@ -1670,7 +1670,7 @@ function renderExamplePage() {
     { id: "cli-main", label: "L1 cli.main() 调度" },
     { id: "dbc-load_db_config", label: "L2 db_config.load_db_config()" },
     { id: "render-render_to_file", label: "L3 TemplateRenderer.render_to_file()" },
-    { id: "tpl-env_header", label: "L3.5 templates/ 13 个 Jinja2 模板" },
+    { id: "tpl-env_header", label: "L3.5 templates/ 15 个 Jinja2 模板" },
     { id: "runner-run_script", label: "L4 runner.run_script() tcsh -f / LSF" },
     { id: "build-run_build", label: "L4.5 build.run_build() M3 构建编排" },
     { id: "cf-main", label: "L5 tools/ 独立工程工具" },

@@ -13,8 +13,8 @@
 #   5. [emulator] & [ixcom].boards — 实际 Palladium 机台 host / et3confg / 板卡号
 #
 # Rocky 8 真机运行示例（先 module use <KEMU_HOME>/modulefiles && module load kemu）：
-#   kemu build --db <KEMU_HOME>/examples/cdn_vuart_avip/cdn_vuart_avip --comdir com --act all
-#   kemu sim   --db <KEMU_HOME>/examples/cdn_vuart_avip/cdn_vuart_avip \
+#   kemu build --db-cfg <KEMU_HOME>/examples/cdn_vuart_avip/cdn_vuart_avip --comdir com --act all
+#   kemu sim   --db-cfg <KEMU_HOME>/examples/cdn_vuart_avip/cdn_vuart_avip \
 #              --db-path com/cdn_vuart_avip --simdir sim_runs --session send_data_01
 # ==============================================================================
 

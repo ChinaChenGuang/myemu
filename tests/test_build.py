@@ -514,7 +514,7 @@ class TestBuild(unittest.TestCase):
             out_buf = io.StringIO()
             with redirect_stdout(out_buf):
                 rc = cli_main(
-                    ["build", "--db", str(toml_path), "--comdir", "builds", "--act", "all", "--gen-only"]
+                    ["build", "--db-cfg", str(toml_path), "--comdir", "builds", "--act", "all", "--gen-only"]
                 )
             self.assertEqual(rc, 0)
             self.assertIn("OK (gen-only): build --act all", out_buf.getvalue())
@@ -533,7 +533,7 @@ class TestBuild(unittest.TestCase):
             err_buf = io.StringIO()
             with redirect_stderr(err_buf):
                 rc_bad = cli_main(
-                    ["build", "--db", str(toml_path), "--comdir", "   ", "--act", "all", "--gen-only"]
+                    ["build", "--db-cfg", str(toml_path), "--comdir", "   ", "--act", "all", "--gen-only"]
                 )
             self.assertEqual(rc_bad, 2)
             self.assertIn("--comdir must not be empty", err_buf.getvalue())
@@ -614,7 +614,7 @@ class TestBuild(unittest.TestCase):
                 rc = cli_main(
                     [
                         "build",
-                        "--db",
+                        "--db-cfg",
                         str(toml_path),
                         "--comdir",
                         "builds",
