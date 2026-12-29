@@ -8,7 +8,7 @@ import tempfile
 import threading
 import unittest
 from concurrent.futures import Future
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -99,12 +99,22 @@ class TestBuild(unittest.TestCase):
 
     def test_resolve_build_workdir_and_invalid_comdir(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            cfg = _make_cfg(root, name="chip_a", vars_dict={"OUT_SUB": "build/runs", "BLANK": "   "})
-            self.assertEqual(
-                resolve_build_workdir(cfg, "${OUT_SUB}"),
-                root / "build" / "runs" / "chip_a",
-            )
+            root = Path(tmp).resolve()
+            other_emu_root = root / "distinct_emu_root"
+            cfg = _make_cfg(other_emu_root, name="chip_a", vars_dict={"OUT_SUB": "build/runs", "BLANK": "   "})
+            with chdir(root):
+                self.assertEqual(
+                    resolve_build_workdir(cfg, "./db"),
+                    root / "db" / "chip_a",
+                )
+                self.assertEqual(
+                    resolve_build_workdir(cfg, "${OUT_SUB}"),
+                    root / "build" / "runs" / "chip_a",
+                )
+                self.assertEqual(
+                    resolve_build_workdir(cfg, "${EMU_ROOT}/com"),
+                    other_emu_root / "com" / "chip_a",
+                )
             abs_target = root / "abs_com"
             self.assertEqual(resolve_build_workdir(cfg, str(abs_target)), abs_target / "chip_a")
 
@@ -159,11 +169,15 @@ class TestBuild(unittest.TestCase):
             v2_text = (workdir / "analysis_ip_vlog2_vlan.csh").read_text(encoding="utf-8")
             self.assertNotIn("./ixcom_clks.sv", v1_text)
             self.assertNotIn("./ixcom_clks.sv", v2_text)
+            self.assertIn('"+incdir+${IXCOM_HOME}/share/etc/ixcom" \\', v1_text)
+            self.assertIn('"+incdir+${MMP_HOME}/utils/cdn_mmp_utils/sv" \\', v1_text)
             self.assertIn('-v "${IXCOM_HOME}/share/etc/ixcom/IXCclkgen.sv" \\', v1_text)
             self.assertIn('-v "${MMP_HOME}/utils/cdn_mmp_utils/sv/cdn_mmp_utils.sv" \\', v1_text)
 
             clk_vlan_text = (workdir / "analysis_ixcom_clks_vlan.csh").read_text(encoding="utf-8")
             self.assertIn("-work ixcom_clks", clk_vlan_text)
+            self.assertIn('"+incdir+${IXCOM_HOME}/share/etc/ixcom" \\', clk_vlan_text)
+            self.assertIn('"+incdir+${MMP_HOME}/utils/cdn_mmp_utils/sv" \\', clk_vlan_text)
             self.assertIn('-v "${IXCOM_HOME}/share/etc/ixcom/IXCclkgen.sv" \\', clk_vlan_text)
             self.assertIn('-v "${MMP_HOME}/utils/cdn_mmp_utils/sv/cdn_mmp_utils.sv" \\', clk_vlan_text)
             self.assertIn("-vtimescale 1ps/1ps", clk_vlan_text)
@@ -186,6 +200,8 @@ class TestBuild(unittest.TestCase):
             with mock.patch.dict(os.environ, {"PATH": f"{fake_bin}:{os.environ.get('PATH', '')}"}):
                 run_script(workdir / "analysis_ixcom_clks_vlan.csh", cfg.env, cwd=workdir)
             argv_lines = captured_args.read_text(encoding="utf-8").splitlines()
+            self.assertIn("+incdir+/opt/cadence/wxe/share/etc/ixcom", argv_lines)
+            self.assertIn("+incdir+/opt/cadence/mmp/utils/cdn_mmp_utils/sv", argv_lines)
             self.assertIn("/opt/cadence/wxe/share/etc/ixcom/IXCclkgen.sv", argv_lines)
             self.assertIn("/opt/cadence/mmp/utils/cdn_mmp_utils/sv/cdn_mmp_utils.sv", argv_lines)
             self.assertEqual(argv_lines[-1], "./ixcom_clks.sv")
@@ -425,8 +441,8 @@ class TestBuild(unittest.TestCase):
                 self.assertFalse((workdir / fname).exists(), f"Stale {fname} should be removed")
 
     def test_xrun_and_all_stage_ordering_gen_only_and_stop_on_failure(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            root = Path(tmp).resolve()
             cfg = _make_cfg(
                 root,
                 modules=[
@@ -471,8 +487,8 @@ class TestBuild(unittest.TestCase):
                 run_build(cfg, "com_bad", "bogus")
 
     def test_cli_build_end_to_end_gen_only_and_error_exit_codes(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            root = Path(tmp).resolve()
             toml_path = root / "demo_db.toml"
             toml_path.write_text(
                 "\n".join(
@@ -523,8 +539,8 @@ class TestBuild(unittest.TestCase):
             self.assertIn("--comdir must not be empty", err_buf.getvalue())
 
     def test_run_build_multi_act_sequential_and_stop_on_failure(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            root = Path(tmp).resolve()
             cfg = _make_cfg(
                 root,
                 modules=[

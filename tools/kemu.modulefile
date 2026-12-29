@@ -1,0 +1,47 @@
+#%Module1.0
+##
+## KEMU Environment Modulefile (Environment Modules / Lmod Tcl)
+##
+## Rendered automatically by `deploy.csh --prefix <install_dir>` into:
+##   <install_dir>/modulefiles/kemu/<version>
+##
+## Usage:
+##   module use <install_dir>/modulefiles
+##   module load kemu
+##
+## Or copy the rendered file to a central site modulepath:
+##   cp <install_dir>/modulefiles/kemu/<version> <SITE_MODULEPATH>/kemu/<version>
+##   module load kemu/<version>
+##
+
+set version     "@KEMU_VERSION@"
+set kemu_home   "@KEMU_HOME@"
+set kemu_python "@KEMU_PYTHON@"
+
+proc ModulesHelp { } {
+    global version kemu_home kemu_python
+    puts stderr "KEMU $version - Cadence Palladium IXCOM unified-flow orchestrator"
+    puts stderr "  KEMU_HOME   : $kemu_home"
+    puts stderr "  KEMU_PYTHON : $kemu_python"
+    puts stderr "  Commands    : kemu, emu_gen_computefarm, emu_gen_verdi_lib, emu_scan_log"
+}
+
+module-whatis "KEMU $version - Cadence Palladium IXCOM unified-flow compilation, simulation, and release orchestrator"
+
+conflict kemu
+
+if { [module-info mode load] } {
+    if { ![file isdirectory "$kemu_home/bin"] } {
+        puts stderr "ERROR: KEMU bin directory not found: $kemu_home/bin"
+        puts stderr "       Deploy KEMU with './deploy.csh --prefix <install_dir>' or update kemu_home in this modulefile."
+        break
+    }
+    if { ![file executable "$kemu_python"] } {
+        puts stderr "ERROR: KEMU Python (>=3.11) interpreter not executable: $kemu_python"
+        break
+    }
+}
+
+setenv       KEMU_HOME   $kemu_home
+setenv       KEMU_PYTHON $kemu_python
+prepend-path PATH        $kemu_home/bin

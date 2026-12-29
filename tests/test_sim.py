@@ -6,7 +6,7 @@ import io
 import os
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from datetime import datetime
 from pathlib import Path
 from unittest import mock
@@ -83,10 +83,11 @@ class TestSim(unittest.TestCase):
     """Test M4 simulation path resolution, rendering, execution, and CLI integration."""
 
     def test_resolve_sim_paths_and_session_validation(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            root = Path(tmp).resolve()
+            other_emu_root = root / "distinct_emu_root"
             cfg = _make_cfg(
-                root,
+                other_emu_root,
                 vars_dict={"OUT_SUB": "runs/sim", "BLANK": "   "},
             )
 
@@ -101,6 +102,10 @@ class TestSim(unittest.TestCase):
             self.assertEqual(
                 resolve_sim_db_path(cfg, "${OUT_SUB}/db"),
                 root / "runs" / "sim" / "db",
+            )
+            self.assertEqual(
+                resolve_sim_db_path(cfg, "${EMU_ROOT}/db"),
+                other_emu_root / "db",
             )
             abs_db = root / "abs_db"
             self.assertEqual(resolve_sim_db_path(cfg, abs_db), abs_db)
@@ -131,8 +136,8 @@ class TestSim(unittest.TestCase):
                         resolve_sim_workdir(cfg, "runs", bad_session)
 
     def test_run_sim_renders_templates_and_executes_with_gen_only(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            root = Path(tmp).resolve()
             tcl_path = root / "sim" / "run_sa.tcl"
             tdf_path = root / "sim" / "trigger.tdf"
             et3confg_path = root / "machines" / "z2.et3confg"
@@ -259,8 +264,8 @@ class TestSim(unittest.TestCase):
             self.assertTrue((workdir / "sim.csh").is_file())
 
     def test_run_sim_host_selection_empty_optional_files_and_isolation(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            root = Path(tmp).resolve()
             cfg = _make_cfg(root, host="emu_host_1", et3confg="")
             fixed_now = datetime(2026, 12, 16, 19, 3, 42)
             with mock.patch(
@@ -339,8 +344,8 @@ class TestSim(unittest.TestCase):
                 run_sim(cfg_missing_active, "db", "runs", "s2", gen_only=True)
 
     def test_run_sim_directory_and_execution_failures(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            root = Path(tmp).resolve()
             cfg = _make_cfg(root)
             blocker = root / "blocked"
             blocker.write_text("file", encoding="utf-8")
@@ -359,8 +364,8 @@ class TestSim(unittest.TestCase):
                 run_sim(cfg, "db", "runs", "bad/session", gen_only=True)
 
     def test_cli_sim_end_to_end_gen_only_and_error_exit_codes(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            root = Path(tmp).resolve()
             toml_path = root / "sim_cli_db.toml"
             toml_path.write_text(
                 "\n".join(
@@ -454,8 +459,8 @@ class TestSim(unittest.TestCase):
             self.assertIn("ERROR: boom", err_run.getvalue())
 
     def test_sim_csh_real_tcsh_hw_lib_symlink_and_real_dir_preservation(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            root = Path(tmp).resolve()
             fake_bin = root / "fake_bin"
             fake_bin.mkdir()
             fake_xedebug = fake_bin / "xeDebug"
@@ -497,8 +502,8 @@ class TestSim(unittest.TestCase):
             self.assertTrue(marker.is_file())
 
     def test_run_sim_direct_terminal_local_and_lsf_modes(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            root = Path(tmp).resolve()
             # 1) Local `kemu sim` (including `-gui`): direct terminal, no stdin/process_group/PIPE
             local_cfg = _make_cfg(root, opts=["-gui"])
             fake_proc = mock.Mock()

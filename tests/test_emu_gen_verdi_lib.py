@@ -14,7 +14,7 @@ import threading
 import time
 import unittest
 from concurrent.futures import Future
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -404,24 +404,29 @@ class TestEmuGenVerdiLib(unittest.TestCase):
                 tool.load_verdi_inputs(str(bad_utf8))
 
     def test_resolve_verdi_workdir_and_comdir_validation(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
             root = Path(tmp).resolve()
-            env_table = {"EMU_ROOT": str(root), "OUT_SUB": "builds/sub", "EMPTY": "   "}
+            other_emu_root = root / "distinct_emu_root"
+            env_table = {"EMU_ROOT": str(other_emu_root), "OUT_SUB": "builds/sub", "EMPTY": "   "}
 
             self.assertEqual(
-                tool.resolve_verdi_workdir(root, "com", "db1", env_table),
+                tool.resolve_verdi_workdir(other_emu_root, "com", "db1", env_table),
                 root / "com" / "db1",
             )
             self.assertEqual(
-                tool.resolve_verdi_workdir(root, "../outside", "db1", env_table),
+                tool.resolve_verdi_workdir(other_emu_root, "../outside", "db1", env_table),
                 (root / ".." / "outside" / "db1").resolve(),
             )
             self.assertEqual(
-                tool.resolve_verdi_workdir(root, "${OUT_SUB}", "db1", env_table),
+                tool.resolve_verdi_workdir(other_emu_root, "${OUT_SUB}", "db1", env_table),
                 root / "builds" / "sub" / "db1",
             )
             self.assertEqual(
-                tool.resolve_verdi_workdir(root, str(root / "abs"), "db1", env_table),
+                tool.resolve_verdi_workdir(other_emu_root, "${EMU_ROOT}/com", "db1", env_table),
+                other_emu_root / "com" / "db1",
+            )
+            self.assertEqual(
+                tool.resolve_verdi_workdir(other_emu_root, str(root / "abs"), "db1", env_table),
                 root / "abs" / "db1",
             )
 
@@ -797,11 +802,11 @@ class TestEmuGenVerdiLib(unittest.TestCase):
 
             out_buf = io.StringIO()
             err_buf = io.StringIO()
-            with mock.patch.object(tool, "_exec_command", return_value=0) as mocked_exec:
+            with chdir(root), mock.patch.object(tool, "_exec_command", return_value=0) as mocked_exec:
                 with redirect_stdout(out_buf), redirect_stderr(err_buf):
                     rc = tool.main(["--db", str(root / "cli_db"), "--comdir", "builds"])
             self.assertEqual(rc, 0)
-            workdir = root / "builds" / "cli_db"
+            workdir = root.resolve() / "builds" / "cli_db"
             self.assertEqual(out_buf.getvalue().strip(), str(workdir / "verdi_lib"))
             self.assertIn("Generated 1 Verdi library compile job(s)", err_buf.getvalue())
             mocked_exec.assert_called_once()
@@ -811,7 +816,7 @@ class TestEmuGenVerdiLib(unittest.TestCase):
             self.assertEqual(capture_log, workdir / "verdi_lib_m1_verilog.run.log")
 
             err_fail = io.StringIO()
-            with mock.patch.object(tool, "_exec_command", return_value=3):
+            with chdir(root), mock.patch.object(tool, "_exec_command", return_value=3):
                 with redirect_stderr(err_fail), redirect_stdout(io.StringIO()):
                     rc_fail = tool.main(["--db", str(toml_path), "--comdir", "builds"])
             self.assertEqual(rc_fail, 1)
@@ -911,10 +916,12 @@ class TestEmuGenVerdiLib(unittest.TestCase):
                 encoding="utf-8",
             )
 
+            self.assertTrue(os.access(_TOOL_PATH, os.X_OK))
             env = dict(os.environ)
             env["PATH"] = f"{fake_bin}:{env.get('PATH', '')}"
             proc = subprocess.run(
-                [str(_TOOL_PATH), "--db", str(toml_path), "--comdir", "com"],
+                [sys.executable, str(_TOOL_PATH), "--db", str(toml_path), "--comdir", "com"],
+                cwd=root,
                 env=env,
                 capture_output=True,
                 text=True,
@@ -947,8 +954,9 @@ class TestEmuGenVerdiLib(unittest.TestCase):
             )
 
     def test_executable_help_smoke(self) -> None:
+        self.assertTrue(os.access(_TOOL_PATH, os.X_OK))
         proc = subprocess.run(
-            [str(_TOOL_PATH), "--help"],
+            [sys.executable, str(_TOOL_PATH), "--help"],
             capture_output=True,
             text=True,
             check=False,

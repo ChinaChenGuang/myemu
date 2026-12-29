@@ -43,12 +43,12 @@ class SimSummary:
 
 
 def resolve_sim_db_path(cfg: DbConfig, db_path: str | Path) -> Path:
-    """Resolve CLI `--db-path` against `[env].emu_root`."""
+    """Resolve CLI `--db-path` against the current working directory."""
     return cfg.resolve_cli_path(db_path, "--db-path")
 
 
 def resolve_sim_workdir(cfg: DbConfig, simdir: str | Path, session: str) -> Path:
-    """Validate `--session` and resolve `<simdir>/<session>` against `[env].emu_root`."""
+    """Validate `--session` and resolve `<simdir>/<session>` against the current working directory."""
     validated_session = validate_name("--session", session)
     return cfg.resolve_cli_path(simdir, "--simdir") / validated_session
 

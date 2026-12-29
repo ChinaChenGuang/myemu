@@ -823,7 +823,7 @@ function detectLang(fileOrHint) {
   if (s === "tcsh" || s === "csh" || s === "bash" || s === "sh" || s === "shell" || s.endsWith(".csh") || s.endsWith(".sh")) {
     return "tcsh";
   }
-  if (s === "tcl" || s === "qel" || s.endsWith(".tcl") || s.endsWith(".qel")) return "tcl";
+  if (s === "tcl" || s === "qel" || s.endsWith(".tcl") || s.endsWith(".qel") || s.endsWith(".modulefile")) return "tcl";
   return "text";
 }
 

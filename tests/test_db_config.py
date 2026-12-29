@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import tempfile
 import unittest
@@ -478,9 +479,206 @@ z2 = { host = 'z2' }
                 "guard_db.toml",
             )
             cfg = load_db_config(str(valid))
-            self.assertEqual(cfg.resolve_cli_path("${SUB}/work", "--comdir"), Path("/proj/emu/out/work"))
+            with contextlib.chdir(root):
+                self.assertEqual(cfg.resolve_cli_path("./db", "--comdir"), (root / "db").resolve())
+                self.assertEqual(cfg.resolve_cli_path("${SUB}/work", "--comdir"), (root / "out" / "work").resolve())
+                self.assertEqual(cfg.resolve_cli_path("${EMU_ROOT}/work", "--comdir"), Path("/proj/emu/work"))
             with self.assertRaisesRegex(ConfigError, "--comdir must not be empty"):
                 cfg.resolve_cli_path("   ", "--comdir")
+
+    def test_load_example_mixed_hdl_demo_and_render_gen_only(self) -> None:
+        from kemu_src.build import run_build
+        from kemu_src.sim import run_sim
+
+        demo_dir = _REPO_ROOT / "examples" / "mixed_hdl_demo"
+        cfg = load_db_config(str(demo_dir / "mixed_hdl_demo"))
+        self.assertEqual(cfg.database.name, "mixed_hdl_demo")
+        self.assertEqual(cfg.database.top, "tb_mixed_top")
+        for cmd, act in [("build", "all"), ("sim", ""), ("release", "")]:
+            validate_for_command(cfg, cmd, act=act)
+
+        companion_rel_paths = (
+            "flist/vhdl_core.f",
+            "flist/dut_rtl.f",
+            "flist/tb_top.f",
+            "rtl/vhdl/vhdl_mac_core.vhd",
+            "rtl/sv/demo_pkg.sv",
+            "rtl/sv/sv_post_stage.sv",
+            "rtl/verilog/ana_sensor_stub.v",
+            "rtl/verilog/verilog_dut_top.v",
+            "tb/tb_mixed_top.sv",
+            "tb/sw_sim_mon.sv",
+            "tb/dpi_mon.cpp",
+            "sim/run_sa.tcl",
+        )
+        for rel in companion_rel_paths:
+            self.assertTrue((demo_dir / rel).is_file(), msg=f"Missing demo file: {rel}")
+
+        for fl_rel in ("flist/vhdl_core.f", "flist/dut_rtl.f", "flist/tb_top.f"):
+            self.assertNotIn("#", (demo_dir / fl_rel).read_text(encoding="utf-8"))
+
+        dut_v = (demo_dir / "rtl" / "verilog" / "verilog_dut_top.v").read_text(encoding="utf-8")
+        for inst_marker in ("vhdl_mac_core u_vhdl_mac", "sv_post_stage u_sv_post", "ana_sensor_stub u_ana_sensor"):
+            self.assertIn(inst_marker, dut_v)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            com_dir = root / "com"
+            sim_dir = root / "sim"
+            build_summary = run_build(cfg, com_dir, "all", gen_only=True)
+            db_workdir = build_summary.workdir
+            self.assertEqual(db_workdir, com_dir / "mixed_hdl_demo")
+
+            libmap_text = (db_workdir / "libmap.rc").read_text(encoding="utf-8")
+            for token in (
+                "include /tools/cadence/IXCOM/2508.s003/share/packages/libmaprc",
+                "vhdl_lib => ./WORK/vhdl_lib",
+                "dut_lib => ./WORK/dut_lib",
+                "tb_lib => ./WORK/tb_lib",
+            ):
+                self.assertIn(token, libmap_text)
+
+            vhan_text = (db_workdir / "analysis_vhdl_core_vhan.csh").read_text(encoding="utf-8")
+            for token in ("vhan", "-work vhdl_lib", "-64", "-93", "flist/vhdl_core.f"):
+                self.assertIn(token, vhan_text)
+
+            dut_vlan_text = (db_workdir / "analysis_dut_rtl_vlan.csh").read_text(encoding="utf-8")
+            self.assertIn("-work dut_lib", dut_vlan_text)
+            self.assertIn("flist/dut_rtl.f", dut_vlan_text)
+
+            tb_vlan_text = (db_workdir / "analysis_tb_top_vlan.csh").read_text(encoding="utf-8")
+            self.assertIn("-work tb_lib", tb_vlan_text)
+            self.assertIn("flist/tb_top.f", tb_vlan_text)
+
+            compiler_opts_text = (db_workdir / "compilerOptions.qel").read_text(encoding="utf-8")
+            self.assertIn("compilerOption -add {SAProtocol CLASSIC}", compiler_opts_text)
+            self.assertIn("source ./tieNet.qel", compiler_opts_text)
+            self.assertIn("source ./keepNet.qel", compiler_opts_text)
+
+            keep_text = (db_workdir / "keepNet.qel").read_text(encoding="utf-8")
+            self.assertIn("keepNet -add {tb_mixed_top.u_dut.vhdl_mac_val}", keep_text)
+
+            tie_text = (db_workdir / "tieNet.qel").read_text(encoding="utf-8")
+            self.assertIn("tieNet -add {tb_mixed_top.u_dut.scan_mode 0}", tie_text)
+
+            stub_text = (db_workdir / "stubConfig").read_text(encoding="utf-8")
+            self.assertIn("tb_mixed_top.u_dut.u_ana_sensor", stub_text)
+
+            ixcom_text = (db_workdir / "ixcom_build.csh").read_text(encoding="utf-8")
+            for token in (
+                "+dut+tb_mixed_top",
+                "-top tb_mixed_top",
+                "-instanceStubFile ./stubConfig",
+                "-xmcompile",
+                "-work tb_lib",
+                "-L dut_lib",
+                "-L vhdl_lib",
+            ):
+                self.assertIn(token, ixcom_text)
+
+            xrun_text = (db_workdir / "xrun_comp.csh").read_text(encoding="utf-8")
+            for token in ("-dpi", "-top sw_sim_mon", "tb/sw_sim_mon.sv", "tb/dpi_mon.cpp"):
+                self.assertIn(token, xrun_text)
+
+            sim_summary = run_sim(cfg, db_workdir, sim_dir, "mixed_smoke_01", gen_only=True)
+            run_tcl = (sim_summary.workdir / "run.tcl").read_text(encoding="utf-8")
+            expected_run_sa = cfg.resolve_path("${DEMO_DIR}/sim/run_sa.tcl")
+            for token in (
+                "xc on -xt0 -zt0 -tbrun",
+                "run -swap",
+                f'source "{expected_run_sa}"',
+            ):
+                self.assertIn(token, run_tcl)
+
+    def test_load_example_cdn_vuart_avip_toml_and_render_gen_only(self) -> None:
+        from kemu_src.build import run_build
+        from kemu_src.sim import run_sim
+
+        demo_dir = _REPO_ROOT / "examples" / "cdn_vuart_avip"
+        cfg = load_db_config(str(demo_dir / "cdn_vuart_avip"))
+        self.assertEqual(cfg.database.name, "cdn_vuart_avip")
+        self.assertEqual(cfg.database.top, "hw_top")
+        for cmd, act in [("build", "all"), ("sim", ""), ("release", "")]:
+            validate_for_command(cfg, cmd, act=act)
+
+        flist_path = demo_dir / "vuart_hw.f"
+        tcl_path = demo_dir / "run_sa.tcl"
+        self.assertTrue(flist_path.is_file())
+        self.assertTrue(tcl_path.is_file())
+        flist_text = flist_path.read_text(encoding="utf-8")
+        self.assertNotIn("#", flist_text)
+        for token in (
+            "+incdir+${AVIP_UTILS_DIR}/hdl",
+            "+incdir+${VUART_AVIP_DIR}/hdl",
+            "+libext+.sv",
+            "-y ${VUART_AVIP_DIR}/hdl",
+            "${AVIP_UTILS_DIR}/hdl/cdn_avip_utils_top.sv",
+            "${VUART_CASE_DIR}/hw_top.sv",
+            "${VUART_CASE_DIR}/dut0.sv",
+            "${VUART_CASE_DIR}/dut1.sv",
+        ):
+            self.assertIn(token, flist_text)
+        tcl_text = tcl_path.read_text(encoding="utf-8")
+        self.assertIn("\nrun\n", tcl_text)
+        self.assertIn("\nexit\n", tcl_text)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            com_dir = root / "com"
+            sim_dir = root / "sim"
+            build_summary = run_build(cfg, com_dir, "all", gen_only=True)
+            db_workdir = build_summary.workdir
+            self.assertEqual(db_workdir, com_dir / "cdn_vuart_avip")
+
+            libmap_text = (db_workdir / "libmap.rc").read_text(encoding="utf-8")
+            self.assertIn("vuart_lib => ./WORK/vuart_lib", libmap_text)
+
+            vlan_text = (db_workdir / "analysis_vuart_hw_vlan.csh").read_text(encoding="utf-8")
+            expected_vuart_f = cfg.resolve_path("${KEMU_HOME}/examples/cdn_vuart_avip/vuart_hw.f")
+            for token in (
+                "-vtimescale 1ns/1ns",
+                "+define+CDN_AVIP_USING_DPI_AND_MULTI_CHANNEL",
+                "+define+C_TEST_CONFIG",
+                "+define+VUART_AVIP_FLOW",
+                f"-f '{expected_vuart_f}'",
+            ):
+                self.assertIn(token, vlan_text)
+
+            ixcom_text = (db_workdir / "ixcom_build.csh").read_text(encoding="utf-8")
+            for token in (
+                "-xmcompile",
+                "-work vuart_lib",
+                "+dut+hw_top",
+                "-top hw_top",
+                "+dut+cdn_avip_utils_top",
+                "-top cdn_avip_utils_top",
+            ):
+                self.assertIn(token, ixcom_text)
+
+            xrun_text = (db_workdir / "xrun_comp.csh").read_text(encoding="utf-8")
+            for token in (
+                "-dpi",
+                "-top cdn_avip_sv_event",
+                "-lAVIP_vuart_cpp",
+                "cdn_avip_tool_dep_layer.cpp",
+                "SendData/test.cpp",
+            ):
+                self.assertIn(token, xrun_text)
+
+            sim_summary = run_sim(cfg, db_workdir, sim_dir, "send_data_01", gen_only=True)
+            sim_csh = (sim_summary.workdir / "sim.csh").read_text(encoding="utf-8")
+            run_tcl = (sim_summary.workdir / "run.tcl").read_text(encoding="utf-8")
+            self.assertIn(
+                "-sv_lib /proj/emu/avip_packages/cdn_vuart_avip/lib/64bit/libAVIP_vuart_cpp.so",
+                sim_csh,
+            )
+            expected_vuart_tcl = cfg.resolve_path("${KEMU_HOME}/examples/cdn_vuart_avip/run_sa.tcl")
+            for token in (
+                "xc on -xt0 -zt0 -tbrun",
+                "run -swap",
+                f'source "{expected_vuart_tcl}"',
+            ):
+                self.assertIn(token, run_tcl)
 
 
 if __name__ == "__main__":

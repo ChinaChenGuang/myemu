@@ -1,0 +1,155 @@
+# ==============================================================================
+# KEMU Cadence UART AVIP Demo 配置（test_c_interface/SendData · WXE 25.08）
+# ------------------------------------------------------------------------------
+# 目标用例：cdn_vuart_avip/examples/test_c_interface/SendData
+#   - 双 UART transactor（dut0 / dut1）+ C++ DPI Proxy（test.cpp）
+#   - 收到 UART1 终止字符 '#' 后自动调用 c_stop_sim() 退出，无需外部文件或 xterm
+#
+# 上机前按 Rocky 8 实际环境核对顶部集中配置的以下几行（deploy.csh 已自动填入 KEMU_HOME）：
+#   1. [env].emu_root           — 项目根目录（纯绝对路径，供 TOML 内相对路径解析；CLI --comdir/--simdir 相对当前终端目录 $PWD）
+#   2. [env.vars].XLM_HOME      — Xcelium 安装目录（提供 tools.lnx86/include）
+#   3. [env.vars].KEMU_HOME     — KEMU 部署目录（deploy.csh 安装时已自动替换为实际 <prefix>）
+#   4. [env.vars].AVIP_ROOT     — 包含 cdn_vuart_avip 与 cdn_avip_utils 的父目录
+#   5. [emulator] & [ixcom].boards — 实际 Palladium 机台 host / et3confg / 板卡号
+#
+# Rocky 8 真机运行示例（先 module use <KEMU_HOME>/modulefiles && module load kemu）：
+#   kemu build --db <KEMU_HOME>/examples/cdn_vuart_avip/cdn_vuart_avip --comdir com --act all
+#   kemu sim   --db <KEMU_HOME>/examples/cdn_vuart_avip/cdn_vuart_avip \
+#              --db-path com/cdn_vuart_avip --simdir sim_runs --session send_data_01
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# [1/8] [database] — 数据库身份标识与硬件顶层模块
+# ------------------------------------------------------------------------------
+[database]
+name = 'cdn_vuart_avip'
+top = 'hw_top'
+
+# ------------------------------------------------------------------------------
+# [2/8] [env] & [env.vars] — 环境隔离根路径与集中式工具/包路径变量
+# ------------------------------------------------------------------------------
+[env]
+# TODO(上机前修改): 项目根目录（纯绝对路径，供 TOML 内相对路径解析；CLI --comdir / --simdir 相对当前终端 $PWD）
+emu_root = '/proj/emu/vuart_demo'
+# 如需初始化 Cadence 工具 PATH / License，可在此配置按序 source 的 csh 脚本
+setup_scripts = []
+# setup_scripts = ['env/setup_palladium.csh']
+bsub = false
+queues = []
+
+[env.vars]
+XE_SA_FAST_DOWNLOAD = '1'
+# Rocky 8 真机已验证的 IXCOM / MMP 路径（若版本不同可按需调整）
+IXCOM_HOME = '/tools/cadence/IXCOM/2508.s003'
+AXIS_HOME = '${IXCOM_HOME}/share'
+MMP_HOME = '/tools/cadence/mmp/2306/23.06.000.s000'
+# TODO(上机前修改): Rocky 8 真机上的 Xcelium 安装目录、KEMU 部署目录与 AVIP 包目录
+XLM_HOME = '/tools/cadence/XCELIUM/2503'
+KEMU_HOME = '/proj/emu/kemu'
+AVIP_ROOT = '/proj/emu/avip_packages'
+VUART_AVIP_DIR = '${AVIP_ROOT}/cdn_vuart_avip'
+AVIP_UTILS_DIR = '${AVIP_ROOT}/cdn_avip_utils'
+VUART_CASE_DIR = '${VUART_AVIP_DIR}/examples/test_c_interface/SendData'
+
+# ------------------------------------------------------------------------------
+# [3/8] [emulator] & [emulator.machines] — Palladium 硬件机台配置
+# ------------------------------------------------------------------------------
+[emulator]
+# TODO(上机前修改): 切换为目标 Palladium 机台别名
+active = 'horizon_z2'
+
+[emulator.machines]
+horizon_z2 = { host = 'horizon_z2', et3confg = '/match3/scd.et3confg' }
+# 若机台无需 et3confg 文件、直接通过 XE_HOST 连接，可改用：
+# z2_direct = { host = 'horizon_z2' }
+
+# ------------------------------------------------------------------------------
+# [4/8] [analysis] & [[analysis.module]] — 前端分析（vlan，xecmdref.pdf P969-P983）
+# ------------------------------------------------------------------------------
+[analysis]
+max_workers = 1
+# 共享 AVIP DPI 多通道宏定义
+define_list = ['CDN_AVIP_USING_DPI_AND_MULTI_CHANNEL']
+# vlan 使用 -vtimescale（xecmdref.pdf P983；uart_dpi_layer.sv 无内置 `timescale 指令）
+vlog_opts = ['-64', '-vtimescale 1ns/1ns']
+
+[[analysis.module]]
+name = 'vuart_hw'
+worklib = 'vuart_lib'
+verilog_filelist = ['${KEMU_HOME}/examples/cdn_vuart_avip/vuart_hw.f']
+define_list = ['C_TEST_CONFIG', 'VUART_AVIP_FLOW']
+
+# ------------------------------------------------------------------------------
+# [5/8] [ixcom] — IXCOM 硬件编译（compileIXCOM.pdf P85-P89, xecmdref.pdf P1058/P1061）
+# ------------------------------------------------------------------------------
+[ixcom]
+# TODO(上机前修改): 按实际机台板卡分配填写（如 '0' / '0-11'，留空则不导出 XE_BOARDS）
+boards = '0'
+# 说明：
+#   - -xmcompile 取代旧版 21.x 脚本的 -nccompile / +xe_alt_xlm，生成 xc_work/xrun.f（xecmdref.pdf P1061）
+#   - -work vuart_lib 令未限定库名的 -top hw_top 与 -top cdn_avip_utils_top 从 vuart_lib 解析（xecmdref.pdf P1058）
+#   - +dut+cdn_avip_utils_top 与 -top cdn_avip_utils_top 为 AVIP DPI 必需的第二硬件顶层（xecmdref.pdf P1085-P1086）
+opts = [
+  '-64',
+  '-xmcompile',
+  '-work vuart_lib',
+  '+dut+cdn_avip_utils_top',
+  '-top cdn_avip_utils_top',
+  '-timescale 1ns/1ns',
+  '-rtlchk error',
+  '+nowarn+_IGNORE_DELAY',
+]
+
+# ------------------------------------------------------------------------------
+# [6/8] [xrun] — HVL / AVIP C++ DPI 软模 Elaboration（compileIXCOM.pdf P85-P92）
+# ------------------------------------------------------------------------------
+[xrun]
+opts = [
+  '-dpi',
+  '-top cdn_avip_sv_event',
+  '${AVIP_UTILS_DIR}/hdl/cdn_avip_sv_event.sv',
+  '-defineall CDN_AVIP_USING_DPI_AND_MULTI_CHANNEL',
+  '-timescale 1ns/1ns',
+  '-Wcxx,-std=c++17',
+  '-D_GLIBCXX_USE_CXX11_ABI=1',
+  '-L${VUART_AVIP_DIR}/lib/64bit',
+  '-L${AVIP_ROOT}/../tools/lib/64bit',
+  '-L${IXCOM_HOME}/tools.lnx86/lib/64bit',
+  '-lAVIP_vuart_cpp',
+  '-I${AVIP_UTILS_DIR}/c',
+  '-I${VUART_AVIP_DIR}/c',
+  '-I${XLM_HOME}/tools.lnx86/include',
+  '-I${AXIS_HOME}/etc/tba',
+  '-I${AXIS_HOME}/etc/ixcom',
+  '-I${IXCOM_HOME}/share/uxe/etc/tba',
+  '-I${IXCOM_HOME}/share/uxe/etc/ixcom',
+]
+cpp_files = [
+  '${AVIP_UTILS_DIR}/c/cdn_avip_tool_dep_layer.cpp',
+  '${VUART_CASE_DIR}/test.cpp',
+]
+
+# ------------------------------------------------------------------------------
+# [7/8] [sim] — SA 仿真运行（xeDebug，DebuggingDesigns.pdf P49-P57, xecmdref.pdf P1215）
+# ------------------------------------------------------------------------------
+[sim]
+tcl_file = '${KEMU_HOME}/examples/cdn_vuart_avip/run_sa.tcl'
+opts = [
+  '--ncsim',
+  '-xmfatal NOTEXP',
+  '-sv_lib ${VUART_AVIP_DIR}/lib/64bit/libAVIP_vuart_cpp.so',
+]
+runtime_options = [
+  'xeset allowExtraForcing warn',
+  'xc on -xt0 -zt0 -tbrun',
+  'run -swap',
+]
+
+# ------------------------------------------------------------------------------
+# [8/8] [release] — 数据库发布打包
+# ------------------------------------------------------------------------------
+[release]
+dest_dir = 'release'
+db_prefix = 'database'
+include = ['xc_work', 'WORK', 'hw_lib', 'libmap.rc']
+exclude = ['*.tmp', '*.bak']

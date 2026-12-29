@@ -22,7 +22,7 @@
 2. **严格接口与路径规则**：
    - **唯一 CLI 参数**：仅支持 `--db <db_name>`（无 `-db` 别名；未带 `.toml` 后缀时自动补全），无 `ice`/`ixcom` 二级子命令（统一为 `kemu build` / `kemu sim` / `kemu release`）。
    - **严格环境隔离**：Python 侧绝不读取外部 shell 环境变量；`[env].emu_root` 必须为绝对路径，并在生成的 `.csh` 脚本第 1 行导出 `setenv EMU_ROOT '<emu_root>'`。
-   - **路径基准与变量展开**：配置与 CLI（`--comdir` / `--db-path` / `--simdir`）中的相对路径（支持 `../`）统一以 `[env].emu_root` 为基准解析；TOML 内部变量引用**只支持 `${VAR}` 写法**（禁止裸 `$VAR`），且仅从 `EMU_ROOT` 与 `[env.vars]` 解析。
+   - **路径基准与变量展开**：TOML 配置内部的相对路径（支持 `../`）统一以 `[env].emu_root` 为基准解析；CLI 配置文件参数 `--db` 按普通文件系统路径相对当前工作目录（`$PWD`）定位（未带 `.toml` 时自动补全，不做 `${VAR}` 展开）；其余 CLI 路径参数（`--comdir` / `--db-path` / `--simdir`）先展开 `${VAR}`，再将相对路径以执行命令时的当前工作目录（`$PWD`）为基准解析（如需指向项目根下路径，可显式写 `${EMU_ROOT}/...` 或绝对路径）；TOML 内部变量引用**只支持 `${VAR}` 写法**（禁止裸 `$VAR`），且仅从 `EMU_ROOT` 与 `[env.vars]` 解析。
    - **全局一套 LSF 配置**：`bsub`、`queues`、`bsub_opts` 仅在 `[env]` 配置，不在各阶段重复覆写。
    - **书写风格**：UTF-8 + LF；字符串默认用单引号 `'...'`（避免正则 `\` 二次转义）；完整命令行 flag 与参数值写在同一字符串元素中（如 `'-timescale 1ns/1ps'`）。
 
@@ -45,7 +45,7 @@
 
 | 字段 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|
-| `emu_root` | string | **是** | - | 项目根目录绝对路径（相对路径与 `${EMU_ROOT}` 的唯一锚点）；脚本开头导出 `setenv EMU_ROOT` |
+| `emu_root` | string | **是** | - | 项目根目录绝对路径（TOML 内部相对路径与 `${EMU_ROOT}` 的锚点）；脚本开头导出 `setenv EMU_ROOT` |
 | `setup_scripts` | list[str] | 否 | `[]` | 在 `setenv` 之后、`cd` 之前按序 `source` 的脚本列表（相对 `emu_root` 或绝对路径） |
 | `bsub` | bool | 否 | `false` | 全局 LSF 开关；`false` 本地 `tcsh` 直接执行，`true` 走 `bsub` 提交 |
 | `queues` | list[str] | 否 | `[]` | 全局 LSF 队列列表（供 `bsub -q` 及 `tools/emu_gen_computefarm` 使用；每项必须非空且禁止包含空白字符） |
@@ -77,7 +77,7 @@
 |---|---|---|---|---|
 | `max_workers` | int | 否 | `4` | `[[analysis.module]]` 并发编译线程上限 |
 | `default_libmaprc` | string | 否 | `''` | 可选，标准库映射文件（如 `STD`/`IEEE`/`AXIS`），非空时在 `libmap.rc` 开头生成 `include <path>`（禁止包含空白字符，`compileIXCOM.pdf` P31–P33） |
-| `vlog_opts` | list[str] | 否 | `[]` | 所有 Verilog/SV 模块共享的 `vlan` 额外选项（模板已内置 `-sv`、`-libmaprc libmap.rc` 及底层库按需检索 `-v "${IXCOM_HOME}/share/etc/ixcom/IXCclkgen.sv"`、`-v "${MMP_HOME}/utils/cdn_mmp_utils/sv/cdn_mmp_utils.sv"`；其中 `vlan -v` 语法见 `xecmdref.pdf` P975，`IXCclkgen.sv` 原语需求见 `xecmdref.pdf` P996 / `compileIXCOM.pdf` P141–P142，具体 `${IXCOM_HOME}/share/...` 与 `${MMP_HOME}/utils/...` 目录布局为目标 Rocky 8 真机实测安装约定，运行期需由 `[env.vars]` 或 `setup_scripts` 提供 `IXCOM_HOME` 与 `MMP_HOME`） |
+| `vlog_opts` | list[str] | 否 | `[]` | 所有 Verilog/SV 模块共享的 `vlan` 额外选项（模板已内置 `-sv`、`-libmaprc libmap.rc` 及底层库配套 `"+incdir+${IXCOM_HOME}/share/etc/ixcom"`、`"+incdir+${MMP_HOME}/utils/cdn_mmp_utils/sv"` 与按需检索 `-v "${IXCOM_HOME}/share/etc/ixcom/IXCclkgen.sv"`、`-v "${MMP_HOME}/utils/cdn_mmp_utils/sv/cdn_mmp_utils.sv"`；其中 `vlan -v` 语法见 `xecmdref.pdf` P975、`+incdir+path` 见 `xecmdref.pdf` P977，`IXCclkgen.sv` 原语需求见 `xecmdref.pdf` P996 / `compileIXCOM.pdf` P141–P142，具体 `${IXCOM_HOME}/share/...` 与 `${MMP_HOME}/utils/...` 目录布局为目标 Rocky 8 真机实测安装约定，运行期需由 `[env.vars]` 或 `setup_scripts` 提供 `IXCOM_HOME` 与 `MMP_HOME`） |
 | `vhdl_opts` | list[str] | 否 | `[]` | 所有 VHDL 模块共享的 `vhan` 额外选项（模板已内置 `-libmaprc libmap.rc`） |
 | `define_list` | list[str] | 否 | `[]` | 共享宏定义（写纯宏名如 `'PALLADIUM'`，每项必须非空且禁止包含空白字符，模板自动拼 `+define+`，`xecmdref.pdf` P969） |
 

@@ -189,7 +189,7 @@ class DbConfig:
         return Path(_resolve_path_str(raw_path, self.env.emu_root, self.env_table(), field_name))
 
     def resolve_cli_path(self, raw_path: str | Path, field_name: str) -> Path:
-        """Validate, expand `${VAR}`, and resolve a CLI path flag against `[env].emu_root`."""
+        """Validate, expand `${VAR}`, and resolve a CLI path flag against `os.getcwd()`."""
         if not isinstance(raw_path, (str, Path)):
             raise ConfigError(f"{field_name} must be a path string")
         raw_str = str(raw_path).strip()
@@ -198,7 +198,12 @@ class DbConfig:
         expanded = _expand_vars(raw_str, self.env_table(), field_name).strip()
         if not expanded:
             raise ConfigError(f"{field_name} must not be empty")
-        return self.resolve_path(expanded, field_name)
+        if any(ord(ch) < 32 or ch in ("'", '"') for ch in expanded):
+            raise ConfigError(
+                f"{field_name} path must not contain quotes or control characters: {expanded!r}"
+            )
+        resolved = expanded if os.path.isabs(expanded) else os.path.join(os.getcwd(), expanded)
+        return Path(os.path.normpath(resolved))
 
     def active_machine(self) -> MachineConfig:
         """Return the active `MachineConfig`, raising `ConfigError` if missing."""
