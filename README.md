@@ -31,7 +31,7 @@ kemu help
 
 ## 2. 核心命令速查（`./kemu`）
 
-> 约定：`--db` 传入配置文件路径（`.toml` 后缀可省略），配置文件名主干必须与 `[database].name` 完全一致（例如 `examples/ixcom_database.toml` 对应 `name = 'ixcom_database'`）。相对 `--comdir` / `--db-path` / `--simdir` 统一基于 `[env].emu_root` 解析。
+> 约定：`--db` 传入配置文件路径（`.toml` 后缀可省略，按普通文件系统路径相对 `$PWD` 解析），配置文件名主干必须与 `[database].name` 完全一致（例如 `examples/ixcom_database.toml` 对应 `name = 'ixcom_database'`）。CLI 相对路径参数 `--comdir` / `--db-path` / `--simdir` 在展开 `${VAR}` 后基于当前工作目录（`$PWD`）解析（如需指向项目根可显式写 `${EMU_ROOT}/...`）；TOML 文件内部相对路径以 `[env].emu_root` 为基准。
 
 ### 2.1 查看帮助
 ```csh

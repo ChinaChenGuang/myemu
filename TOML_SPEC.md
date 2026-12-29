@@ -45,7 +45,7 @@
 
 | 字段 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|
-| `emu_root` | string | **是** | - | 项目根目录绝对路径（相对路径与 `${EMU_ROOT}` 的唯一锚点）；脚本开头导出 `setenv EMU_ROOT` |
+| `emu_root` | string | **是** | - | 项目根目录绝对路径（TOML 内部相对路径与 `${EMU_ROOT}` 的锚点）；脚本开头导出 `setenv EMU_ROOT` |
 | `setup_scripts` | list[str] | 否 | `[]` | 在 `setenv` 之后、`cd` 之前按序 `source` 的脚本列表（相对 `emu_root` 或绝对路径） |
 | `bsub` | bool | 否 | `false` | 全局 LSF 开关；`false` 本地 `tcsh` 直接执行，`true` 走 `bsub` 提交 |
 | `queues` | list[str] | 否 | `[]` | 全局 LSF 队列列表（供 `bsub -q` 及 `tools/emu_gen_computefarm` 使用；每项必须非空且禁止包含空白字符） |

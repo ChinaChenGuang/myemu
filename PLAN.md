@@ -42,7 +42,7 @@ CLI 参数 + database.toml -> Python 解析与严格校验 -> Jinja2 渲染 xxx.
   - **SA 软件编译**：独立阶段（`xrun_comp.csh.j2`），基础骨架为 `xrun -64 -elaborate -f xc_work/xrun.f -xmlibdirname hw_lib`，项目级参数（如 `-dpi`、软件 TB/AVIP 顶层 `-top <sw_top>`、AVIP `.sv` 源文件）经 `[xrun].opts` 透传（`compileIXCOM.pdf` P85–P88, P155），与硬件编译 `ixcom` 解耦；
   - **Verdi Lib 库**：由 `tools/emu_gen_verdi_lib` 独立工具生成（`vhdlcom` 编译 VHDL、`vericom` 编译 Verilog），编译阶段并行调用；
   - **仿真**：`xeDebug -xmlibdirname hw_lib ... --input run.tcl`（`xecmdref.pdf` P243–P249、`DebuggingDesigns.pdf` P15, P26–P28, P49–P50、`compileIXCOM.pdf` P92、`emulator.pdf` P13–P15）。
-- **严格环境隔离**：Python 侧绝不读取外部 `os.environ`；路径锚点来自 `[env].emu_root`（相对路径自动挂到 `emu_root` 下，支持 `../`），TOML 变量引用严格只认 `${VAR}`（拒绝裸 `$VAR`）；生成的脚本采用 `#!/usr/bin/env tcsh` + `setenv` + `source`（显式 `$status` 检查）并通过 `tcsh -f` 执行以跳过个人 `~/.cshrc`。
+- **严格环境隔离**：Python 侧绝不读取外部 `os.environ`；TOML 内部路径锚点来自 `[env].emu_root`（TOML 内相对路径自动挂到 `emu_root` 下，支持 `../`；CLI 相对路径参数基于当前工作目录 `$PWD` 解析），TOML 变量引用严格只认 `${VAR}`（拒绝裸 `$VAR`）；生成的脚本采用 `#!/usr/bin/env tcsh` + `setenv` + `source`（显式 `$status` 检查）并通过 `tcsh -f` 执行以跳过个人 `~/.cshrc`。
 - **调度方式**：LSF 参数仅在 `[env]` 全局配置一套（`bsub` / `queues` / `bsub_opts`）；提供 `--gen-only` 选项仅渲染脚本而不执行。
 
 ---
@@ -112,7 +112,7 @@ KEMU/
 
 ### 5.2 `kemu build`
 - `kemu build --db <db_name> --comdir <path> --act <analysis|ixcom|xrun|all|stage1,stage2,...> [--gen-only]`
-  - **唯一参数规范**：仅支持 `--db`（无 `-db` 别名）；`--comdir` 绝对路径直接使用，相对路径以 `[env].emu_root` 为基准解析。
+  - **唯一参数规范**：仅支持 `--db`（无 `-db` 别名）；`--comdir` 展开 `${VAR}` 后绝对路径直接使用，相对路径以当前工作目录（`$PWD`）为基准解析（如需指向项目根可显式写 `${EMU_ROOT}/...`）。
   - **工作目录**：`<comdir>/<database.name>/`
   - **`--act` 支持的动作**：
     - 单个阶段：`analysis`、`ixcom`、`xrun`
