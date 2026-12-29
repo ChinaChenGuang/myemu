@@ -34,7 +34,7 @@ def _sample_header(stage_name: str, workdir: str = "/emu/com/database/db1") -> d
 class TestRender(unittest.TestCase):
     """Test AST contract checks, StrictUndefined rendering, and file output behavior."""
 
-    def test_validate_template_contracts_all_13_templates(self) -> None:
+    def test_validate_template_contracts_all_15_templates(self) -> None:
         contracts = validate_template_contracts()
         self.assertEqual(len(contracts), 15)
         self.assertIn("shared/_env_header.csh.j2", contracts)
@@ -89,7 +89,7 @@ class TestRender(unittest.TestCase):
                 with self.assertRaisesRegex(RenderError, "Failed to read template"):
                     validate_template_contracts(tpl_dir)
 
-    def test_render_all_13_templates_success(self) -> None:
+    def test_render_all_15_templates_success(self) -> None:
         renderer = TemplateRenderer()
 
         # 1. shared/_env_header.csh.j2

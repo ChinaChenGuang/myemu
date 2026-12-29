@@ -20,7 +20,7 @@
 
 ---
 
-## 3. 全量模板渲染字段契约（共 13 个模板）
+## 3. 全量模板渲染字段契约（共 15 个模板）
 
 ### 3.1 公共环境头模板（`templates/shared/`，1 个）
 
@@ -39,7 +39,7 @@
 
 ---
 
-### 3.2 IXCOM 统一流模板（`templates/ixcom/`，12 个）
+### 3.2 IXCOM 统一流模板（`templates/ixcom/`，14 个）
 
 | 模板 | 产物文件名 | 触发条件 | 自身模板变量（除 `_env_header` 外） | WXE 25.08 依据 |
 |---|---|---|---|---|
@@ -54,7 +54,9 @@
 | `ixcom/ixcom_build.csh.j2` | `ixcom_build.csh` | `build --act` 包含 `ixcom`（或 `all`） | `emu_host`, `et3confg`, `boards`, `libmaprc`, `top`, `clk_module`, `clk_timescale`, `vaelab_opts`, `wipe_modules`, `instance_stubs`, `opts` | `compileIXCOM.pdf` P19/P40–41/P45–46/P163, `emulator.pdf` P13–15 |
 | `ixcom/xrun_comp.csh.j2` | `xrun_comp.csh` | `build --act` 包含 `xrun`（或 `all`） | `opts`, `cpp_files` | `compileIXCOM.pdf` P85–88, P92, P155 |
 | `ixcom/sim.csh.j2` | `sim.csh` | `kemu sim` | `emu_host`, `et3confg`, `db_path`, `opts`, `run_tcl` | `xecmdref.pdf` P243–249, `DebuggingDesigns.pdf` P15/P26–28/P49–50, `compileIXCOM.pdf` P92, `emulator.pdf` P13–15 |
-| `ixcom/run.tcl.j2` | `run.tcl` | `kemu sim` | `db_name`, `db_path`, `emu_host`, `session_name`, `runtime_options`, `tdf_file`, `tcl_file` | `DebuggingDesigns.pdf` P49/P52/P31, `xecmdref.pdf` P246/P614–P615/P673/P798/P801/P821/P830/P836/P892/P919/P1215, `emulator.pdf` P14–15 |
+| `ixcom/run.tcl.j2` | `run.tcl` | `kemu sim --mode hw` | `db_name`, `db_path`, `emu_host`, `session_name`, `runtime_options`, `tdf_file`, `tcl_file` | `DebuggingDesigns.pdf` P49/P52/P31, `xecmdref.pdf` P246/P614–P615/P673/P798/P801/P821/P830/P836/P892/P919/P1215, `emulator.pdf` P14–15 |
+| `ixcom/sim_sw.csh.j2` | `sim_sw.csh` | `kemu sim --mode sw` | `db_path`, `sw_opts`, `sw_run_tcl` | `DebuggingDesigns.pdf` P15, `xceliumIXCOM.pdf` P22–P23, `compileIXCOM.pdf` P92, `emulator.pdf` P92, `xecmdref.pdf` P216–P217 |
+| `ixcom/sw_run.tcl.j2` | `sw_run.tcl` | `kemu sim --mode sw` | `db_name`, `sw_tcl_file` | `DebuggingDesigns.pdf` P15, `xceliumIXCOM.pdf` P22 |
 
 #### 逐模板字段类型与来源说明
 

@@ -57,7 +57,7 @@ KEMU/
 ├── GEMINI.md                   # 工作区强约束规则（WXE 25.08 官方手册核验 + tcsh/隔离/极简接口约定）
 ├── PLAN.md                     # 项目规划与协作约束
 ├── TOML_SPEC.md                # database.toml 规范（8-Section IXCOM 统一流）
-├── TEMPLATE_SPEC.md            # Jinja2 模板边界原则与 13 个模板渲染字段契约
+├── TEMPLATE_SPEC.md            # Jinja2 模板边界原则与 15 个模板渲染字段契约
 ├── kemu_src/                   # 核心代码（扁平结构，不区分 *_ice.py / *_ixcom.py）
 │   ├── __init__.py
 │   ├── cli.py                  # 命令行入口：help / build / sim / release
@@ -67,7 +67,7 @@ KEMU/
 │   ├── build.py                # build：analysis / ixcom / xrun / all / 逗号分隔多阶段
 │   ├── sim.py                  # sim：run.tcl 与 sim.csh 生成与执行
 │   └── release.py              # release：tar 打包与 DB 单层时间戳目录发布
-├── templates/                  # Jinja2 模板（共 13 个，严格对齐 WXE 25.08）
+├── templates/                  # Jinja2 模板（共 15 个，严格对齐 WXE 25.08）
 │   ├── shared/
 │   │   └── _env_header.csh.j2  # 公共 tcsh 环境头部模板（setenv / source / cd）
 │   └── ixcom/
@@ -82,7 +82,9 @@ KEMU/
 │       ├── keepNet.qel.j2      # keepNet 模板（由 compilerOptions.qel source 加载）
 │       ├── stubConfig.j2       # instanceStub 纯文本 RTL 层次路径（每行一个点分路径，供 ixcom -instanceStubFile 使用）
 │       ├── sim.csh.j2
-│       └── run.tcl.j2
+│       ├── run.tcl.j2
+│       ├── sim_sw.csh.j2       # 纯软件仿真运行模板（xrun -R 复用 hw_lib）
+│       └── sw_run.tcl.j2       # 纯软件仿真 Tcl 模板（默认 run + exit）
 ├── tools/                      # 解耦的独立专属脚本工具（不写模板，保持 kemu_src 精简）
 │   ├── emu_gen_computefarm     # LSF 队列实时探测并生成 computeFarm.json
 │   ├── emu_gen_clocks          # 解析 Excel (.xlsx) 时钟表生成 clocks.qel（try-flow 版，待正式 CRG 列映射，Issue #16）
@@ -124,9 +126,10 @@ KEMU/
     - `all`：顺序执行 `analysis` -> `ixcom` -> `xrun`。
 
 ### 5.3 `kemu sim`
-- `kemu sim --db-cfg <db_name> --db-path <path> --simdir <path> --session <session_dir> [--gen-only]`
-  - CLI `--session <session_dir>` 决定外层仿真工作目录 `<simdir>/<session_dir>/`（与 LSF 作业名后缀）；`sim.py` 同时通过 `pwd.getpwuid(os.getuid()).pw_name`（不读外部 `os.environ`）自动生成内层调试会话名 `session_name = <username>_session_<MMDDHHMMSS>`。
-  - 在 `<simdir>/<session_dir>/` 下渲染 `run.tcl`（固定先执行 `debug "<db_path>" -session <session_name>` 与 `host <emu_host>` 建立 SA 调试会话与主机上下文，`debug -session` 会在该运行目录下创建 `<session_name>.session/` 并切换当前目录；在 `host` 之后按需原样渲染 `[sim].runtime_options`，再按需加载绝对路径的 `[sim].tdf_file` 与 `[sim].tcl_file`）与 `sim.csh`（注入 `XE_HOST` / `XE_HOST_FILE` 与可选 `DBE_HOST`，检查 `<db_path>/hw_lib` 存在后在运行目录自动建立/更新 `./hw_lib -> <db_path>/hw_lib` 软链，最后运行 `xeDebug -xmlibdirname hw_lib <[sim].opts> --input run.tcl`）。
+- `kemu sim --db-cfg <db_name> --db-path <path> --simdir <path> --session <session_dir> [--mode hw|sw] [--gen-only]`
+  - CLI `--session <session_dir>` 决定外层仿真工作目录 `<simdir>/<session_dir>/`（与 LSF 作业名后缀）。
+  - **`--mode hw`（默认）**：`sim.py` 通过 `pwd.getpwuid(os.getuid()).pw_name`（不读外部 `os.environ`）自动生成内层调试会话名 `session_name = <username>_session_<MMDDHHMMSS>`。在 `<simdir>/<session_dir>/` 下渲染 `run.tcl`（固定先执行 `debug "<db_path>" -session <session_name>` 与 `host <emu_host>` 建立 SA 调试会话与主机上下文，`debug -session` 会在该运行目录下创建 `<session_name>.session/` 并切换当前目录；在 `host` 之后按需原样渲染 `[sim].runtime_options`，再按需加载绝对路径的 `[sim].tdf_file` 与 `[sim].tcl_file`）与 `sim.csh`（注入 `XE_HOST` / `XE_HOST_FILE` 与可选 `DBE_HOST`，检查 `<db_path>/hw_lib` 存在后在运行目录自动建立/更新 `./hw_lib -> <db_path>/hw_lib` 软链，最后运行 `xeDebug -xmlibdirname hw_lib <[sim].opts> --input run.tcl`）。
+  - **`--mode sw`**：不校验 `[emulator].active`，渲染 `sw_run.tcl`（默认仅输出 `run` 与 `exit`，或 `source [sim].sw_tcl_file`，不含 `debug` / `host` / `xc on` / `run -swap` / `sdl`）与 `sim_sw.csh`（显式 `unsetenv XE_HOST` / `XE_HOST_FILE`，安全软链必需的 `hw_lib` / `xc_work`、存在的编译期 DB 目录 `dbFiles`/`QTDB`/`PDB` 等及可选 `.design` 隐藏文件，最后运行 `xrun -R -64 -xmlibdirname hw_lib <[sim].sw_opts> -input sw_run.tcl`）。
 
 ### 5.4 `kemu release`
 - `kemu release --db-cfg <db_name> --comdir <path> --type <tar|DB>`

@@ -291,7 +291,7 @@
     {
       "section": "[sim]",
       "title": "[7/8] 仿真运行与 xeDebug 调试",
-      "summary": "对应 sim.csh 与 run.tcl（通过 xeDebug -xmlibdirname hw_lib ... --input run.tcl 启动仿真）。",
+      "summary": "对应 --mode hw（默认：sim.csh + run.tcl，启动 xeDebug -xmlibdirname hw_lib --input run.tcl）与 --mode sw（sim_sw.csh + sw_run.tcl，复用同一份 hw_lib 启动 xrun -R，不占硬件机台）。",
       "parser_id": "dbc-parse_sim",
       "fields": [
         {
@@ -325,6 +325,22 @@
           "default": "[]",
           "example": "['-fsdb', '-gui', '-sv_lib ./stb/jtag/lib/64bit/libvdserver.so']",
           "desc": "透传给 xeDebug 的运行期选项（-fsdb / -gui / --ncsim / -xmfatal NOTEXP / +AUTOTERM / -sv_lib <so>，其中 -sv_lib 仅 SA 模式 AVIP 需要）。"
+        },
+        {
+          "name": "sw_tcl_file",
+          "type": "string",
+          "required": "可选",
+          "default": "''",
+          "example": "'sim/run_sw.tcl'",
+          "desc": "--mode sw 下在 sw_run.tcl 中 source 的纯软件仿真 Tcl 脚本（严禁含 debug/host/xc on/run -swap/sdl 等 xeDebug 命令）；留空默认输出 run + exit。"
+        },
+        {
+          "name": "sw_opts",
+          "type": "list[str]",
+          "required": "可选",
+          "default": "[]",
+          "example": "['-xmfatal NOTEXP', '-status', '-exit']",
+          "desc": "--mode sw 下透传给 xrun -R -64 -xmlibdirname hw_lib 的运行期选项。"
         }
       ]
     },
@@ -454,7 +470,7 @@
         {
           "lines": "170-184",
           "title": "按需配置校验、分发执行与 Ctrl+C 清理退出码 130",
-          "what_written": "校验 sim --session、load_db_config 与 validate_for_command，ConfigError 返回 2；正常时进入 _dispatch(args, cfg)；except KeyboardInterrupt 先调用 terminate_active_processes() 清理残留子进程组，再向 stderr 打印 'ERROR: Interrupted by user (Ctrl+C)' 并返回 130。",
+          "what_written": "按需校验 --session 与配置文件（提取 act 与 sim_mode = getattr(args, 'mode', 'hw') 一并传入 validate_for_command），调用 _dispatch()；外层捕获 KeyboardInterrupt 并清理活动进程组后返回 130。",
           "what_does": "把配置错误(2)与用户中断(130)都转化为单行友好提示，彻底消除 Ctrl+C 时的 Traceback 刷屏与孤儿 EDA 进程风险。",
           "why_written": "130 是 POSIX 约定（128 + SIGINT 2），让上层脚本与工程师一眼区分中断与普通失败。"
         }
@@ -501,7 +517,7 @@
         {
           "lines": "76-87",
           "title": "注册 sim 子命令参数",
-          "what_written": "注册 sim 子解析器，全部使用长选项：--db-cfg、--db-path、--simdir、--session（全部 required=True）和可选开关 --gen-only。",
+          "what_written": "注册 sim 子解析器，全部使用规范长选项：--db-cfg、--db-path、--simdir、--session（均为 required=True），新增 --mode（choices=SIM_MODES, default='hw'）以及可选布尔开关 --gen-only。",
           "what_does": "要求仿真前必须明确编译产物目录 --db-path、仿真输出根目录 --simdir 以及当前会话名 --session。",
           "why_written": "注意 --db-path 中间的短横线会被 argparse 自动转成属性名 args.db_path，符合 Python 变量命名规则。"
         },
@@ -594,7 +610,7 @@
         {
           "lines": "121-156",
           "title": "sim / release 子命令接通 run_sim() 与 run_release()",
-          "what_written": "sim 分支调用 run_sim(cfg, args.db_path, args.simdir, args.session, gen_only=args.gen_only)，捕获 ConfigError 返回 2、SimError/RenderError/RunError 返回 1，并输出 session/workdir 摘要；release 分支调用 run_release(cfg, args.comdir, args.release_type)，捕获 ConfigError 返回 2、ReleaseError 返回 1，并输出产物路径与条目数。",
+          "what_written": "sim 分支调用 run_sim(..., mode=args.mode, gen_only=args.gen_only)，成功后打印 OK ({mode}): sim --session {summary.session} --mode {summary.mode} in {summary.workdir}；release 分支调用 run_release() 并映射 ConfigError(2) / 运行错误(1)。",
           "what_does": "将 M4 仿真与 M5 发布正式接入 CLI，使 --gen-only 摘要、运行日志路径与发布输出全部可追踪。",
           "why_written": "各子命令分别捕获自身业务异常又共享同一套 0/1/2 退出码约定，既不吞掉渲染/执行错误，也让调用方能稳定区分参数配置问题与运行失败。"
         }
@@ -621,9 +637,9 @@
       "summary": "导入标准库 argparse/sys、build/sim/release/render/runner 异常与接口，并从 `db_config` 复用 `parse_build_actions`。",
       "chunks": [
         {
-          "lines": "19-23",
+          "lines": "1-23",
           "title": "文档说明、延迟注解、模块导入与规范白名单常量",
-          "what_written": "第 1-6 行导入 argparse 与 sys；第 8-20 行导入 BuildError/run_build、parse_build_actions/ConfigError/DbConfig 等及 sim/release 接口；第 22 行定义 RELEASE_TYPES 元组。",
+          "what_written": "第 1-21 行包含模块 docstring、from __future__ import annotations、标准库与 kemu_src 导入（新增 SIM_MODES 位于第 10 行）；第 23 行定义 RELEASE_TYPES = ('tar', 'DB')。",
           "what_does": "声明 CLI 依赖链并复用唯一动作解析器，同时将 --type（tar/DB）合法枚举锁死在不可变元组中。",
           "why_written": "消除 cli.py 与 db_config.py 之间的动作规则重复定义，保证多阶段校验规则只有唯一真理来源。"
         }
@@ -955,7 +971,7 @@
         {
           "lines": "684-711",
           "title": "解析可选文件路径、固定 Runtime 配置行与命令行参数",
-          "what_written": "允许省略 [sim]；tcl_file 与 tdf_file 均走 _resolve_optional_path，runtime_options 与 opts 走 _expand_vars，最后返回 SimSection。",
+          "what_written": "解析可选文件路径 tcl_file / tdf_file、固定 Runtime 配置行 runtime_options、xeDebug 选项 opts，以及纯软件仿真模式新增的 sw_tcl_file（_resolve_optional_path）与 sw_opts（_expand_nonempty_list）。",
           "what_does": "将仿真用到的外部调试/触发文件提前转成绝对路径，并保留为空时走交互默认流程的灵活性。",
           "why_written": "kemu sim 执行时会切换到独立的 sim/<session>/ 目录，提前解析成绝对路径可避免工作目录切换导致的相对路径找不到文件问题。"
         }
@@ -1008,7 +1024,7 @@
       "file": "kemu_src/db_config.py",
       "symbol": "_resolve_optional_path() / _resolve_filelist_path()",
       "start_line": 363,
-      "end_line": 369,
+      "end_line": 385,
       "tags": [
         "路径规范化",
         "早返回",
@@ -1017,7 +1033,7 @@
       "summary": "封装可选路径包装与 `*.f` filelist 强校验解析：拦截空串、尾部斜杠、非 `.f` 后缀与无主干 `.f`。",
       "chunks": [
         {
-          "lines": "363-369",
+          "lines": "363-385",
           "title": "可选路径早返回与 filelist *.f 严格路径解析",
           "what_written": "_resolve_optional_path 对空值早返回 ''，非空委托 _resolve_path_str；_resolve_filelist_path 先检查展开后非空白且无尾部斜杠，解析绝对路径后再强制 basename 以 .f 结尾且不等于 '.f'。",
           "what_does": "保证可留空字段与 `*_filelist` 各自精准受控，杜绝 `.sv`/`.vhd`/`.list`/`.F` 等非法 filelist 进入编译脚本。",
@@ -1322,7 +1338,7 @@
         {
           "lines": "807-835",
           "title": "分流校验 build / sim / release 各自真正依赖的必填项",
-          "what_written": "build 分支先调用 stages = parse_build_actions(act)，要求 database.top 非空，再按 'analysis' in stages 与 'ixcom' in stages 检查 analysis.modules 与 active_machine；sim 查 active_machine；release 只要求 dest_dir 与 include 非空。",
+          "what_written": "按 command 分流校验：build 校验 [database].top、analysis 模块非空与 ixcom 激活机台；sim 先校验 sim_mode in SIM_MODES，仅在 sim_mode == 'hw' 时调用 cfg.active_machine()；release 校验 dest_dir 与 include 非空。",
           "what_does": "无论单阶段还是多阶段（如 analysis,ixcom），只校验且必校验所包含阶段依赖的配置项，互不干扰。",
           "why_written": "把“通用静态合法性”与“命令按需必填性”分两层校验；基于解析后的 stages 集合检查，天然兼容任意合法多阶段组合。"
         },
@@ -1378,11 +1394,18 @@
       "summary": "对外提供两类路径展开与规范化接口：resolve_path() 将 TOML 内部相对路径锚定到 [env].emu_root，resolve_cli_path() 将 CLI 路径参数（--comdir/--db-path/--simdir）展开 ${VAR} 后相对当前工作目录 os.getcwd() 解析。",
       "chunks": [
         {
-          "lines": "191-210",
-          "title": "resolve_path()：委托给内部 _resolve_path_str() 并包装成 Path",
-          "what_written": "调用 _resolve_path_str(raw_path, self.env.emu_root, self.env_table(), field_name)，把返回的字符串传给 Path(...) 构造路径对象。",
-          "what_does": "让外部模块拿到 cfg 对象后，直接调用 cfg.resolve_path() 就能获得相对 emu_root 规范化后的 Path。",
-          "why_written": "复用底层 _resolve_path_str() 的严格逻辑（禁裸 $VAR、禁引号与控制字符、折叠 ../），避免重复实现。"
+          "lines": "191-193",
+          "title": "resolve_path()：TOML 内相对路径基于 [env].emu_root 解析",
+          "what_written": "委托内部 _resolve_path_str() 展开 ${VAR} 并将相对路径基于 self.env.emu_root 规范化为 Path。",
+          "what_does": "保证 TOML 内 filelist/脚本/C++ 源文件等路径与调用终端 $PWD 解耦。",
+          "why_written": "实现严格环境隔离，避免跨目录调用时解析到错误输入文件。"
+        },
+        {
+          "lines": "195-210",
+          "title": "resolve_cli_path()：CLI 输出目录参数基于 $PWD 解析",
+          "what_written": "校验参数为非空字符串、展开 ${VAR}、拒绝引号与控制字符，绝对路径原样保留、相对路径拼接 os.getcwd() 后 normpath。",
+          "what_does": "让 --comdir / --db-path / --simdir 按用户当前终端目录直觉生效，同时支持 ${EMU_ROOT}/... 显式写法。",
+          "why_written": "区分“配置文件内相对路径”与“命令行输出路径”两种语义，防止误写到只读项目根。"
         }
       ],
       "stage": "L2 · 配置加载与严格校验 (db_config.py)",
@@ -1421,8 +1444,8 @@
       "id": "dbc-dataclasses",
       "file": "kemu_src/db_config.py",
       "symbol": "10 个 @dataclass(frozen=True) 数据结构",
-      "start_line": 63,
-      "end_line": 221,
+      "start_line": 67,
+      "end_line": 185,
       "tags": [
         "dataclass",
         "不可变数据模型"
@@ -1430,11 +1453,11 @@
       "summary": "用只读不可变 dataclass 定义 8 个配置段、机台与模块单元以及顶层 DbConfig 容器。",
       "chunks": [
         {
-          "lines": "63-221",
-          "title": "所有配置段结构（含 field(default_factory=...)）",
-          "what_written": "依次定义 DatabaseSection、EnvSection、MachineConfig、EmulatorSection、AnalysisModule、AnalysisSection、IxcomSection、XrunSection、SimSection、ReleaseSection 和顶层总容器 DbConfig。每个类都带 @dataclass(frozen=True)，列表/字典默认值使用 field(default_factory=list/dict)。",
-          "what_does": "将杂乱的嵌套 TOML 原始字典转化为有明确属性名和类型提示的对象树（例如 cfg.ixcom.boards），并且创建后禁止任意字段被外部代码重新赋值修改。",
-          "why_written": "1) frozen=True 保证配置加载完后成为只读契约，后续模板渲染/调度阶段不会意外改坏配置；2) 对 list/dict 默认值必须使用 field(default_factory=list)，避免不同实例共享同一份可变默认列表的 Python 经典陷阱。"
+          "lines": "67-185",
+          "title": "10 个 @dataclass(frozen=True) 配置段数据结构（含 SimSection sw 字段）",
+          "what_written": "依次定义 DatabaseSection、EnvSection、MachineConfig、EmulatorSection、AnalysisModule、AnalysisSection、IxcomSection、XrunSection、SimSection（新增 sw_tcl_file/sw_opts）、ReleaseSection 与聚合根 DbConfig（字段截至第 185 行）。",
+          "what_does": "把 TOML 映射为不可变强类型对象，供渲染、构建、仿真与发布模块安全读取。",
+          "why_written": "frozen=True 防止下游意外篡改配置，范围精确止于字段定义，避免与 ConfigError 或 DbConfig 方法重叠。"
         }
       ],
       "stage": "L2 · 配置加载与严格校验 (db_config.py)",
@@ -1444,9 +1467,9 @@
     {
       "id": "dbc-header",
       "file": "kemu_src/db_config.py",
-      "symbol": "模块头 / 正则 / 白名单 / ConfigError",
+      "symbol": "模块头 / 正则 / 白名单 / SIM_MODES / ConfigError",
       "start_line": 1,
-      "end_line": 60,
+      "end_line": 64,
       "tags": [
         "配置校验",
         "正则表达式",
@@ -1469,14 +1492,14 @@
           "why_written": "把 BUILD_STAGES 收敛在 db_config 头部，供 parse_build_actions 唯一使用，避免维护未使用的冗余常量。"
         },
         {
-          "lines": "19-58",
-          "title": "ALLOWED_SECTIONS 与 SECTION_KEYS 白名单映射表",
-          "what_written": "ALLOWED_SECTIONS 用 frozenset（不可变集合）列出唯一允许的 8 个顶层段；SECTION_KEYS 字典映射出每个段及其子表唯一允许的键名 frozenset。",
+          "lines": "19-60",
+          "title": "ALLOWED_SECTIONS、SECTION_KEYS 白名单映射表与 SIM_MODES",
+          "what_written": "定义 8 个合法顶层段集合、各段允许键集合（[sim] 含 sw_tcl_file/sw_opts）及仿真模式白名单 SIM_MODES = ('hw', 'sw')。",
           "what_does": "形成整套配置架构的“唯一白名单真理表”——任何旧段名、废除键或拼写错误都会被立刻抓出。",
           "why_written": "使用 frozenset（冻结集合）比普通 set 更安全（运行期完全只读防误改），同时集合差集运算（实际键 - 允许键）只需一行就能找出所有未知字段。"
         },
         {
-          "lines": "59-60",
+          "lines": "63-64",
           "title": "自定义异常类 ConfigError",
           "what_written": "定义 class ConfigError(ValueError): 继承自 Python 内置 ValueError。",
           "what_does": "给配置与参数校验失败赋予专属异常类型，方便 cli.py 精准捕获。",
@@ -1630,7 +1653,7 @@
           "lines": "129-149",
           "title": "模板文件全集核对（防漏加/多出未登记模板）",
           "what_written": "用 templates_dir.rglob('*.j2') 扫描并收集所有 .j2 的 POSIX 相对路径集合，再与 TEMPLATE_OWN_VARS.keys() 比较缺失与多余文件。",
-          "what_does": "确保磁盘上的 templates/ 目录刚好不多不少只有规格书规定的那 13 个模板。",
+          "what_does": "确保磁盘上的 templates/ 目录刚好不多不少只有规格书规定的那 15 个模板。",
           "why_written": "防止新增了 .j2 模板文件却忘记在 TEMPLATE_SPEC.md 和契约表里登记。"
         },
         {
@@ -1699,7 +1722,7 @@
     {
       "id": "render-header",
       "file": "kemu_src/render.py",
-      "symbol": "模块头 / 13 模板契约常量表",
+      "symbol": "模块头 / 15 模板契约常量表",
       "start_line": 1,
       "end_line": 93,
       "tags": [
@@ -1707,7 +1730,7 @@
         "契约常量",
         "TEMPLATE_SPEC"
       ],
-      "summary": "导入 Jinja2 严格渲染组件，并以不可变字典/集合定义 1 个共享头模板与 12 个 IXCOM 模板的输入字段契约。",
+      "summary": "定义 15 个模板（1 共享 + 14 IXCOM，含新增 sim_sw.csh.j2 与 sw_run.tcl.j2）的自有变量映射、7 个引入 _env_header 的 .csh 模板集合与完整上下文字典推导。",
       "chunks": [
         {
           "lines": "1-29",
@@ -1718,8 +1741,8 @@
         },
         {
           "lines": "30-93",
-          "title": "13 模板自有变量映射与完整上下文推导",
-          "what_written": "TEMPLATE_OWN_VARS 列出全量 13 个模板各自使用的顶层变量（run.tcl 含 db_name/db_path/emu_host/session_name/runtime_options/tdf_file/tcl_file）；TEMPLATES_WITH_ENV_HEADER 列出通过 include 引入 _env_header 的 6 个 .csh 模板；最后用字典推导式合并生成 TEMPLATE_REQUIRED_CONTEXT。",
+          "title": "15 模板自有变量映射与完整上下文推导",
+          "what_written": "TEMPLATE_OWN_VARS 列出全量 15 个模板各自使用的顶层变量（新增 ixcom/sim_sw.csh.j2 与 ixcom/sw_run.tcl.j2）；TEMPLATES_WITH_ENV_HEADER 列出通过 include 引入 _env_header 的 7 个 .csh 模板（含 sim_sw.csh.j2）；最后用字典推导式合并生成 TEMPLATE_REQUIRED_CONTEXT。",
           "what_does": "一次定义即可自动推导出每个模板渲染时应当提供哪些键：.csh 模板 = 自身变量 ∪ 6 个头部变量；.qel/.rc/.tcl/stubConfig = 仅自身变量。",
           "why_written": "把 TEMPLATE_SPEC.md 的表格固化为机器可检查的单一事实来源（Single Source of Truth），避免各处手写复制一份 6 字段导致漂移。"
         }
@@ -2270,7 +2293,7 @@
     {
       "id": "sim-header",
       "file": "kemu_src/sim.py",
-      "symbol": "模块头 / SimError / SimSummary / 常量",
+      "symbol": "模块头 / SimError / SimSummary / hw&sw 常量",
       "start_line": 1,
       "end_line": 47,
       "stage": "L4.6 · M4 仿真编排 (sim.py)",
@@ -2282,12 +2305,12 @@
         "产物命名",
         "会话命名"
       ],
-      "summary": "定义仿真脚本名/run.tcl/日志名/会话时间戳格式常量、SimError 与不可变 SimSummary 结果对象。",
+      "summary": "定义 hw 与 sw 两套脚本/日志文件名常量、SimError 异常与包含 mode 字段的 SimSummary 数据结构。",
       "chunks": [
         {
           "lines": "1-47",
           "title": "模块说明、导入、脚本常量与结果数据结构",
-          "what_written": "导入 os/pwd/datetime/dataclass/Path 以及 db_config、render、runner 的校验与执行接口；定义 sim.csh/run.tcl/sim.run.log 文件名常量、SESSION_TIMESTAMP_FORMAT='%m%d%H%M%S'、SimError 异常和 SimSummary (workdir、db_path、session、gen_only、generated_files、run_result)。",
+          "what_written": "导入 SIM_MODES 与渲染/执行依赖；定义 SIM_SCRIPT_NAME / RUN_TCL_NAME / SIM_LOG_NAME（hw 模式）、SIM_SW_SCRIPT_NAME / SW_RUN_TCL_NAME / SIM_SW_LOG_NAME（sw 模式）、SESSION_TIMESTAMP_FORMAT，以及 SimError 与带 mode: str = 'hw' 的 SimSummary。",
           "what_does": "为 sim 编排提供固定的产物命名和冻结的结果快照，便于 CLI 打印摘要与测试断言。",
           "why_written": "冻结 dataclass 与 build.BuildSummary 风格一致，避免调用后结果被意外修改。"
         }
@@ -3028,7 +3051,7 @@
         {
           "lines": "122-147",
           "title": "Mock 调度钩子、真实进程冒烟与 KeyboardInterrupt 返回 130 测试",
-          "what_written": "L121-125 用 mock.patch('kemu_src.cli._dispatch', return_value=0) 验证调度；L127-135 用 subprocess.run 冒烟 ./kemu；L137-146 模拟 _dispatch 抛出 KeyboardInterrupt，验证调用 terminate_active_processes()、stderr 仅打印单行 ERROR: Interrupted by user (Ctrl+C) 无 Traceback 且返回 130。",
+          "what_written": "L122-126 用 mock.patch('kemu_src.cli._dispatch', return_value=0) 验证调度；L128-136 用 subprocess.run 冒烟 ./kemu；L138-147 模拟 _dispatch 抛出 KeyboardInterrupt，验证调用 terminate_active_processes()、stderr 仅打印单行 ERROR: Interrupted by user (Ctrl+C) 无 Traceback 且返回 130。",
           "what_does": "确保 CLI 正常分发、独立可执行与 Ctrl+C 优雅中断清理全部锁定。",
           "why_written": "防止用户按 Ctrl+C 时刷出 Python Traceback 或遗漏活跃子进程组清理。"
         }
@@ -3190,8 +3213,8 @@
         },
         {
           "lines": "608-744",
-          "title": "cdn_vuart_avip 示例配置与全流程 --gen-only 渲染回归测试",
-          "what_written": "test_load_example_cdn_vuart_avip_toml_and_render_gen_only 加载 examples/cdn_vuart_avip/cdn_vuart_avip.toml，校验 build/sim/release 按需规则、vuart_hw.f 与 run_sa.tcl 配套内容，并在临时目录执行 run_build(all, gen_only=True) 与 run_sim(gen_only=True) 检查全部生成脚本关键参数。",
+          "title": "cdn_vuart_avip 示例回归与 sim --mode sw 字段/校验测试",
+          "what_written": "验证 cdn_vuart_avip 示例配置与全流程 --gen-only 渲染，并包含新增 test_sim_sw_fields_and_mode_validation()（断言 [sim].sw_tcl_file 变量展开与 sw_opts 解析，且 sim_mode='sw' 跳过 [emulator].active 校验、'hw' 保留校验、非法模式抛 ConfigError）。",
           "what_does": "确保 Cadence UART AVIP SendData 演示配置在离线单测与 Rocky 8 deploy.csh 自测中持续保持可解析、可渲染且与 WXE 25.08 契约一致。",
           "why_written": "防止后续修改 TOML 校验或模板时意外破坏真实的 AVIP 多步 DPI 演示配置。"
         }
@@ -3229,7 +3252,7 @@
     {
       "id": "test_render-contracts",
       "file": "tests/test_render.py",
-      "symbol": "13 模板 AST 契约一致性与漂移检测测试",
+      "symbol": "15 模板 AST 契约一致性与漂移检测测试",
       "start_line": 37,
       "end_line": 90,
       "stage": "L6 · 单元测试代码解析 (tests/)",
@@ -3243,21 +3266,21 @@
         "AST 校验",
         "漂移防御"
       ],
-      "summary": "既验证真实 templates/ 目录下 13 个模板全部通过 AST 契约检查，又用临时篡改目录测试漂移能否被准确抓出。",
+      "summary": "既验证真实 templates/ 目录下 15 个模板全部通过 AST 契约检查，又用临时篡改目录测试漂移能否被准确抓出。",
       "chunks": [
         {
           "lines": "37-90",
           "title": "正常契约校验 + 3 种人工漂移注入测试",
-          "what_written": "先调 validate_template_contracts() 断言返回 13 个模板；再用 shutil.copytree 复制 templates/ 到临时目录，依次模拟“多出未知 .j2 文件”、“模板偷加 {{ unexpected_var }}”与“删除 {% include '_env_header' %}”，逐一断言 RenderError。",
+          "what_written": "先调 validate_template_contracts() 断言返回 15 个模板；再用 shutil.copytree 复制 templates/ 到临时目录，依次模拟“多出未知 .j2 文件”、“模板偷加 {{ unexpected_var }}”与“删除 {% include '_env_header' %}”，逐一断言 RenderError。",
           "what_does": "双向证明契约校验既不会误杀真实模板，也能抓出任何擅自修改模板变量或引用的问题。",
           "why_written": "在临时副本上造错而绝不改动真实 templates/ 目录，安全无副作用。"
         }
       ]
     },
     {
-      "id": "test_render-all_13_templates",
+      "id": "test_render-all_15_templates",
       "file": "tests/test_render.py",
-      "symbol": "test_render_all_13_templates_success()",
+      "symbol": "test_render_all_15_templates_success()",
       "start_line": 92,
       "end_line": 357,
       "stage": "L6 · 单元测试代码解析 (tests/)",
@@ -3267,10 +3290,10 @@
       ],
       "tags": [
         "M2 测试",
-        "全量 13 模板",
+        "全量 15 模板",
         "default(..., true)"
       ],
-      "summary": "逐一用真实数据渲染全部 13 个 Jinja2 模板，覆盖条件分支、default(..., true) 空串回退与硬件主机互斥开关。",
+      "summary": "逐一用真实数据渲染全部 15 个 Jinja2 模板（前 13 个在此方法验证，新增 sw 2 模板在 test_render_sw_sim_templates 验证），覆盖条件分支、default(..., true) 空串回退与硬件主机互斥开关。",
       "chunks": [
         {
           "lines": "92-227",
@@ -3318,8 +3341,8 @@
         },
         {
           "lines": "378-556",
-          "title": "render_to_file() 权限/换行、环境变量隔离与 MODULES_COLOR 默认/覆盖测试",
-          "what_written": "验证 executable=True 赋 0o111 可执行位（0o755）、文件不含 \\r\\n、executable=False 不可执行、报错路径连父目录都不创建；验证 os.environ 隔离与空白 stage_name 拒绝；最后 test_env_header_disables_modules_color_by_default_and_allows_override 验证默认输出 setenv MODULES_COLOR 'never' 且用户显式配置 MODULES_COLOR 时按用户值输出不重复注入。",
+          "title": "render_to_file() 权限/换行、环境变量隔离、MODULES_COLOR 与 sw 仿真模板测试",
+          "what_written": "覆盖 render_to_file() 原子落盘与可执行权限、build_env_header_context() 隔离 os.environ、MODULES_COLOR 默认关闭与覆写，以及新增 test_render_sw_sim_templates() 验证 sim_sw.csh.j2（unsetenv XE_HOST/XE_HOST_FILE、hw_lib/xc_work/DB 目录/.design 软链、xrun -R）与 sw_run.tcl.j2 双分支。",
           "what_does": "锁定落盘原子性、环境变量隔离以及从源头抑制 Rocky 8 Environment Modules 颜色转义字符。",
           "why_written": "保障生成的 .csh 脚本可以直接运行且不在 run.log 中产生 ^[[0m 乱码。"
         }
@@ -3585,8 +3608,8 @@
         },
         {
           "lines": "266-741",
-          "title": "主机切换、失败清理、CLI 退出码与本地/LSF 终端直连分流测试",
-          "what_written": "验证 et3confg 为空时导出 XE_HOST 并清除 XE_HOST_FILE、目录/执行异常及 CLI 端到端 0/1/2 退出码；实跑 tcsh 验证 ./hw_lib 软链更新与真实目录保护；最后 test_run_sim_direct_terminal_local_and_lsf_modes 校验本地 sim（含 -gui）与 bsub -Is 均以纯 {cwd} 直连终端启动 Popen，而批处理 bsub 走 -K -oo sim.run.log 与 process_group=0。",
+          "title": "主机切换、失败清理、CLI 退出码、终端直连与 --mode sw 端到端测试",
+          "what_written": "覆盖主机切换、目录/执行失败、CLI 退出码、真实 tcsh hw_lib 软链、本地/LSF 终端直连分流，以及新增 test_run_sim_sw_mode_renders_xrun_r_without_hw_commands_and_real_tcsh_symlink()（验证无 [emulator].active 下运行 mode='sw'、真实 tcsh 创建/更新 hw_lib/xc_work/dbFiles/.design 软链与保留真实目录、fake xrun 检查无 XE_HOST 泄漏、CLI --mode sw --gen-only 与非法 --mode 返回 2）。",
           "what_does": "确保本地与交互式 LSF xeDebug 支持交互命令和 -gui 不挂死，同时批处理 LSF 保留日志与进程组隔离。",
           "why_written": "覆盖 M4 所有边界与三种执行模式分流，避免回归。"
         }
@@ -3697,7 +3720,7 @@
         },
         {
           "lines": "103-295",
-          "title": "全部 13 个模板与 build_dict.py 覆盖校验及 Node.js 前端高亮/折叠/定位/侧边栏实测",
+          "title": "全部 15 个模板与 build_dict.py 覆盖校验及 Node.js 前端高亮/折叠/定位/侧边栏实测",
           "what_written": "test_all_templates_and_build_dict_covered_with_valid_chunk_ranges 校验全部 templates/**/*.j2 与 docs/build_dict.py 均有解析条目且每条 chunk 行区间合法、pipelineNodes 无悬空；test_offline_syntax_highlight_code_folding_and_js_syntax 校验零外链 CDN，找不到 node 时显式 self.skipTest，找到 node 时执行 node --check 及内嵌 JS harness 实测 highlightLines、computeFoldRanges、jumpToCodeLines（含 startLn===s、跨折叠体与嵌套折叠）及 toggleStageGroup/navigate 侧边栏折叠交互。",
           "what_does": "在离线环境下用真实 Node.js 引擎验证前端脚本语法无错且关键交互逻辑（语法高亮、折叠展开、侧边栏阶段折展）无回归。",
           "why_written": "防止内嵌 JS 出现语法错误、定位代码漏展开相交折叠块，或当前激活阶段在侧边栏无法手动折叠。"
@@ -5178,10 +5201,10 @@
     },
     {
       "suite": "tests/test_render.py",
-      "name": "test_validate_template_contracts_all_13_templates",
+      "name": "test_validate_template_contracts_all_15_templates",
       "lines": "37-42",
       "scenario": "对真实 templates/ 目录运行 validate_template_contracts()",
-      "expected": "校验全部 13 个模板 AST 与 TEMPLATE_SPEC.md 一致并返回契约字典"
+      "expected": "校验全部 15 个模板 AST 与 TEMPLATE_SPEC.md 一致并返回契约字典"
     },
     {
       "suite": "tests/test_render.py",
@@ -5192,9 +5215,9 @@
     },
     {
       "suite": "tests/test_render.py",
-      "name": "test_render_all_13_templates_success",
+      "name": "test_render_all_15_templates_success",
       "lines": "90-355",
-      "scenario": "逐一渲染全部 13 个模板（含 default(..., true) 空串回退、et3confg 覆写 XE_HOST、run.tcl 参数化 debug <db_path> -session <session_name>/host <emu_host>、[sim].runtime_options 固定配置与可选段）",
+      "scenario": "逐一渲染全部 13 个原有模板（含 default(..., true) 空串回退、et3confg 覆写 XE_HOST、run.tcl 参数化 debug <db_path> -session <session_name>/host <emu_host>、[sim].runtime_options 固定配置与可选段）",
       "expected": "全部渲染成功且生成的 tcsh/QEL/Tcl/stubConfig 关键字完全符合 WXE 25.08 规范，run.tcl 先输出 debug/host 并随后渲染 runtime_options 固定配置行"
     },
     {
@@ -5852,7 +5875,7 @@
       "suite": "tests/test_build_dict.py",
       "name": "test_all_templates_and_build_dict_covered_with_valid_chunk_ranges",
       "lines": "103-150",
-      "scenario": "校验全部 13 个 Jinja2 模板与 docs/build_dict.py 均已纳入 code_reviews、全量 chunk 行号严格符合 a-b 边界，且 pipelineNodes 全部节点有效。",
+      "scenario": "校验全部 15 个 Jinja2 模板与 docs/build_dict.py 均已纳入 code_reviews、全量 chunk 行号严格符合 a-b 边界，且 pipelineNodes 全部节点有效。",
       "expected": "零遗漏模板或构建器文件、零越界或非标准行号格式、零断链导航节点。"
     },
     {
@@ -5893,21 +5916,21 @@
     {
       "suite": "tests/test_render.py",
       "name": "test_render_sw_sim_templates",
-      "lines": "",
+      "lines": "510-556",
       "scenario": "渲染 ixcom/sim_sw.csh.j2 与 ixcom/sw_run.tcl.j2（默认与自定义 sw_tcl_file）",
       "expected": "输出 unsetenv XE_HOST/XE_HOST_FILE、xrun -R -64 -xmlibdirname hw_lib、run/exit 或 source，且不含 xeDebug/debug/host/xc on/run -swap/sdl"
     },
     {
       "suite": "tests/test_sim.py",
       "name": "test_run_sim_sw_mode_renders_xrun_r_without_hw_commands_and_real_tcsh_symlink",
-      "lines": "",
+      "lines": "577-741",
       "scenario": "无 [emulator].active 下运行 run_sim(..., mode='sw')、真实 tcsh hw_lib 软链/真实目录保留、CLI --mode sw --gen-only 与非法 --mode",
       "expected": "正确生成 sw_run.tcl 与 sim_sw.csh、通过 fake xrun 检查无 XE_HOST 泄漏、非法 --mode 返回退出码 2"
     },
     {
       "suite": "tests/test_db_config.py",
       "name": "test_sim_sw_fields_and_mode_validation",
-      "lines": "",
+      "lines": "698-744",
       "scenario": "解析 [sim].sw_tcl_file (${SIM_DIR} 展开) 与 sw_opts，并校验 sim_mode='sw'|'hw'|'bogus'",
       "expected": "sw_tcl_file 与 sw_opts 正确解析；sw 模式跳过 [emulator].active 强校验，hw 模式保留校验，非法模式抛 ConfigError"
     }
