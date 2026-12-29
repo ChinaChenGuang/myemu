@@ -3702,7 +3702,7 @@
         "AST 同步检验",
         "Node.js 高亮折叠验证"
       ],
-      "summary": "覆盖 Markdown 防死循环边界、137 条源码与模板行号及 chunk 范围校验、AST 测试清单同步、无外网资源约束以及 Node.js 语法高亮、多级折叠、jumpToCodeLines 区间展开与侧边栏分组折叠实测。",
+      "summary": "覆盖 Markdown 防死循环边界、全量源码与模板行号及 chunk 范围校验、AST 测试清单同步、无外网资源约束以及 Node.js 语法高亮、多级折叠、jumpToCodeLines 区间展开与侧边栏分组折叠实测。",
       "chunks": [
         {
           "lines": "1-28",
@@ -3714,7 +3714,7 @@
         {
           "lines": "31-101",
           "title": "Markdown 段落防死循环回归、字典调用图/AST 全量校验及未登记测试文件 Fail-Closed 防护",
-          "what_written": "test_unmatched_block_prefixes_do_not_loop 测试 #hashtag、---foo 等容易卡住正则的边界；test_build_dictionary_data_validates_all_line_ranges 构建全量 payload 并校验 8 段示例、>=130 条解析（当前 137 条）、117 项单测、>=21 术语、5 篇文档及上下游 called_by 关系；test_sync_and_validate_test_cases_rejects_unregistered_suite 验证磁盘新增未登记 test_*.py 时 fail-closed 报错。",
+          "what_written": "test_unmatched_block_prefixes_do_not_loop 测试 #hashtag、---foo 等容易卡住正则的边界；test_build_dictionary_data_validates_all_line_ranges 构建全量 payload 并校验 8 段示例、>=130 条解析（全量）、全量单测、>=21 术语、5 篇文档及上下游 called_by 关系；test_sync_and_validate_test_cases_rejects_unregistered_suite 验证磁盘新增未登记 test_*.py 时 fail-closed 报错。",
           "what_does": "确保每次跑全套 unittest 时，都能自动抓出字典里过期的源码行号、漏登记的测试用例或测试套件，以及断裂的调用链。",
           "why_written": "用单测反过来保护文档与代码永远同步，避免新增 test_*.py 文件被静默漏检。"
         },
@@ -5055,42 +5055,42 @@
     {
       "suite": "tests/test_cli.py",
       "name": "test_canonical_flags_only_no_legacy_aliases",
-      "lines": "33-68",
+      "lines": "33-69",
       "scenario": "Strict over flexible：测试旧参数 -db、旧动作 comp/swcomp、长选项缩写（--comd/--ac/--gen/--db-p/--typ）以及合法 --act 与 --gen-only",
       "expected": "旧参数/旧动作/前缀缩写均触发 SystemExit(2) 拒绝；analysis/ixcom/xrun/all 正常解析"
     },
     {
       "suite": "tests/test_cli.py",
       "name": "test_multi_stage_act_parsing_and_rejection",
-      "lines": "70-93",
+      "lines": "71-94",
       "scenario": "CLI 多阶段 --act 组合（analysis,ixcom / ixcom,xrun / analysis,xrun / analysis,ixcom,xrun）与非法组合（all,ixcom / 重复 / 尾逗号 / 含空格 / 空串）",
       "expected": "合法多阶段按原串解析保存，非法组合在 parse_args 阶段全部触发 SystemExit(2)"
     },
     {
       "suite": "tests/test_cli.py",
       "name": "test_sim_invalid_session_returns_2",
-      "lines": "95-112",
+      "lines": "96-113",
       "scenario": "kemu sim --session bad/session（含非法斜杠）",
       "expected": "返回码 2，stderr 打印 ERROR: 提示"
     },
     {
       "suite": "tests/test_cli.py",
       "name": "test_missing_config_returns_2",
-      "lines": "114-119",
+      "lines": "115-120",
       "scenario": "kemu release --db-cfg no_such_db（TOML 文件不存在）",
       "expected": "返回码 2，stderr 包含 not found"
     },
     {
       "suite": "tests/test_cli.py",
       "name": "test_validated_dispatch_stub_hook",
-      "lines": "121-125",
+      "lines": "122-126",
       "scenario": "完整合法参数调用 kemu build --act all，用 mock.patch 替换 _dispatch",
       "expected": "校验顺利通过，_dispatch 被精准调用 1 次且返回 0"
     },
     {
       "suite": "tests/test_cli.py",
       "name": "test_executable_script_smoke",
-      "lines": "127-135",
+      "lines": "128-136",
       "scenario": "真实启动子进程运行仓库根目录 ./kemu help",
       "expected": "进程退出码 0，stdout 包含 Usage: kemu"
     },
@@ -5190,7 +5190,7 @@
       "name": "test_build_dictionary_data_validates_all_line_ranges",
       "lines": "48-67",
       "scenario": "离线知识字典全量构建与源码/测试 AST 行号、数量一致性校验",
-      "expected": "8 段示例、>=130 条代码解析（当前 137 条）、117 个测试案例、>=21 个术语及 5 篇文档校验通过且无硬编码过期计数"
+      "expected": "校验 8 段示例、全量 code_reviews 行号/chunk、全量 test_cases AST、>=21 术语及 5 篇文档，并断言 pipelineNodes 全部节点有效且无过期硬编码文案"
     },
     {
       "suite": "tests/test_build_dict.py",
@@ -5202,49 +5202,49 @@
     {
       "suite": "tests/test_render.py",
       "name": "test_validate_template_contracts_all_15_templates",
-      "lines": "37-42",
+      "lines": "37-44",
       "scenario": "对真实 templates/ 目录运行 validate_template_contracts()",
       "expected": "校验全部 15 个模板 AST 与 TEMPLATE_SPEC.md 一致并返回契约字典"
     },
     {
       "suite": "tests/test_render.py",
       "name": "test_validate_template_contracts_detects_drift",
-      "lines": "44-88",
+      "lines": "46-90",
       "scenario": "在临时模板目录中注入多余 .j2 文件、新增未登记变量或删除 _env_header include",
       "expected": "准确捕获漂移并抛出对应信息的 RenderError"
     },
     {
       "suite": "tests/test_render.py",
       "name": "test_render_all_15_templates_success",
-      "lines": "90-355",
-      "scenario": "逐一渲染全部 13 个原有模板（含 default(..., true) 空串回退、et3confg 覆写 XE_HOST、run.tcl 参数化 debug <db_path> -session <session_name>/host <emu_host>、[sim].runtime_options 固定配置与可选段）",
+      "lines": "92-357",
+      "scenario": "逐一渲染原 13 个模板（含 default(..., true) 空串回退、et3confg 覆写 XE_HOST、run.tcl 参数化 debug <db_path> -session <session_name>/host <emu_host> 与可选段）；本 PR 新增的 sim_sw.csh.j2 / sw_run.tcl.j2 由 test_render_sw_sim_templates 补充验证",
       "expected": "全部渲染成功且生成的 tcsh/QEL/Tcl/stubConfig 关键字完全符合 WXE 25.08 规范，run.tcl 先输出 debug/host 并随后渲染 runtime_options 固定配置行"
     },
     {
       "suite": "tests/test_render.py",
       "name": "test_strict_contract_rejects_missing_extra_and_unknown_template",
-      "lines": "357-364",
+      "lines": "359-366",
       "scenario": "缺传字段、多传未知字段或指定不存在模板名进行渲染",
       "expected": "均抛出精确提示 missing=/unexpected=/Unknown 的 RenderError"
     },
     {
       "suite": "tests/test_render.py",
       "name": "test_strict_undefined_in_non_contract_mode_and_nested_attr",
-      "lines": "366-374",
+      "lines": "368-376",
       "scenario": "关闭契约前置校验后测试缺变量或 worklibs 列表元素缺失 path 键",
       "expected": "Jinja2 StrictUndefined 立即拦截并包装抛出 RenderError"
     },
     {
       "suite": "tests/test_render.py",
       "name": "test_render_to_file_creates_dirs_sets_executable_and_no_partial_on_error",
-      "lines": "376-429",
+      "lines": "378-431",
       "scenario": "分别以 executable=True/False 落盘脚本与 QEL，再测试渲染失败时不写文件",
       "expected": "自动创建父目录、仅 LF 换行、.csh 获 0o755 权限；失败路径连父目录都不创建"
     },
     {
       "suite": "tests/test_render.py",
       "name": "test_build_env_header_context_isolated_from_os_environ",
-      "lines": "431-491",
+      "lines": "433-493",
       "scenario": "在外部 os.environ 注入干扰 EMU_ROOT 后调用 build_env_header_context()",
       "expected": "只采用 DbConfig 字段，空白 stage_name 抛 RenderError"
     },
@@ -5790,7 +5790,7 @@
     {
       "suite": "tests/test_render.py",
       "name": "test_env_header_disables_modules_color_by_default_and_allows_override",
-      "lines": "493-506",
+      "lines": "495-508",
       "scenario": "验证 shared/_env_header.csh.j2 默认注入 setenv MODULES_COLOR 'never'，并在 [env.vars] 显式指定 MODULES_COLOR 时尊重用户覆盖",
       "expected": "默认紧跟 EMU_ROOT 后输出 MODULES_COLOR 'never'；显式配置时仅保留用户值不重复注入"
     },
@@ -5818,7 +5818,7 @@
     {
       "suite": "tests/test_cli.py",
       "name": "test_keyboard_interrupt_prints_clean_error_and_returns_130",
-      "lines": "137-146",
+      "lines": "138-147",
       "scenario": "模拟 _dispatch 抛出 KeyboardInterrupt 验证 kemu CLI 主入口中断处理",
       "expected": "调用 terminate_active_processes，stderr 仅打印单行 ERROR: Interrupted by user (Ctrl+C) 无 Traceback，返回退出码 130"
     },
