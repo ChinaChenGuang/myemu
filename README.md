@@ -25,7 +25,7 @@ module use /tools/kemu/modulefiles
 module load kemu
 kemu help
 ```
-> 若集群维护统一 `MODULEPATH`，可直接将 `/tools/kemu/modulefiles/kemu/<version>` 拷贝至公共模块目录，之后全员执行 `module load kemu` 即可直接调用 `kemu`、`emu_gen_computefarm`、`emu_gen_verdi_lib` 与 `emu_scan_log`。
+> 若集群维护统一 `MODULEPATH`，可直接将 `/tools/kemu/modulefiles/kemu/<version>` 拷贝至公共模块目录，之后全员执行 `module load kemu` 即可直接调用 `kemu`、`emu_gen_clocks`、`emu_gen_computefarm`、`emu_gen_verdi_lib` 与 `emu_scan_log`。
 
 ---
 
@@ -78,15 +78,19 @@ kemu help
 
 所有一次性集群/调试库产物与日志排错工具均独立放在 `tools/` 下，不耦合 `kemu_src`：
 
-1. **生成 LSF `computeFarm.json`**（当 `[env].bsub = true` 时实时探测队列负载与内存）：
+1. **解析 Excel 时钟表生成 `clocks.qel`（`emu_gen_clocks`，try-flow 零第三方依赖）**：
+   ```csh
+   ./tools/emu_gen_clocks --input examples/mixed_hdl_demo/clocks/mixed_hdl_clocks.xlsx --output examples/mixed_hdl_demo/clocks/clocks.qel
+   ```
+2. **生成 LSF `computeFarm.json`**（当 `[env].bsub = true` 时实时探测队列负载与内存）：
    ```csh
    ./tools/emu_gen_computefarm --db full_chip_a --comdir ./trial
    ```
-2. **并行生成 Synopsys Verdi 库（`verdi_lib`）**（先 `vhdlcom` 后 `vericom -sv`）：
+3. **并行生成 Synopsys Verdi 库（`verdi_lib`）**（先 `vhdlcom` 后 `vericom -sv`）：
    ```csh
    ./tools/emu_gen_verdi_lib --db full_chip_a --comdir ./trial
    ```
-3. **编译/仿真失败后快速提取报错摘要（`emu_scan_log`）**：
+4. **编译/仿真失败后快速提取报错摘要（`emu_scan_log`）**：
    ```csh
    # 扫描整个编译或仿真目录（自动跳过 WORK / hw_lib / verdi_lib）
    ./tools/emu_scan_log --path ./trial/full_chip_a

@@ -510,6 +510,8 @@ z2 = { host = 'z2' }
             "tb/sw_sim_mon.sv",
             "tb/dpi_mon.cpp",
             "sim/run_sa.tcl",
+            "clocks/mixed_hdl_clocks.xlsx",
+            "clocks/clocks.qel",
         )
         for rel in companion_rel_paths:
             self.assertTrue((demo_dir / rel).is_file(), msg=f"Missing demo file: {rel}")
@@ -535,8 +537,18 @@ z2 = { host = 'z2' }
                 "vhdl_lib => ./WORK/vhdl_lib",
                 "dut_lib => ./WORK/dut_lib",
                 "tb_lib => ./WORK/tb_lib",
+                "ixcom_clks => ./WORK/ixcom_clks",
             ):
                 self.assertIn(token, libmap_text)
+
+            gen_clk_text = (db_workdir / "gen_clk.csh").read_text(encoding="utf-8")
+            self.assertIn("ixclkgen", gen_clk_text)
+            self.assertIn("clocks/clocks.qel", gen_clk_text)
+            self.assertIn('-hierarchy "tb_mixed_top."', gen_clk_text)
+
+            clk_vlan_text = (db_workdir / "analysis_ixcom_clks_vlan.csh").read_text(encoding="utf-8")
+            self.assertIn("-work ixcom_clks", clk_vlan_text)
+            self.assertIn("'./ixcom_clks.sv'", clk_vlan_text)
 
             vhan_text = (db_workdir / "analysis_vhdl_core_vhan.csh").read_text(encoding="utf-8")
             for token in ("vhan", "-work vhdl_lib", "-64", "-93", "flist/vhdl_core.f"):
@@ -566,13 +578,16 @@ z2 = { host = 'z2' }
 
             ixcom_text = (db_workdir / "ixcom_build.csh").read_text(encoding="utf-8")
             for token in (
-                "+dut+tb_mixed_top",
+                "+dut+tb_mixed_top+ixcom_clks",
                 "-top tb_mixed_top",
+                "-top ixcom_clks",
+                "-timescale 1ps/1ps",
                 "-instanceStubFile ./stubConfig",
                 "-xmcompile",
                 "-work tb_lib",
                 "-L dut_lib",
                 "-L vhdl_lib",
+                "-L ixcom_clks",
             ):
                 self.assertIn(token, ixcom_text)
 
