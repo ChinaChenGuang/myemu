@@ -35,6 +35,15 @@ foreach opt_dir ( dbFiles QTDB PDB WORK AxisWork PARTITIONS fullDesign.vwdb rmxs
         endif
     endif
 end
+if ( -f "{{ db_path }}/.design" ) then
+    if ( -l "./.design" ) then
+        ln -snf "{{ db_path }}/.design" "./.design"
+        if ( $status != 0 ) exit $status
+    else if ( ! -e "./.design" ) then
+        ln -snf "{{ db_path }}/.design" "./.design"
+        if ( $status != 0 ) exit $status
+    endif
+endif
 {% endif %}
 
 xrun \

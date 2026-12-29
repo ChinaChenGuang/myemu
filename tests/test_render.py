@@ -529,6 +529,8 @@ class TestRender(unittest.TestCase):
         )
         self.assertIn('if ( -d "/emu/com/database/db1/$opt_dir" ) then', sim_sw_csh)
         self.assertIn('ln -snf "/emu/com/database/db1/$opt_dir" "./$opt_dir"', sim_sw_csh)
+        self.assertIn('if ( -f "/emu/com/database/db1/.design" ) then', sim_sw_csh)
+        self.assertIn('ln -snf "/emu/com/database/db1/.design" "./.design"', sim_sw_csh)
         self.assertIn("xrun \\\n  -R \\\n  -64 \\\n  -xmlibdirname hw_lib \\", sim_sw_csh)
         self.assertIn("  -xmfatal NOTEXP \\", sim_sw_csh)
         self.assertIn("  -input sw_run.tcl", sim_sw_csh)

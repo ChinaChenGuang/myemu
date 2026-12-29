@@ -587,6 +587,7 @@ class TestSim(unittest.TestCase):
                 "if ( $?XE_HOST_FILE ) exit 33\n"
                 "if ( ! -d ./xc_work ) exit 34\n"
                 "if ( ! -d ./dbFiles ) exit 35\n"
+                "if ( ! -f ./.design ) exit 36\n"
                 "echo xrun_sw_ok\n"
                 "exit 0\n",
                 encoding="utf-8",
@@ -599,10 +600,12 @@ class TestSim(unittest.TestCase):
             (db1 / "hw_lib").mkdir(parents=True)
             (db1 / "xc_work").mkdir(parents=True)
             (db1 / "dbFiles").mkdir(parents=True)
+            (db1 / ".design").write_text("db1\n", encoding="utf-8")
             db2 = root / "com" / "db2"
             (db2 / "hw_lib").mkdir(parents=True)
             (db2 / "xc_work").mkdir(parents=True)
             (db2 / "dbFiles").mkdir(parents=True)
+            (db2 / ".design").write_text("db2\n", encoding="utf-8")
 
             # SW mode works even when [emulator].active is empty
             sw_cfg = DbConfig(
@@ -637,6 +640,8 @@ class TestSim(unittest.TestCase):
             self.assertEqual((s1.workdir / "xc_work").resolve(), (db1 / "xc_work").resolve())
             self.assertTrue((s1.workdir / "dbFiles").is_symlink())
             self.assertEqual((s1.workdir / "dbFiles").resolve(), (db1 / "dbFiles").resolve())
+            self.assertTrue((s1.workdir / ".design").is_symlink())
+            self.assertEqual((s1.workdir / ".design").resolve(), (db1 / ".design").resolve())
 
             sim_sw_text = (s1.workdir / "sim_sw.csh").read_text(encoding="utf-8")
             self.assertIn("unsetenv XE_HOST\n", sim_sw_text)
@@ -656,6 +661,7 @@ class TestSim(unittest.TestCase):
             self.assertEqual((s2.workdir / "hw_lib").resolve(), (db2 / "hw_lib").resolve())
             self.assertEqual((s2.workdir / "xc_work").resolve(), (db2 / "xc_work").resolve())
             self.assertEqual((s2.workdir / "dbFiles").resolve(), (db2 / "dbFiles").resolve())
+            self.assertEqual((s2.workdir / ".design").resolve(), (db2 / ".design").resolve())
 
             real_hw = root / "runs" / "sw_real" / "hw_lib"
             real_hw.mkdir(parents=True)
