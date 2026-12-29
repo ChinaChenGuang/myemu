@@ -113,7 +113,7 @@
    - `tcl_file` (`str`): `[sim].tcl_file`（已解析路径；空串则不渲染 `source` 段）。
 10. **`ixcom/sim_sw.csh.j2`**
    - 继承 `shared/_env_header.csh.j2`，显式执行 `unsetenv XE_HOST` / `unsetenv XE_HOST_FILE` 防止硬件主机环境变量泄露；以 `xrun -R -64 -xmlibdirname hw_lib ... -input <sw_run_tcl>` 复用同一份 `hw_lib` 运行纯软件仿真（`DebuggingDesigns.pdf` P15、`xceliumIXCOM.pdf` P22–P23、`compileIXCOM.pdf` P92）。
-   - `db_path` (`str`): CLI `--db-path` 解析后的绝对路径（安全管理 `./hw_lib` 与 `./xc_work` 软链；后者供 `libxcrt` 读取 `xc_work/pdb.ucdb`，`xecmdref.pdf` P217）。
+   - `db_path` (`str`): CLI `--db-path` 解析后的绝对路径（安全软链必需的 `hw_lib`/`xc_work` 以及存在的编译期 DB 目录 `dbFiles`/`QTDB`/`PDB`/`WORK`/`AxisWork`/`PARTITIONS`/`fullDesign.vwdb`/`rmxs.sig.vwdb`/`cellList`，供 `libxcrt` 读取 `xc_work/pdb.ucdb` 与 `dbFiles/memoryInfo`，`emulator.pdf` P92、`xecmdref.pdf` P216–P217）。
    - `sw_opts` (`list[str]`): `[sim].sw_opts`（透传给 `xrun -R`，如 `'-xmfatal NOTEXP'`、`'-status'`、`'-exit'`）。
    - `sw_run_tcl` (`str`): 固定传 `'sw_run.tcl'`，模板以 `-input` 传入。
 11. **`ixcom/sw_run.tcl.j2`**

@@ -3293,7 +3293,7 @@
       "file": "tests/test_render.py",
       "symbol": "严格契约、StrictUndefined、文件落盘、环境隔离与 MODULES_COLOR 测试",
       "start_line": 359,
-      "end_line": 549,
+      "end_line": 554,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3317,7 +3317,7 @@
           "why_written": "防止未来某处临时跳过契约模式时退化成静默空值渲染。"
         },
         {
-          "lines": "378-549",
+          "lines": "378-554",
           "title": "render_to_file() 权限/换行、环境变量隔离与 MODULES_COLOR 默认/覆盖测试",
           "what_written": "验证 executable=True 赋 0o111 可执行位（0o755）、文件不含 \\r\\n、executable=False 不可执行、报错路径连父目录都不创建；验证 os.environ 隔离与空白 stage_name 拒绝；最后 test_env_header_disables_modules_color_by_default_and_allows_override 验证默认输出 setenv MODULES_COLOR 'never' 且用户显式配置 MODULES_COLOR 时按用户值输出不重复注入。",
           "what_does": "锁定落盘原子性、环境变量隔离以及从源头抑制 Rocky 8 Environment Modules 颜色转义字符。",
@@ -3558,7 +3558,7 @@
       "file": "tests/test_sim.py",
       "symbol": "TestSim 全量 M4 路径、渲染、隔离、终端直连与 CLI 测试",
       "start_line": 82,
-      "end_line": 729,
+      "end_line": 735,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3584,7 +3584,7 @@
           "why_written": "用假的 executor 替代真实 EDA 进程，测试快速且可在无 Palladium 机器运行。"
         },
         {
-          "lines": "266-729",
+          "lines": "266-735",
           "title": "主机切换、失败清理、CLI 退出码与本地/LSF 终端直连分流测试",
           "what_written": "验证 et3confg 为空时导出 XE_HOST 并清除 XE_HOST_FILE、目录/执行异常及 CLI 端到端 0/1/2 退出码；实跑 tcsh 验证 ./hw_lib 软链更新与真实目录保护；最后 test_run_sim_direct_terminal_local_and_lsf_modes 校验本地 sim（含 -gui）与 bsub -Is 均以纯 {cwd} 直连终端启动 Popen，而批处理 bsub 走 -K -oo sim.run.log 与 process_group=0。",
           "what_does": "确保本地与交互式 LSF xeDebug 支持交互命令和 -gui 不挂死，同时批处理 LSF 保留日志与进程组隔离。",
@@ -4756,7 +4756,7 @@
       "file": "templates/ixcom/sim_sw.csh.j2",
       "symbol": "ixcom/sim_sw.csh.j2（纯软仿运行 sim_sw.csh）",
       "start_line": 1,
-      "end_line": 45,
+      "end_line": 49,
       "stage": "L3.5 · Jinja2 渲染模板 (templates/)",
       "depth": 0,
       "calls": [
@@ -4770,9 +4770,9 @@
       "summary": "复用已编译 hw_lib 启动纯软件仿真（xrun -R -64 -xmlibdirname hw_lib），显式清理 XE_HOST/XE_HOST_FILE 且不启动 xeDebug。",
       "chunks": [
         {
-          "lines": "1-45",
+          "lines": "1-49",
           "title": "环境变量清理、hw_lib 软链守卫与 xrun -R 启动",
-          "what_written": "继承 _env_header.csh.j2 后显式 unsetenv XE_HOST / XE_HOST_FILE；检查并软链 ./hw_lib -> <db_path>/hw_lib 与 ./xc_work -> <db_path>/xc_work（保留已有真实目录，xc_work/pdb.ucdb 供 libxcrt 读取）；执行 xrun -R -64 -xmlibdirname hw_lib ... -input sw_run.tcl 并校验 $status。",
+          "what_written": "继承 _env_header.csh.j2 后显式 unsetenv XE_HOST / XE_HOST_FILE；通过 foreach 软链必需的 hw_lib/xc_work 以及存在的编译期 DB 目录（dbFiles/QTDB/PDB/WORK/AxisWork/PARTITIONS/fullDesign.vwdb/rmxs.sig.vwdb/cellList），保留已有真实目录；执行 xrun -R -64 -xmlibdirname hw_lib ... -input sw_run.tcl 并校验 $status。",
           "what_does": "无硬件机台时在宿主机直接对 hw_lib 跑纯软仿。",
           "why_written": "对齐官方 cdn_vuart_avip xm_hwRun_pd_dpi_f.csh 与 WXE 25.08 DebuggingDesigns.pdf P15 / xceliumIXCOM.pdf P22-P23 / compileIXCOM.pdf P92。"
         }

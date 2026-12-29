@@ -3,34 +3,38 @@
 {## Stage: IXCOM Software Simulation Run (xrun -R on hw_lib, no emulator)      ##}
 {## Reference: DebuggingDesigns.pdf P15 (Software Simulation Mode),             ##}
 {##            xceliumIXCOM.pdf P22-P23 (xrun -R without -xeDebug),             ##}
-{##            compileIXCOM.pdf P92 (xrun -R -input <tcl>), WXE 25.08           ##}
+{##            compileIXCOM.pdf P92 (xrun -R -input <tcl>),                     ##}
+{##            emulator.pdf P92 & xecmdref.pdf P216-P217 (dbFiles/QTDB/PDB/     ##}
+{##            xc_work side files for libxcrt), WXE 25.08                       ##}
 {## =========================================================================== ##}
 unsetenv XE_HOST
 unsetenv XE_HOST_FILE
 
 {% if db_path %}
-if ( ! -d "{{ db_path }}/hw_lib" ) then
-    echo "ERROR: IXCOM snapshot directory not found: {{ db_path }}/hw_lib"
-    exit 1
-endif
-if ( -l "./hw_lib" ) then
-    ln -snf "{{ db_path }}/hw_lib" ./hw_lib
-    if ( $status != 0 ) exit $status
-else if ( ! -e "./hw_lib" ) then
-    ln -snf "{{ db_path }}/hw_lib" ./hw_lib
-    if ( $status != 0 ) exit $status
-endif
-if ( ! -d "{{ db_path }}/xc_work" ) then
-    echo "ERROR: IXCOM work directory not found: {{ db_path }}/xc_work"
-    exit 1
-endif
-if ( -l "./xc_work" ) then
-    ln -snf "{{ db_path }}/xc_work" ./xc_work
-    if ( $status != 0 ) exit $status
-else if ( ! -e "./xc_work" ) then
-    ln -snf "{{ db_path }}/xc_work" ./xc_work
-    if ( $status != 0 ) exit $status
-endif
+foreach req_dir ( hw_lib xc_work )
+    if ( ! -d "{{ db_path }}/$req_dir" ) then
+        echo "ERROR: IXCOM required directory not found: {{ db_path }}/$req_dir"
+        exit 1
+    endif
+    if ( -l "./$req_dir" ) then
+        ln -snf "{{ db_path }}/$req_dir" "./$req_dir"
+        if ( $status != 0 ) exit $status
+    else if ( ! -e "./$req_dir" ) then
+        ln -snf "{{ db_path }}/$req_dir" "./$req_dir"
+        if ( $status != 0 ) exit $status
+    endif
+end
+foreach opt_dir ( dbFiles QTDB PDB WORK AxisWork PARTITIONS fullDesign.vwdb rmxs.sig.vwdb cellList )
+    if ( -d "{{ db_path }}/$opt_dir" ) then
+        if ( -l "./$opt_dir" ) then
+            ln -snf "{{ db_path }}/$opt_dir" "./$opt_dir"
+            if ( $status != 0 ) exit $status
+        else if ( ! -e "./$opt_dir" ) then
+            ln -snf "{{ db_path }}/$opt_dir" "./$opt_dir"
+            if ( $status != 0 ) exit $status
+        endif
+    endif
+end
 {% endif %}
 
 xrun \

@@ -520,10 +520,15 @@ class TestRender(unittest.TestCase):
         )
         self.assertIn("unsetenv XE_HOST\n", sim_sw_csh)
         self.assertIn("unsetenv XE_HOST_FILE\n", sim_sw_csh)
-        self.assertIn('if ( ! -d "/emu/com/database/db1/hw_lib" ) then', sim_sw_csh)
-        self.assertIn('ln -snf "/emu/com/database/db1/hw_lib" ./hw_lib', sim_sw_csh)
-        self.assertIn('if ( ! -d "/emu/com/database/db1/xc_work" ) then', sim_sw_csh)
-        self.assertIn('ln -snf "/emu/com/database/db1/xc_work" ./xc_work', sim_sw_csh)
+        self.assertIn("foreach req_dir ( hw_lib xc_work )", sim_sw_csh)
+        self.assertIn('if ( ! -d "/emu/com/database/db1/$req_dir" ) then', sim_sw_csh)
+        self.assertIn('ln -snf "/emu/com/database/db1/$req_dir" "./$req_dir"', sim_sw_csh)
+        self.assertIn(
+            "foreach opt_dir ( dbFiles QTDB PDB WORK AxisWork PARTITIONS fullDesign.vwdb rmxs.sig.vwdb cellList )",
+            sim_sw_csh,
+        )
+        self.assertIn('if ( -d "/emu/com/database/db1/$opt_dir" ) then', sim_sw_csh)
+        self.assertIn('ln -snf "/emu/com/database/db1/$opt_dir" "./$opt_dir"', sim_sw_csh)
         self.assertIn("xrun \\\n  -R \\\n  -64 \\\n  -xmlibdirname hw_lib \\", sim_sw_csh)
         self.assertIn("  -xmfatal NOTEXP \\", sim_sw_csh)
         self.assertIn("  -input sw_run.tcl", sim_sw_csh)

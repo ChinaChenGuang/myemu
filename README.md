@@ -69,7 +69,7 @@ kemu help
   --session smoke_sw_01 \
   --mode sw
 ```
-- 外层工作目录为 `<simdir>/<session>/`（`sim.csh` 自动软链 `./hw_lib`，`sim_sw.csh` 同时自动软链 `./hw_lib` 与 `./xc_work`）；
+- 外层工作目录为 `<simdir>/<session>/`（`sim.csh` 自动软链 `./hw_lib`，`sim_sw.csh` 自动软链必需的 `hw_lib`/`xc_work` 及存在的编译期 DB 目录 `dbFiles`/`QTDB`/`PDB` 等）；
 - `--mode hw`：`run.tcl` 内自动以 `debug "<db_path>" -session <username>_session_<MMDDHHMMSS>` 建立独立会话目录归集 `xe.msg` 与波形，再绑定 `host` 并执行 `[sim].runtime_options` / `tdf_file` / `tcl_file`；
 - `--mode sw`：参考 `cdn_vuart_avip` `xm_hwRun_pd_dpi_f.csh` 与 WXE 25.08 `DebuggingDesigns.pdf` P15 / `xceliumIXCOM.pdf` P22–P23，`sim_sw.csh` 显式清理 `XE_HOST` / `XE_HOST_FILE` 并运行 `xrun -R -64 -xmlibdirname hw_lib ... -input sw_run.tcl`（默认仅含 `run` / `exit`，不含 `debug`、`host`、`xc on`、`run -swap` 或 `sdl`）。
 
