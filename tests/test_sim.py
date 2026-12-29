@@ -585,6 +585,7 @@ class TestSim(unittest.TestCase):
                 "if ( ! -d ./hw_lib ) exit 31\n"
                 "if ( $?XE_HOST ) exit 32\n"
                 "if ( $?XE_HOST_FILE ) exit 33\n"
+                "if ( ! -d ./xc_work ) exit 34\n"
                 "echo xrun_sw_ok\n"
                 "exit 0\n",
                 encoding="utf-8",
@@ -595,8 +596,10 @@ class TestSim(unittest.TestCase):
 
             db1 = root / "com" / "db1"
             (db1 / "hw_lib").mkdir(parents=True)
+            (db1 / "xc_work").mkdir(parents=True)
             db2 = root / "com" / "db2"
             (db2 / "hw_lib").mkdir(parents=True)
+            (db2 / "xc_work").mkdir(parents=True)
 
             # SW mode works even when [emulator].active is empty
             sw_cfg = DbConfig(
@@ -627,6 +630,8 @@ class TestSim(unittest.TestCase):
             )
             self.assertTrue((s1.workdir / "hw_lib").is_symlink())
             self.assertEqual((s1.workdir / "hw_lib").resolve(), (db1 / "hw_lib").resolve())
+            self.assertTrue((s1.workdir / "xc_work").is_symlink())
+            self.assertEqual((s1.workdir / "xc_work").resolve(), (db1 / "xc_work").resolve())
 
             sim_sw_text = (s1.workdir / "sim_sw.csh").read_text(encoding="utf-8")
             self.assertIn("unsetenv XE_HOST\n", sim_sw_text)
@@ -641,17 +646,24 @@ class TestSim(unittest.TestCase):
             for forbidden in ("debug ", "host ", "xc on", "run -swap", "sdl "):
                 self.assertNotIn(forbidden, sw_tcl_text)
 
-            # Re-running updates symlink; existing real directory is preserved
+            # Re-running updates symlinks; existing real directories are preserved
             s2 = run_sim(sw_cfg, str(db2), "runs", "sw_fresh", mode="sw")
             self.assertEqual((s2.workdir / "hw_lib").resolve(), (db2 / "hw_lib").resolve())
+            self.assertEqual((s2.workdir / "xc_work").resolve(), (db2 / "xc_work").resolve())
 
             real_hw = root / "runs" / "sw_real" / "hw_lib"
             real_hw.mkdir(parents=True)
             marker = real_hw / "keep.txt"
             marker.write_text("local_copy\n", encoding="utf-8")
+            real_xc = root / "runs" / "sw_real" / "xc_work"
+            real_xc.mkdir(parents=True)
+            xc_marker = real_xc / "keep_xc.txt"
+            xc_marker.write_text("local_xc\n", encoding="utf-8")
             run_sim(sw_cfg, str(db1), "runs", "sw_real", mode="sw")
             self.assertFalse(real_hw.is_symlink())
             self.assertTrue(marker.is_file())
+            self.assertFalse(real_xc.is_symlink())
+            self.assertTrue(xc_marker.is_file())
 
             # Custom sw_tcl_file + CLI --mode sw --gen-only & invalid mode exit 2
             custom_sw_tcl = root / "sim" / "custom_sw.tcl"

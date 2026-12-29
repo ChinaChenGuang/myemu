@@ -20,6 +20,17 @@ else if ( ! -e "./hw_lib" ) then
     ln -snf "{{ db_path }}/hw_lib" ./hw_lib
     if ( $status != 0 ) exit $status
 endif
+if ( ! -d "{{ db_path }}/xc_work" ) then
+    echo "ERROR: IXCOM work directory not found: {{ db_path }}/xc_work"
+    exit 1
+endif
+if ( -l "./xc_work" ) then
+    ln -snf "{{ db_path }}/xc_work" ./xc_work
+    if ( $status != 0 ) exit $status
+else if ( ! -e "./xc_work" ) then
+    ln -snf "{{ db_path }}/xc_work" ./xc_work
+    if ( $status != 0 ) exit $status
+endif
 {% endif %}
 
 xrun \
