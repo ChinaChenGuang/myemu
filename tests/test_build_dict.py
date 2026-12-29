@@ -114,10 +114,12 @@ class TestBuildDict(unittest.TestCase):
             self.assertIn(tpl, covered_files, f"Template missing from code_reviews: {tpl}")
         self.assertIn("docs/build_dict.py", covered_files)
 
-        # Every chunk line span must strictly follow 'start-end' within [start_line, end_line]
+        # Every chunk line span must strictly follow 'start-end' within [start_line, end_line],
+        # in strictly ascending, non-overlapping order
         for entry in payload["code_reviews"]:
             s_ln = int(entry["start_line"])
             e_ln = int(entry["end_line"])
+            prev_ce = 0
             for chunk in entry.get("chunks", []):
                 match = re.fullmatch(r"(\d+)-(\d+)", chunk["lines"].strip())
                 self.assertIsNotNone(
@@ -129,6 +131,12 @@ class TestBuildDict(unittest.TestCase):
                     s_ln <= cs <= ce <= e_ln,
                     f"Chunk {chunk['lines']} out of bounds {s_ln}-{e_ln} in {entry['id']}",
                 )
+                self.assertGreater(
+                    cs,
+                    prev_ce,
+                    f"Chunk {chunk['lines']} overlaps or is out of order after line {prev_ce} in {entry['id']}",
+                )
+                prev_ce = ce
 
         # Verify every pipelineNodes target ID in _HTML_TEMPLATE exists in review_by_id
         pipeline_match = re.search(

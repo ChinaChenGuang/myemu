@@ -916,10 +916,11 @@ class TestEmuGenVerdiLib(unittest.TestCase):
                 encoding="utf-8",
             )
 
+            self.assertTrue(os.access(_TOOL_PATH, os.X_OK))
             env = dict(os.environ)
             env["PATH"] = f"{fake_bin}:{env.get('PATH', '')}"
             proc = subprocess.run(
-                [str(_TOOL_PATH), "--db", str(toml_path), "--comdir", "com"],
+                [sys.executable, str(_TOOL_PATH), "--db", str(toml_path), "--comdir", "com"],
                 cwd=root,
                 env=env,
                 capture_output=True,
@@ -953,8 +954,9 @@ class TestEmuGenVerdiLib(unittest.TestCase):
             )
 
     def test_executable_help_smoke(self) -> None:
+        self.assertTrue(os.access(_TOOL_PATH, os.X_OK))
         proc = subprocess.run(
-            [str(_TOOL_PATH), "--help"],
+            [sys.executable, str(_TOOL_PATH), "--help"],
             capture_output=True,
             text=True,
             check=False,

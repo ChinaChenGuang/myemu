@@ -313,7 +313,7 @@ class TestEmuScanLog(unittest.TestCase):
     def test_executable_end_to_end_smoke(self) -> None:
         self.assertTrue(os.access(_TOOL_PATH, os.X_OK))
         help_proc = subprocess.run(
-            [str(_TOOL_PATH), "--help"],
+            [sys.executable, str(_TOOL_PATH), "--help"],
             check=False,
             capture_output=True,
             text=True,
@@ -328,7 +328,7 @@ class TestEmuScanLog(unittest.TestCase):
                 "SETUP ok\nixcom: Command not found.\n", encoding="utf-8"
             )
             scan_proc = subprocess.run(
-                [str(_TOOL_PATH), "--path", str(comdir)],
+                [sys.executable, str(_TOOL_PATH), "--path", str(comdir)],
                 check=False,
                 capture_output=True,
                 text=True,

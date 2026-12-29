@@ -1375,7 +1375,7 @@
         "DbConfig 方法",
         "路径解析"
       ],
-      "summary": "基于当前配置的 emu_root 与隔离变量表，对外提供 TOML 与 CLI 路径展开与规范化接口。",
+      "summary": "对外提供两类路径展开与规范化接口：resolve_path() 将 TOML 内部相对路径锚定到 [env].emu_root，resolve_cli_path() 将 CLI 路径参数（--comdir/--db-path/--simdir）展开 ${VAR} 后相对当前工作目录 os.getcwd() 解析。",
       "chunks": [
         {
           "lines": "187-189",
@@ -1387,8 +1387,8 @@
         {
           "lines": "191-206",
           "title": "resolve_cli_path()：统一校验并展开 CLI 路径参数（--comdir / --db-path / --simdir）",
-          "what_written": "先校验 raw_path 必须是 str | Path 且 strip() 后非空；再经 _expand_vars(..., self.env_table(), field_name) 展开 ${VAR} 并二次校验非空，最后交给 self.resolve_path() 规范化。",
-          "what_does": "让 build/sim/release 三个子命令共享同一套 CLI 路径安检与 ${VAR} 展开逻辑。",
+          "what_written": "先校验 raw_path 必须是 str | Path 且 strip() 后非空；再经 _expand_vars(..., self.env_table(), field_name) 展开 ${VAR} 并二次校验非空，拦截引号与控制字符（ord(ch) < 32 或 '/\"），绝对路径直接规范化，相对路径拼接 os.getcwd() 后经 os.path.normpath 包装为 Path。",
+          "what_does": "让 build/sim/release 三个子命令共享同一套 CLI 路径安检与 ${VAR} 展开逻辑，且命令行传 ./db 等相对路径时自然落到当前终端目录（$PWD）。",
           "why_written": "消除 build.py、sim.py、release.py 三处重复的私有 _expand_vars 调用，确保错误提示与安全边界完全一致。"
         }
       ],
@@ -2201,14 +2201,14 @@
         "路径解析",
         "变量展开"
       ],
-      "summary": "将 CLI `--comdir` 展开 `${VAR}` 并基于 `emu_root` 解析后，统一拼接 `/<database.name>`。",
+      "summary": "将 CLI `--comdir` 展开 `${VAR}` 并基于当前工作目录（`$PWD`）解析后，统一拼接 `/<database.name>`。",
       "chunks": [
         {
           "lines": "54-56",
-          "title": "展开 ${VAR} 校验非空并拼接 <comdir>/<database.name>",
-          "what_written": "校验 comdir 类型和原始非空后调用 _expand_vars(raw_comdir, cfg.env_table(), '--comdir').strip()，再次校验展开后非空，最后经 cfg.resolve_path(...) 拼接 / cfg.database.name。",
-          "what_does": "无论是相对 com、${OUT_SUB} 还是绝对路径 /tmp/com，最终工作目录一律规范化为 <comdir>/<database.name>。",
-          "why_written": "如果某个 env 变量是纯空白导致展开后变成空串，直接交给 resolve_path 会静默回退成 emu_root 本身；提前二次判空可 fail-closed 拦截。"
+          "title": "委托 cfg.resolve_cli_path() 解析 --comdir 并拼接 /<database.name>",
+          "what_written": "直接调用 cfg.resolve_cli_path(comdir, '--comdir') / cfg.database.name，由 DbConfig.resolve_cli_path 完成类型/非空校验、${VAR} 展开、引号控制字符防御以及相对 os.getcwd() 的路径规范化。",
+          "what_does": "无论是相对 ./db、${OUT_SUB}、${EMU_ROOT}/com 还是绝对路径 /tmp/com，最终工作目录一律规范化为 <comdir>/<database.name>。",
+          "why_written": "集中复用 DbConfig.resolve_cli_path 的 fail-closed 判空与安全校验，同时让命令行相对路径遵循 POSIX 当前工作目录直觉。"
         }
       ],
       "stage": "L4.5 · M3 构建编排 (build.py)",
@@ -2315,16 +2315,16 @@
       ],
       "tags": [
         "路径解析",
-        "emu_root 锚点",
+        "$PWD 锚点",
         "严格校验"
       ],
-      "summary": "将 --db-path/--simdir 严格展开 ${VAR} 并按 emu_root 解析，校验 --session 并生成 <simdir>/<session>。",
+      "summary": "将 --db-path/--simdir 经 cfg.resolve_cli_path 严格展开 ${VAR} 并按当前工作目录（$PWD）解析，校验 --session 并生成 <simdir>/<session>。",
       "chunks": [
         {
           "lines": "45-54",
-          "title": "_resolve_cli_path() / resolve_sim_db_path() / resolve_sim_workdir()",
-          "what_written": "拒绝非字符串/空串，先用 _expand_vars 严格展开 ${VAR}，再调用 cfg.resolve_path 锚定 emu_root；resolve_sim_workdir 先 validate_name('--session', session) 再拼出 <simdir>/<session>。",
-          "what_does": "确保 CLI 相对路径支持 ../ 与 ${VAR}，同时拒绝裸变量、空白展开结果和非法 session 名称。",
+          "title": "resolve_sim_db_path() / resolve_sim_workdir()",
+          "what_written": "resolve_sim_db_path 与 resolve_sim_workdir 均委托 cfg.resolve_cli_path 完成非空校验、${VAR} 展开与基于 os.getcwd() 的相对路径规范化；resolve_sim_workdir 先 validate_name('--session', session) 再拼出 <simdir>/<session>。",
+          "what_does": "确保 CLI 相对路径（如 ./db/chip_a、../shared/db）相对当前目录解析并支持 ${VAR}（如 ${EMU_ROOT}/db），同时拒绝裸变量、空白展开结果和非法 session 名称。",
           "why_written": "与 build.resolve_build_workdir 采用同一套路径与变量规则，保持跨子命令一致且不读取外部环境。"
         },
         {
@@ -2448,12 +2448,12 @@
         "comdir",
         "严格校验"
       ],
-      "summary": "将 --comdir 展开 ${VAR} 并锚定 emu_root，返回 <comdir>/<database.name> 源目录。",
+      "summary": "将 --comdir 展开 ${VAR} 并基于当前工作目录（$PWD）解析，返回 <comdir>/<database.name> 源目录。",
       "chunks": [
         {
           "lines": "47-49",
           "title": "解析 --comdir 并追加 [database].name",
-          "what_written": "校验 comdir 为字符串且非空，展开 ${VAR} 后再次检查空白，再经 cfg.resolve_path 得到绝对 comdir 并拼接 database.name。",
+          "what_written": "直接调用 cfg.resolve_cli_path(comdir, '--comdir') / cfg.database.name，由统一 CLI 解析器完成非空校验、${VAR} 展开与基于 os.getcwd() 的相对路径规范化。",
           "what_does": "确保 release 从与 build 相同的 <comdir>/<database.name> 目录收集产物。",
           "why_written": "保留“宁可死板也不留冗余”的单一路径解析规则，空串/空白一律 ConfigError。"
         }
@@ -2681,13 +2681,13 @@
         "M7",
         "路径解析"
       ],
-      "summary": "把 --comdir（展开 ${VAR} 后）基于 emu_root 解析并定位到 <comdir>/<db_name>/computeFarm.json。",
+      "summary": "把 --comdir（展开 ${VAR} 后）基于当前工作目录（$PWD）解析并定位到 <comdir>/<db_name>/computeFarm.json。",
       "chunks": [
         {
           "lines": "301-315",
           "title": "展开 comdir 并拼接最终 computeFarm.json 目标路径",
-          "what_written": "对 raw_comdir 调用 _expand_vars(..., env_table) 并 strip；非空校验后若为相对路径则挂到 emu_root 下，os.path.normpath 后拼接 db_name / 'computeFarm.json'。",
-          "what_does": "确保产物直接放到工具可自动识别的编译目录 <emu_root>/<comdir>/<db_name>/computeFarm.json。",
+          "what_written": "对 raw_comdir 调用 _expand_vars(..., env_table) 并 strip；非空校验后若为相对路径则挂到 os.getcwd() 下，os.path.normpath 后拼接 db_name / 'computeFarm.json'。",
+          "what_does": "确保产物落到与 kemu build 一致的编译目录 <cwd>/<comdir>/<db_name>/computeFarm.json（绝对路径或 ${EMU_ROOT}/... 同样支持）。",
           "why_written": "支持在 TOML/CLI 使用相对路径或 ${VAR} 引用，同时去掉旧版多余的 database/ 中间层。"
         }
       ]
@@ -3064,7 +3064,7 @@
         {
           "lines": "1-32",
           "title": "测试依赖导入、共享最小 [emulator] 片段与 _write_toml()",
-          "what_written": "导入 os/tempfile/unittest/Path/mock 与 ConfigError/load_db_config/parse_build_actions/validate_for_command/validate_name；定义 _MIN_EMULATOR 字符串常量与 _write_toml()。",
+          "what_written": "导入 contextlib/os/tempfile/unittest/Path/mock 与 ConfigError/load_db_config/parse_build_actions/validate_for_command/validate_name；定义 _MIN_EMULATOR 字符串常量与 _write_toml()。",
           "what_does": "在每次测试的临时目录里按指定文件名生成隔离的 .toml 配置文件，避免不同测试为了凑必填 [emulator] 重复写相同 TOML 样板。",
           "why_written": "单元测试必须把临时文件放在 TemporaryDirectory() 中，用完自动清理，保证测试互不干扰且不污染仓库目录。"
         }
@@ -3183,8 +3183,8 @@
         },
         {
           "lines": "407-487",
-          "title": "多阶段 --act 解析与组合按需校验测试",
-          "what_written": "test_parse_build_actions_and_multi_act_validation 验证 parse_build_actions('all'/'analysis'/'analysis,ixcom'/'ixcom,xrun'/'analysis,xrun'/'analysis,ixcom,xrun') 返回精确顺序元组并拒绝空串/空格/重复/混用 all/空分段；随后对无 [[analysis.module]] 的配置验证 validate_for_command(act='ixcom,xrun') 放行而 act='analysis,ixcom' 抛出缺少 analysis.module 错误。",
+          "title": "多阶段 --act 解析、列表/路径安全防御与 resolve_cli_path($PWD) 测试",
+          "what_written": "test_parse_build_actions_and_multi_act_validation 验证 parse_build_actions('all'/'analysis'/'analysis,ixcom'/'ixcom,xrun'/'analysis,xrun'/'analysis,ixcom,xrun') 返回精确顺序元组并拒绝非法语法与组合按需缺失；test_strict_list_path_and_file_read_guards 检验非 UTF-8 TOML、引号/控制字符/空格路径防御，并在 contextlib.chdir(root) 下验证 resolve_cli_path 对 ./db 与 ${SUB}/work 锚定当前工作目录 $PWD、对 ${EMU_ROOT}/work 锚定 emu_root 且拒绝空串。",
           "what_does": "锁死多阶段语法与按组合叠加校验规则，防止遗漏任一包含阶段所需字段。",
           "why_written": "把解析层与命令按需校验层解耦测试，确保 CLI 与直调 Python API 行为完全一致。"
         },
@@ -3497,31 +3497,31 @@
       "chunks": [
         {
           "lines": "97-207",
-          "title": "工作目录解析、ixcom_clks 独立时钟库映射、vlan -v 实跑展开与保留名校验",
-          "what_written": "验证相对/变量/绝对 --comdir 解析及空白/空展开拒绝；验证共享 worklib 在 libmap.rc 去重且追加 ixcom_clks => ./WORK/ixcom_clks，业务与时钟 vlan 均含 -v \"${IXCOM_HOME}/...\" 与 -v \"${MMP_HOME}/...\" 并通过真实 tcsh -f + 假 vlan 验证变量展开传参；测试纯 VHDL 项目下时钟库生效，以及模块名/库名撞名 ixcom_clks 抛 BuildError。",
-          "what_does": "守住 M3 工作目录规范、底层原语库按需检索与时钟独立库编译契约。",
-          "why_written": "确保纯 VHDL 设计也能正常编译生成的 SystemVerilog 时钟模块，并锁定真机 tcsh 对 ${IXCOM_HOME}/${MMP_HOME} 路径的干净展开。"
+          "title": "工作目录 $PWD 解析、libmap 去重、gen_clk 优先与内置 +incdir+/-v 展开测试",
+          "what_written": "test_resolve_build_workdir_and_invalid_comdir 在 distinct emu_root 与 chdir(root) 下验证 ./db、${OUT_SUB} 按当前工作目录解析、${EMU_ROOT}/com 按 emu_root 解析以及空/空白展开抛 ConfigError；test_analysis_stage_libmap_dedup_gen_clk_and_dedicated_clocks_lib 验证 gen_clk.csh 优先、libmap.rc 去重、vlan 脚本含 +incdir+ 与 -v 底层库引用，并用真实 tcsh -f 校验展开后的 argv。",
+          "what_does": "覆盖 --comdir 路径锚点、时钟脚本优先调度与真实 tcsh 下的 ${IXCOM_HOME}/${MMP_HOME} 展开。",
+          "why_written": "确保 CLI 路径基准、时钟库隔离与底层库 +incdir+/-v 路径展开零回归。"
+        },
+        {
+          "lines": "209-322",
+          "title": "纯 VHDL+clocks_qel、保留名拦截与 Barrier 跨库并发/同库串行/失败隔离测试",
+          "what_written": "test_analysis_stage_clocks_qel_supports_vhdl_only_and_rejects_reserved_name 验证纯 VHDL 项目配 clocks_qel 仍能独立编译 ixcom_clks 且拒绝保留名冲突；test_analysis_stage_parallel_across_worklibs_serial_within_worklib_and_failure_isolation 用 threading.Barrier(2) 验证不同 worklib 真并发、同 worklib 内严格串行，以及 A 组首错跳过 A2 而不影响 B 组完成。",
+          "what_does": "锁死多库调度并发正确性与同库写保护语义。",
+          "why_written": "Barrier 同步断言可确定性证明真并发，不会因线程偶发串行而漏测。"
         },
         {
           "lines": "324-415",
-          "title": "Barrier 真并发（跨 worklib）与同库串行/错误隔离测试",
-          "what_written": "用 threading.Barrier(2) 验证 lib_a 与 lib_b 真并发同时 mod_a2 严格等 mod_a1 结束；模拟 mod_a1 失败返回 4，断言同库 mod_a2 被跳过而跨库 mod_b1 正常完成。",
-          "what_does": "证明并行调度的线程安全与故障隔离均准确按 design 预期工作。",
-          "why_written": "防止未来改动把同库任务错改成并发或因一个 worklib 报错提前漏跑其他无依赖库。"
+          "title": "多 VHDL 逻辑库并行编译、单库上限与严格 *.f filelist 校验测试",
+          "what_written": "test_analysis_stage_compiles_multiple_vhdl_worklibs_in_separate_modules 构造 3 个独立 VHDL 模块并用 Barrier(3) 验证并发生成各自 vhan 脚本；test_analysis_stage_rejects_multiple_vhdl_filelists_in_single_module 与 test_analysis_stage_rejects_non_dot_f_filelists 校验手工传入 2 个 vhdl_filelist 或非 *.f/空主干/尾斜杠路径时抛 BuildError。",
+          "what_does": "确保多 VHDL 库严格按 1 module = 1 worklib 拆分并发编译，并防御单条 vhan 拼接多 -f 与非法后缀。",
+          "why_written": "对应 Issue #30 与 *.f 严格校验修复。"
         },
         {
-          "lines": "209-441",
-          "title": "多 VHDL worklib 独立模块并发、多 vhdl_filelist 及非 *.f filelist 拒绝测试",
-          "what_written": "用 gdc_lib/isp_lib/linflex3_lib 验证 libmap.rc 全注册、各自生成单 `-work` 的独立 vhan 脚本并用 Barrier(3) 并发执行；另测手工传入 2 个 vhdl_filelist 或非 *.f/空主干/尾斜杠 filelist 时抛 BuildError。",
-          "what_does": "确保多 VHDL 库严格按 1 module = 1 worklib 拆分、并发编译并防御单条 vhan 拼接多 -f 与非法后缀。",
-          "why_written": "对应 Issue #30 与 `*.f` 严格校验修复。"
-        },
-        {
-          "lines": "443-539",
+          "lines": "417-539",
           "title": "陈旧 QEL/stub 清理、all 顺序短路、--gen-only 与 CLI 端到端闭环",
-          "what_written": "先后两次运行 run_ixcom_stage 确认清空配置后旧 tieNet/keepNet/compilerOptions/stubConfig 自动删除；验证 run_build --act all 按 analysis->ixcom->xrun 执行且 ixcom 失败不跑 xrun；通过 cli_main 实跑 --act all --gen-only 校验产出文件、+x 权限及错误退出码 2。",
+          "what_written": "test_ixcom_stage_renders_optional_artifacts_and_cleans_stale_files 确认清空配置后旧 tieNet/keepNet/compilerOptions/stubConfig 自动删除；test_xrun_and_all_stage_ordering_gen_only_and_stop_on_failure 验证 --act all 按 analysis->ixcom->xrun 执行且 ixcom 失败不跑 xrun；test_cli_build_end_to_end_gen_only_and_error_exit_codes 通过 cli_main 实跑 --act all --gen-only 校验产出文件、+x 权限及错误退出码 2。",
           "what_does": "覆盖从 Python API 到 ./kemu build --act all 的完整 M3 闭环。",
-          "why_written": "端到端验证确保 cli.py 与 build.py 的接缝、退出码和磁盘权限与计划零偏差。"
+          "why_written": "端到端验证确保 cli.py 与 build.py 的接缝、退出码和磁盘权限零偏差。"
         },
         {
           "lines": "541-678",
@@ -3669,7 +3669,7 @@
       "file": "tests/test_build_dict.py",
       "symbol": "离线知识字典构建、模板覆盖与高亮/折叠/侧边栏交互单测",
       "start_line": 1,
-      "end_line": 291,
+      "end_line": 299,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 0,
       "calls": [
@@ -3703,7 +3703,7 @@
           "why_written": "用单测反过来保护文档与代码永远同步，避免新增 test_*.py 文件被静默漏检。"
         },
         {
-          "lines": "103-287",
+          "lines": "103-295",
           "title": "全部 13 个模板与 build_dict.py 覆盖校验及 Node.js 前端高亮/折叠/定位/侧边栏实测",
           "what_written": "test_all_templates_and_build_dict_covered_with_valid_chunk_ranges 校验全部 templates/**/*.j2 与 docs/build_dict.py 均有解析条目且每条 chunk 行区间合法、pipelineNodes 无悬空；test_offline_syntax_highlight_code_folding_and_js_syntax 校验零外链 CDN，找不到 node 时显式 self.skipTest，找到 node 时执行 node --check 及内嵌 JS harness 实测 highlightLines、computeFoldRanges、jumpToCodeLines（含 startLn===s、跨折叠体与嵌套折叠）及 toggleStageGroup/navigate 侧边栏折叠交互。",
           "what_does": "在离线环境下用真实 Node.js 引擎验证前端脚本语法无错且关键交互逻辑（语法高亮、折叠展开、侧边栏阶段折展）无回归。",
@@ -3922,7 +3922,7 @@
         {
           "lines": "449-540",
           "title": "工作目录解析、tcsh 引号转义与 vhdlcom/vericom 命令生成",
-          "what_written": "resolve_verdi_workdir 基于 emu_root 解析相对/变量/绝对 --comdir 并拼上 db_name；_quote_tcsh 用单引号转义所有动态值；render_compile_script 输出 #!/usr/bin/env tcsh 头部（setenv EMU_ROOT/[env.vars]、XE_HOST_FILE 时 unsetenv XE_HOST，XE_HOST 时对称 unsetenv XE_HOST_FILE、source setup_scripts、cd workdir、每步 $status 检查），并渲染固定骨架：vhdlcom -work <quoted verdi_lib/worklib> -f <quoted filelist> 与 vericom -sv -work <quoted> '+define+<macro>' -f <quoted filelist> +max_error_count+1000；vlog_opts/vhdl_opts 被显式忽略不透传。",
+          "what_written": "resolve_verdi_workdir 展开 ${VAR} 后基于 os.getcwd()（当前终端工作目录）解析相对 --comdir 并拼上 db_name（绝对路径或 ${EMU_ROOT}/... 直接规范化）；_quote_tcsh 用单引号转义所有动态值；render_compile_script 输出 #!/usr/bin/env tcsh 头部（setenv EMU_ROOT/[env.vars]、XE_HOST_FILE 时 unsetenv XE_HOST，XE_HOST 时对称 unsetenv XE_HOST_FILE、source setup_scripts、cd workdir、每步 $status 检查），并渲染固定骨架：vhdlcom -work <quoted verdi_lib/worklib> -f <quoted filelist> 与 vericom -sv -work <quoted> '+define+<macro>' -f <quoted filelist> +max_error_count+1000；vlog_opts/vhdl_opts 被显式忽略不透传。",
           "what_does": "生成工程师可直接阅读和重跑的 tcsh 脚本：VHDL 与 Verilog 命令骨架固定，宏与 filelist 全部经 _quote_tcsh 引用，并对称清理互斥的 XE_HOST/XE_HOST_FILE 环境变量。",
           "why_written": "对齐 Makefile lib 目标并彻底隔离 Cadence vlan/vhan 专有参数，避免真实配置下 Synopsys vericom/vhdlcom 因不兼容选项报错；同时保持 KEMU 的 tcsh 与环境隔离硬约束。"
         },
@@ -4080,7 +4080,7 @@
       "file": "tests/test_emu_gen_verdi_lib.py",
       "symbol": "CLI 退出码、假编译器端到端、ANSI 清洗与进程组/工作池 Ctrl+C 中断测试",
       "start_line": 782,
-      "end_line": 1134,
+      "end_line": 1136,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -4103,7 +4103,7 @@
           "why_written": "上层流水线依赖退出码区分配置错误与编译失败，并解析 stdout 获取输出目录。"
         },
         {
-          "lines": "843-1134",
+          "lines": "843-1136",
           "title": "假编译器端到端、MODULES_COLOR/ANSI 清洗、忽略 SIGTERM 孙进程终结与工作池 Ctrl+C 取消",
           "what_written": "通过真实 tcsh -f + 假 vhdlcom/vericom 端到端冒烟与 --help 校验；test_modules_color_ansi_stripping_and_keyboard_interrupt_returns_130 验证默认 MODULES_COLOR 'never' 与覆盖、实跑日志去 ANSI 及 main() 中断返回 130；test_terminate_sigterm_ignoring_grandchild_and_worklib_group_interrupt 验证忽略 SIGTERM 孙进程在组长先退出后被 SIGKILL 且不卡管道，以及 _run_worklib_groups 捕获 KeyboardInterrupt 取消排队任务并清理进程组。",
           "what_does": "全链路验证 Verdi 工具的端到端可执行性、日志洁净度及 Ctrl+C 彻底清理能力。",
@@ -4335,7 +4335,7 @@
         {
           "lines": "1-47",
           "title": "版本/路径变量、帮助元数据、冲突检查与环境导出",
-          "what_written": "定义 @KEMU_VERSION@ / @KEMU_HOME@ / @KEMU_PYTHON@ 占位变量、ModulesHelp、module-whatis、conflict kemu；在 module-info mode load 阶段检查 /bin 目录与  可执行性（缺失时通过 break 优雅中止加载而不影响 unload），最后导出 KEMU_HOME、KEMU_PYTHON 并 prepend-path PATH /bin。",
+          "what_written": "定义 @KEMU_VERSION@ / @KEMU_HOME@ / @KEMU_PYTHON@ 占位变量、ModulesHelp、module-whatis、conflict kemu；在 module-info mode load 阶段检查 $kemu_home/bin 目录与 $kemu_python 可执行性（缺失时通过 break 优雅中止加载而不影响 unload），最后导出 KEMU_HOME、KEMU_PYTHON 并 prepend-path PATH $kemu_home/bin。",
           "what_does": "支持在 tcsh / csh / bash / zsh 等任意 shell 中使用 module load / unload / help / whatis kemu 管理环境，加载后可直接执行 kemu 及全部 tools/ 命令。",
           "why_written": "取代仅限 csh 的 setup_kemu.csh，贴合 EDA 集群统一的 module load 工作流；仅在 load 模式做目录存在性检查，确保目录被删除后 module unload 依然能干净卸载环境变量。"
         }
@@ -4346,7 +4346,7 @@
       "file": "tests/test_deploy.py",
       "symbol": "TestDeploy 离线打包、tcsh 端到端部署与 Ctrl+C 中断测试",
       "start_line": 1,
-      "end_line": 465,
+      "end_line": 481,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 0,
       "calls": [
@@ -4369,7 +4369,7 @@
           "why_written": "避免把本地二进制 .so 或开发临时文件打进服务器压缩包。"
         },
         {
-          "lines": "110-465",
+          "lines": "110-481",
           "title": "恶意 ~/.cshrc 端到端安装、tclsh/tcsh module load 验证、幂等清理与 Ctrl+C 130",
           "what_written": "构造含越界 [99] 的恶意 .cshrc/.tcshrc 与毒化 kemu_src/__init__.py，直跑 deploy.csh 验证不生成 setup_kemu.csh 而生成 modulefiles/kemu/0.1.0 与 .version；用真实 tclsh 模拟 modulecmd tcsh load 评估 modulefile 后在干净 tcsh 中执行 kemu 与全部 3 个工具；测试幂等重装清理旧 setup_kemu.csh / 旧版本 modulefile、未渲染模板 load 阻断 / unload 放行 / 特殊字符路径转义，以及 KeyboardInterrupt 返回 130。",
           "what_does": "真实复现 Rocky 8 复杂 .cshrc 环境，确保 deploy.csh 与 bin/ 包装脚本绝不因外部启动脚本报错，并守住全部边界退出码与中断行为。",
@@ -4467,7 +4467,7 @@
       "file": "templates/ixcom/analysis_vlan.csh.j2",
       "symbol": "ixcom/analysis_vlan.csh.j2（Verilog/SV 分析 vlan）",
       "start_line": 1,
-      "end_line": 39,
+      "end_line": 40,
       "stage": "L3.5 · Jinja2 渲染模板 (templates/)",
       "depth": 0,
       "calls": [
@@ -4481,14 +4481,14 @@
       "summary": "渲染单个 Verilog/SystemVerilog 模块（或独立时钟库 `ixcom_clks`）的 `vlan -sv` 分析脚本，内置 `${IXCOM_HOME}/share/etc/ixcom` 与 `${MMP_HOME}/utils/cdn_mmp_utils/sv` 的 `+incdir+` 及对应 `-v` 底层库按需检索，编译到 `-work <worklib>`。",
       "chunks": [
         {
-          "lines": "1-21",
+          "lines": "1-22",
           "title": "公共环境头、创建 ./WORK 与 vlan 固定骨架及底层 +incdir+ / -v 原语库",
           "what_written": "引入 `_env_header.csh.j2`，`mkdir -p ./WORK` 并检查 `$status`；启动 `vlan -sv -work <worklib> -libmaprc <libmaprc> -l analysis_<module>_vlan.log`，并固定附加 `\"+incdir+${IXCOM_HOME}/share/etc/ixcom\"`、`\"+incdir+${MMP_HOME}/utils/cdn_mmp_utils/sv\"` 以及 `-v \"${IXCOM_HOME}/share/etc/ixcom/IXCclkgen.sv\"`、`-v \"${MMP_HOME}/utils/cdn_mmp_utils/sv/cdn_mmp_utils.sv\"`（运行期由 `[env.vars]` 或 `setup_scripts` 提供变量，按需拼接末尾续行符）。",
           "what_does": "为每个业务 SV 模块及独立时钟模块提供隔离的工作库目标与独立编译日志。",
-          "why_written": "遵循 `xecmdref.pdf` P969–P972（`vlan` 基本选项）、P975（`-v <library_file>` 按需解析未定义模块）、P977（`+incdir+path` 避免 `cdn_mmp_utils.sv` 内部 `` `include `` 触发 `[INCLUDE_OPEN]`）与 P996 / `compileIXCOM.pdf` P141–P142（`IXCclkgen.sv` 时钟原语库）；`${IXCOM_HOME}/share/...` 与 `${MMP_HOME}/utils/...` 为目标 Rocky 8 真机实测安装路径约定。"
+          "why_written": "遵循 `xecmdref.pdf` P969–P972（`vlan` 基本选项）、P975（`-v <library_file>` 按需解析未定义模块）、P977 与 `compileIXCOM.pdf` P287（`+incdir+path` 避免 `cdn_mmp_utils.sv` 内部 `` `include `` 触发 `[INCLUDE_OPEN]`）与 `xecmdref.pdf` P996 / `compileIXCOM.pdf` P141–P142（`IXCclkgen.sv` 时钟原语库）；`${IXCOM_HOME}/share/...` 与 `${MMP_HOME}/utils/...` 为目标 Rocky 8 真机实测安装路径约定。"
         },
         {
-          "lines": "22-39",
+          "lines": "23-40",
           "title": "宏定义、透传选项、单引号 filelist / extra_sources 与退出码检查",
           "what_written": "循环展开 `+define+<macro>`、`opts`、`-f '<fl>'` 与 `'<src>'`，利用 Jinja `loop.last` 精确控制末尾续行反斜杠 `\\`，最后用 `set rc = $status` 检查退出码。",
           "what_does": "保证无论传入 `filelists`（业务模块）还是仅传 `extra_sources`（`./ixcom_clks.sv`），生成的 tcsh 续行语法均严密不断裂。",
@@ -5293,15 +5293,15 @@
       "suite": "tests/test_build.py",
       "name": "test_resolve_build_workdir_and_invalid_comdir",
       "lines": "100-124",
-      "scenario": "传入相对路径、${OUT_SUB}、绝对路径以及空/纯空白/--comdir 展开后为空串",
-      "expected": "合法路径解析为 <comdir>/<database.name>，空白与空展开抛出 ConfigError"
+      "scenario": "在 distinct emu_root 与 chdir(root) 下传入相对 ./db、${OUT_SUB}、${EMU_ROOT}/com、绝对路径以及空/纯空白/--comdir 展开后为空串",
+      "expected": "相对路径按当前工作目录 ($PWD) 解析、${EMU_ROOT} 指向 emu_root 并拼接 /<database.name>，空白与空展开抛 ConfigError"
     },
     {
       "suite": "tests/test_build.py",
       "name": "test_analysis_stage_libmap_dedup_gen_clk_and_dedicated_clocks_lib",
       "lines": "126-207",
       "scenario": "多模块共享 worklib 且配置 clocks_qel 与 IXCOM_HOME/MMP_HOME 时运行 run_analysis_stage，并用真实 tcsh -f 实跑 analysis_ixcom_clks_vlan.csh",
-      "expected": "gen_clk.csh 优先执行；libmap.rc 去重并包含 ixcom_clks；业务与时钟 vlan 均含 -v 底层库引用且真实 tcsh 正确展开 ${IXCOM_HOME}/${MMP_HOME} 路径传入 vlan"
+      "expected": "gen_clk.csh 优先执行；libmap.rc 去重并包含 ixcom_clks；业务与时钟 vlan 均含内置 +incdir+ 与 -v 底层库引用，且真实 tcsh 正确展开 ${IXCOM_HOME}/${MMP_HOME} 路径传入 vlan"
     },
     {
       "suite": "tests/test_build.py",
@@ -5370,8 +5370,8 @@
       "suite": "tests/test_sim.py",
       "name": "test_resolve_sim_paths_and_session_validation",
       "lines": "85-136",
-      "scenario": "解析相对/../${VAR}/绝对 --db-path 与 --simdir，并传入空/空白/session 非法值",
-      "expected": "路径按 emu_root 解析为绝对路径，空值与非法 session 抛 ConfigError"
+      "scenario": "在 distinct emu_root 与 chdir(root) 下解析相对/../${OUT_SUB}/${EMU_ROOT}/绝对 --db-path 与 --simdir，并传入空/空白/session 非法值",
+      "expected": "相对路径按当前工作目录 ($PWD) 解析，${EMU_ROOT} 按 emu_root 解析，空值与非法 session 抛 ConfigError"
     },
     {
       "suite": "tests/test_sim.py",
@@ -5405,8 +5405,8 @@
       "suite": "tests/test_release.py",
       "name": "test_resolve_release_source_dir_and_invalid_comdir",
       "lines": "111-142",
-      "scenario": "传入 ${OUT_SUB}、../、绝对路径及空/纯空白/展开为空 --comdir",
-      "expected": "合法路径解析为 <comdir>/<database.name>，非法值抛 ConfigError"
+      "scenario": "在 distinct emu_root 与 chdir(root) 下传入 ${OUT_SUB}、${EMU_ROOT}/com、../、绝对路径及空/纯空白/展开为空 --comdir",
+      "expected": "相对路径按当前工作目录 ($PWD) 解析、${EMU_ROOT} 指向 emu_root 并拼接 /<database.name>，非法值抛 ConfigError"
     },
     {
       "suite": "tests/test_release.py",
@@ -5482,8 +5482,8 @@
       "suite": "tests/test_emu_gen_verdi_lib.py",
       "name": "test_resolve_verdi_workdir_and_comdir_validation",
       "lines": "406-440",
-      "scenario": "传入相对路径、../、${OUT_SUB}、绝对路径以及空白/展开为空/未定义变量/裸变量 --comdir",
-      "expected": "合法路径解析为 <comdir>/<database.name>，非法 --comdir 抛出 ConfigError"
+      "scenario": "在 distinct emu_root 与 chdir(root) 下传入相对路径、../、${OUT_SUB}、${EMU_ROOT}/com、绝对路径以及空白/展开为空/未定义变量/裸变量 --comdir",
+      "expected": "相对路径按当前工作目录 ($PWD) 解析、${EMU_ROOT} 指向 emu_root 并拼接 /<database.name>，非法 --comdir 抛 ConfigError"
     },
     {
       "suite": "tests/test_emu_gen_verdi_lib.py",
@@ -5516,15 +5516,15 @@
     {
       "suite": "tests/test_emu_gen_verdi_lib.py",
       "name": "test_executable_end_to_end_with_fake_tcsh_compilers",
-      "lines": "843-953",
-      "scenario": "在 PATH 前置记录参数与环境变量的假 vhdlcom/vericom，配置含被忽略的 vhdl_opts/vlog_opts，通过 subprocess 执行 ./tools/emu_gen_verdi_lib",
-      "expected": "真实 tcsh -f 脚本按 VHDL→Verilog 两阶段成功执行，假 vhdlcom 仅收到 -work/-f，假 vericom 收到 -sv/-work/+define+/-f/+max_error_count+1000 且不含 vlog_opts，EMU_ROOT/TEST_ENV 仅来自 TOML"
+      "lines": "843-954",
+      "scenario": "在 PATH 前置记录参数与环境变量的假 vhdlcom/vericom，配置含被忽略的 vhdl_opts/vlog_opts，通过 sys.executable 执行 tools/emu_gen_verdi_lib",
+      "expected": "脚本具备 +x 权限，真实 tcsh -f 脚本按 VHDL→Verilog 两阶段成功执行，假 vhdlcom 仅收到 -work/-f，假 vericom 收到 -sv/-work/+define+/-f/+max_error_count+1000 且不含 vlog_opts，EMU_ROOT/TEST_ENV 仅来自 TOML"
     },
     {
       "suite": "tests/test_emu_gen_verdi_lib.py",
       "name": "test_executable_help_smoke",
-      "lines": "955-965",
-      "scenario": "通过 subprocess 执行 ./tools/emu_gen_verdi_lib --help",
+      "lines": "956-967",
+      "scenario": "校验 tools/emu_gen_verdi_lib 具备 +x 权限并通过 sys.executable 执行 --help",
       "expected": "帮助输出包含 usage: emu_gen_verdi_lib、--db 与 --comdir 且返回 0"
     },
     {
@@ -5566,7 +5566,7 @@
       "suite": "tests/test_emu_scan_log.py",
       "name": "test_executable_end_to_end_smoke",
       "lines": "313-338",
-      "scenario": "通过 subprocess 直接执行 ./tools/emu_scan_log --help 与真实临时失败目录",
+      "scenario": "校验 tools/emu_scan_log 具备 +x 权限并通过 sys.executable 执行 --help 与真实临时失败目录",
       "expected": "--help 返回 0，含错目录退出码 1 且在 stdout 打印出错文件与 SHELL 错误摘要"
     },
     {
@@ -5607,21 +5607,21 @@
     {
       "suite": "tests/test_deploy.py",
       "name": "test_deploy_csh_end_to_end_unpack_install_and_selftest",
-      "lines": "110-289",
+      "lines": "110-304",
       "scenario": "解压 tar.gz 后用真实 tcsh 执行 deploy.csh 安装，经 tclsh 解析 modulefile 并注入 tcsh 运行 kemu 与全部示例 build/sim --gen-only",
       "expected": "不生成 setup_kemu.csh，生成 modulefiles/kemu/0.1.0 与 .version，tclsh/tcsh 加载后可直接调用 kemu 与全部 tools 并渲染三个示例"
     },
     {
       "suite": "tests/test_deploy.py",
       "name": "test_deploy_csh_cli_errors_and_redeploy_idempotency",
-      "lines": "291-367",
+      "lines": "306-382",
       "scenario": "测试 deploy.csh --help、缺 --prefix/未知选项/自覆写/坏 python 报错，以及向已安装目录覆盖重部署",
       "expected": "非法参数均返回退出码 2，幂等重装清空旧文件、历史 setup_kemu.csh 与旧版 modulefile 后恢复可用环境"
     },
     {
       "suite": "tests/test_deploy.py",
       "name": "test_modulefile_tcl_semantics_help_unload_and_missing_path_guard",
-      "lines": "369-449",
+      "lines": "384-465",
       "scenario": "用真实 tclsh 测试 tools/kemu.modulefile 在 load/unload/ModulesHelp 及含 Tcl 元字符路径下的解析行为",
       "expected": "未渲染模板 load 触发 break 阻断且不污染环境、unload 正常放行，含特殊字符的渲染路径精确还原且元信息完整"
     },
@@ -5670,7 +5670,7 @@
     {
       "suite": "tests/test_emu_gen_verdi_lib.py",
       "name": "test_modules_color_ansi_stripping_and_keyboard_interrupt_returns_130",
-      "lines": "967-1025",
+      "lines": "969-1027",
       "scenario": "验证 emu_gen_verdi_lib 默认写入 MODULES_COLOR 'never'、支持覆盖、真实 tcsh 捕获日志去 ANSI，以及 Ctrl+C 退出码 130",
       "expected": "脚本含 MODULES_COLOR 'never' 且可覆盖；.run.log 无 \\x1b/\\r；KeyboardInterrupt 清理进程组并返回 130"
     },
@@ -5691,7 +5691,7 @@
     {
       "suite": "tests/test_emu_gen_verdi_lib.py",
       "name": "test_terminate_sigterm_ignoring_grandchild_and_worklib_group_interrupt",
-      "lines": "1027-1134",
+      "lines": "1029-1136",
       "scenario": "emu_gen_verdi_lib 遇到组长先退出且忽略 SIGTERM 的孙进程，以及 _run_worklib_groups 并发池收到 KeyboardInterrupt",
       "expected": "pgid 兜底 SIGKILL 彻底清理孙进程；并发池取消未执行任务并调用 terminate_active_processes"
     },
@@ -5705,21 +5705,21 @@
     {
       "suite": "tests/test_deploy.py",
       "name": "test_keyboard_interrupt_returns_130",
-      "lines": "451-465",
+      "lines": "467-481",
       "scenario": "模拟 emu_pack_deploy.main() 打包过程中收到 KeyboardInterrupt",
       "expected": "stderr 仅打印单行 ERROR: Interrupted by user (Ctrl+C) 无 Traceback，返回退出码 130"
     },
     {
       "suite": "tests/test_build_dict.py",
       "name": "test_all_templates_and_build_dict_covered_with_valid_chunk_ranges",
-      "lines": "103-142",
+      "lines": "103-150",
       "scenario": "校验全部 13 个 Jinja2 模板与 docs/build_dict.py 均已纳入 code_reviews、全量 chunk 行号严格符合 a-b 边界，且 pipelineNodes 全部节点有效。",
       "expected": "零遗漏模板或构建器文件、零越界或非标准行号格式、零断链导航节点。"
     },
     {
       "suite": "tests/test_build_dict.py",
       "name": "test_offline_syntax_highlight_code_folding_and_js_syntax",
-      "lines": "144-287",
+      "lines": "152-295",
       "scenario": "校验渲染 HTML 零外网 CDN 引用与高亮/折叠/注解钩子；无 node 时显式 self.skipTest，有 node 时通过 node --check 与内嵌 JS harness 实跑验证多语言高亮（含跨行 docstring 与 XSS 转义）、缩进/段落折叠、jumpToCodeLines 相交折叠展开（startLn===s、跨折叠体、嵌套折叠）及 toggleStageGroup/navigate 侧边栏折叠交互。",
       "expected": "嵌入式 JS 零语法错误；无 node 时显式标记跳过，有 node 时高亮、折叠、区间定位展开与常态/搜索态侧边栏阶段折展全部通过断言。"
     }
