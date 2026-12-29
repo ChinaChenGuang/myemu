@@ -62,7 +62,7 @@ DEMO_DIR = '${KEMU_HOME}/examples/mixed_hdl_demo'
 active = 'horizon_z2'
 
 [emulator.machines]
-horizon_z2 = { host = 'horizon_z2', et3confg = '/et3mach/scd.et3conf' }
+horizon_z2 = { host = 'horizon_z2', et3confg = '/et3mach/scd.et3confg' }
 # 若机台无需 et3confg 文件、直接通过 XE_HOST 连接，可改用：
 # z2_direct = { host = 'horizon_z2' }
 
