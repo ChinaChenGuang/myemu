@@ -82,6 +82,7 @@ kemu help
    ```csh
    ./tools/emu_gen_clocks --input examples/mixed_hdl_demo/clocks/mixed_hdl_clocks.xlsx --output examples/mixed_hdl_demo/clocks/clocks.qel
    ```
+   - 表格列契约：必填列 `clock_signal`、`frequency`（支持 `Hz` / `kHz` / `MHz` / `GHz`，裸数值默认按 `MHz` 解析）；可选列 `primary`（仅允许至多一个主时钟）、`enabled`、`comment`。
 2. **生成 LSF `computeFarm.json`**（当 `[env].bsub = true` 时实时探测队列负载与内存）：
    ```csh
    ./tools/emu_gen_computefarm --db full_chip_a --comdir ./trial

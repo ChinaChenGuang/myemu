@@ -4309,7 +4309,7 @@
         {
           "lines": "129-385",
           "title": "幂等清理复制、bin/ 包装脚本、modulefile 生成与安装后全量自测",
-          "what_written": "先清理旧托管子目录（含 modulefiles）与历史遗留 setup_kemu.csh 再拷贝新版本；在 bin/ 生成带 #!/usr/bin/env -S tcsh -f 与显式 exec \"\" 的 kemu 及全部 3 个 tools/ 包装脚本；通过 Python tomllib 读取 pyproject.toml 版本并转义 Tcl 特殊字符，基于 tools/kemu.modulefile 渲染 <prefix>/modulefiles/kemu/<version> 与 .version；自测阶段用 tclsh 实测加载该 modulefile，并在子 shell 中启用 Python -P (safe_path) 执行运行期 unittest 与 --gen-only 冒烟测试。",
+          "what_written": "先清理旧托管子目录（含 modulefiles）与历史遗留 setup_kemu.csh 再拷贝新版本；在 bin/ 生成带 #!/usr/bin/env -S tcsh -f 与显式 exec \"\" 的 kemu 及全部 4 个 tools/ 包装脚本；通过 Python tomllib 读取 pyproject.toml 版本并转义 Tcl 特殊字符，基于 tools/kemu.modulefile 渲染 <prefix>/modulefiles/kemu/<version> 与 .version；自测阶段用 tclsh 实测加载该 modulefile，并在子 shell 中启用 Python -P (safe_path) 执行运行期 unittest 与 --gen-only 冒烟测试。",
           "what_does": "免除 Linux 127 字节 shebang 截断风险与外部 setup 脚本依赖，部署完成即可在任意 shell 通过 module use <prefix>/modulefiles && module load kemu 直接执行 kemu。",
           "why_written": "每次重新部署自动清除旧托管目录下的陈旧文件（idempotent redeploy），并用子 shell setenv PYTHONPATH 运行自测以保持调用者当前 shell 干净。"
         }
@@ -4359,7 +4359,7 @@
         "python -I",
         "Ctrl+C 退出码 130"
       ],
-      "summary": "验证离线压缩包结构洁净（含 kemu.modulefile 与全部 3 个 tools/ 脚本且无 .so/setup_kemu.csh/仓库杂项）、恶意 ~/.cshrc 下直接运行 deploy.csh 安装与自测、真实 tclsh 解析 modulefile 并注入 tcsh 执行 kemu、modulefile 边界语义（load/unload/help/特殊路径字符）、幂等重部署清理旧 setup_kemu.csh 及 Ctrl+C 返回 130。",
+      "summary": "验证离线压缩包结构洁净（含 kemu.modulefile 与全部 4 个 tools/ 脚本且无 .so/setup_kemu.csh/仓库杂项）、恶意 ~/.cshrc 下直接运行 deploy.csh 安装与自测、真实 tclsh 解析 modulefile 并注入 tcsh 执行 kemu、modulefile 边界语义（load/unload/help/特殊路径字符）、幂等重部署清理旧 setup_kemu.csh 及 Ctrl+C 返回 130。",
       "chunks": [
         {
           "lines": "1-111",
@@ -4371,7 +4371,7 @@
         {
           "lines": "113-487",
           "title": "恶意 ~/.cshrc 端到端安装、tclsh/tcsh module load 验证、幂等清理与 Ctrl+C 130",
-          "what_written": "构造含越界 [99] 的恶意 .cshrc/.tcshrc 与毒化 kemu_src/__init__.py，直跑 deploy.csh 验证不生成 setup_kemu.csh 而生成 modulefiles/kemu/0.1.0 与 .version；用真实 tclsh 模拟 modulecmd tcsh load 评估 modulefile 后在干净 tcsh 中执行 kemu 与全部 3 个工具；测试幂等重装清理旧 setup_kemu.csh / 旧版本 modulefile、未渲染模板 load 阻断 / unload 放行 / 特殊字符路径转义，以及 KeyboardInterrupt 返回 130。",
+          "what_written": "构造含越界 [99] 的恶意 .cshrc/.tcshrc 与毒化 kemu_src/__init__.py，直跑 deploy.csh 验证不生成 setup_kemu.csh 而生成 modulefiles/kemu/0.1.0 与 .version；用真实 tclsh 模拟 modulecmd tcsh load 评估 modulefile 后在干净 tcsh 中执行 kemu 与全部 4 个工具；测试幂等重装清理旧 setup_kemu.csh / 旧版本 modulefile、未渲染模板 load 阻断 / unload 放行 / 特殊字符路径转义，以及 KeyboardInterrupt 返回 130。",
           "what_does": "真实复现 Rocky 8 复杂 .cshrc 环境，确保 deploy.csh 与 bin/ 包装脚本绝不因外部启动脚本报错，并守住全部边界退出码与中断行为。",
           "why_written": "直接用 shebang 拉起脚本才能真实测出 Rocky 8 环境下 #!/usr/bin/env -S tcsh -f 是否生效，同时锁死打包中断退出码 130。"
         }
@@ -4885,8 +4885,8 @@
       "id": "clk-main",
       "file": "tools/emu_gen_clocks",
       "symbol": "build_parser() & main()",
-      "start_line": 464,
-      "end_line": 525,
+      "start_line": 373,
+      "end_line": 434,
       "stage": "L5 · 独立集群工具 (tools/emu_gen_clocks)",
       "depth": 0,
       "calls": [
@@ -4901,7 +4901,7 @@
       "summary": "纯标准库 Excel (.xlsx) 转 IXCOM clocks.qel 命令行入口（try-flow 零第三方依赖），捕获 ClockGenError(2) 与 KeyboardInterrupt(130)。",
       "chunks": [
         {
-          "lines": "464-525",
+          "lines": "373-434",
           "title": "刚性参数解析与 Excel -> clocks.qel 主流程",
           "what_written": "build_parser(allow_abbrev=False) 定义 --input、--output、--sheet（默认首个工作表）与 --cake-mode（1 或 2，默认 1 对应 +1xua）；main() 依次调用 read_xlsx_rows / parse_clock_entries / render_clocks_qel / write_clocks_qel。",
           "what_does": "把时钟信息 Excel 转为符合 WXE 25.08 ClockingICE_SA.pdf P69-P74 的 clocks.qel，供 ixclkgen 生成 ixcom_clks.sv。",
@@ -4912,9 +4912,9 @@
     {
       "id": "clk-parse_and_render",
       "file": "tools/emu_gen_clocks",
-      "symbol": "read_xlsx_rows / parse_clock_entries / render_clocks_qel / write_xlsx",
+      "symbol": "read_xlsx_rows / parse_clock_entries / render_clocks_qel / write_clocks_qel",
       "start_line": 1,
-      "end_line": 461,
+      "end_line": 370,
       "stage": "L5 · 独立集群工具 (tools/emu_gen_clocks)",
       "depth": 1,
       "calls": [],
@@ -4926,25 +4926,18 @@
       "summary": "纯 Python 3.11+ 标准库解析 .xlsx（sharedStrings/inlineStr/numeric/bool 与稀疏列索引），严格校验表头与频率/信号名并原子写出 CAKE clocks.qel。",
       "chunks": [
         {
-          "lines": "1-216",
+          "lines": "1-205",
           "title": "标准库 XML .xlsx 读取与列索引还原",
           "what_written": "read_xlsx_rows 通过 zipfile + ElementTree 解析 workbook.xml、workbook.xml.rels、可选 sharedStrings.xml 与目标 worksheet XML，按 cell ref (A/B/...) 还原稀疏列下标。",
           "what_does": "零第三方依赖读取任意常见 .xlsx 时钟表并准确映射每一列，不因空单元格发生列错位。",
           "why_written": "保证 Rocky 8 离线环境无需安装 openpyxl 即可解析正式/演示 Excel。"
         },
         {
-          "lines": "219-381",
+          "lines": "208-370",
           "title": "表头/字段校验、CAKE QEL 渲染与原子写盘",
           "what_written": "parse_clock_entries 校验必填列（clock_signal, frequency）、可选列（primary, enabled, comment）、信号名正则、重复检测、频率单位归一化及单 primary 约束；render_clocks_qel 输出 clockOption/clockFrequency/primaryClockSource；write_clocks_qel 通过 NamedTemporaryFile + os.replace 原子落盘。",
           "what_does": "非法表格 fail-closed 返回退出码 2，合法输出直接满足 ixclkgen 输入格式且无半截文件风险。",
-          "why_written": "显式写入 technology CAKE 1（ClockingICE_SA.pdf P73），避免缺省回落 CAKE 2X 与 +1xua 冲突。"
-        },
-        {
-          "lines": "384-461",
-          "title": "标准库极简 .xlsx 生成助手 write_xlsx()",
-          "what_written": "write_xlsx 写出最小合规 OOXML 包（[Content_Types].xml、_rels/.rels、workbook.xml、workbook.xml.rels、inlineStr sheet1.xml）并原子替换目标文件。",
-          "what_does": "供 try-flow 示例与回归测试在零外部依赖下生成标准 .xlsx 时钟表。",
-          "why_written": "确保示例与测试表格可随时由仓库代码复现。"
+          "why_written": "显式写入 technology CAKE 1 或 2（ClockingICE_SA.pdf P69-P74），避免缺省回落 CAKE 2X 与 +1xua 冲突。"
         }
       ]
     },

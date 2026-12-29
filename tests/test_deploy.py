@@ -468,7 +468,7 @@ class TestDeploy(unittest.TestCase):
             self.assertIn(f"PATH0={special_prefix / 'bin'}", res_ok.stdout)
             self.assertIn("CONFLICT=kemu", res_ok.stdout)
             self.assertIn("WHATIS=KEMU 0.1.0", res_ok.stdout)
-            self.assertIn("Commands    : kemu, emu_gen_computefarm, emu_gen_verdi_lib, emu_scan_log", res_ok.stderr)
+            self.assertIn("Commands    : kemu, emu_gen_clocks, emu_gen_computefarm, emu_gen_verdi_lib, emu_scan_log", res_ok.stderr)
 
     def test_keyboard_interrupt_returns_130(self) -> None:
         loader = importlib.machinery.SourceFileLoader("emu_pack_deploy", str(_PACK_TOOL))
