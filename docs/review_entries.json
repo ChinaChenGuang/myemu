@@ -3148,7 +3148,7 @@
       "file": "tests/test_db_config.py",
       "symbol": "字段约束、按需校验、多阶段 --act、非空列表与路径安全防御测试",
       "start_line": 190,
-      "end_line": 681,
+      "end_line": 696,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3189,14 +3189,14 @@
           "why_written": "把解析层与命令按需校验层解耦测试，确保 CLI 与直调 Python API 行为完全一致。"
         },
         {
-          "lines": "489-591",
+          "lines": "489-606",
           "title": "mixed_hdl_demo 混合语言全流程示例与 --gen-only 渲染回归测试",
-          "what_written": "test_load_example_mixed_hdl_demo_and_render_gen_only 加载 examples/mixed_hdl_demo/mixed_hdl_demo.toml，校验 12 个源码/清单/Tcl 配套文件与 Verilog 例化 VHDL 标记，执行 run_build(all, gen_only=True) 与 run_sim(gen_only=True) 断言 libmap.rc（含 default_libmaprc）、vhan/vlan、compilerOptions/keepNet/tieNet/stubConfig、ixcom -L、xrun DPI 与 run.tcl。",
+          "what_written": "test_load_example_mixed_hdl_demo_and_render_gen_only 加载 examples/mixed_hdl_demo/mixed_hdl_demo.toml，校验 14 个源码/清单/Tcl/时钟 Excel+QEL 配套文件与 Verilog 例化 VHDL 标记，执行 run_build(all, gen_only=True) 与 run_sim(gen_only=True) 断言 libmap.rc（含 default_libmaprc）、vhan/vlan、compilerOptions/keepNet/tieNet/stubConfig、ixcom -L、xrun DPI 与 run.tcl。 同时断言 gen_clk.csh、analysis_ixcom_clks_vlan.csh、+dut+tb_mixed_top+ixcom_clks 与 -L ixcom_clks。",
           "what_does": "保障 SystemVerilog TB -> Verilog DUT -> VHDL + SV 全流程自包含示例在离线单测与 Rocky 8 deploy.csh 自测中持续可编译、可渲染。",
           "why_written": "锁死混合语言多库编译、实例裁剪、QEL 约束与软硬两步编译契约，防止回归破坏。"
         },
         {
-          "lines": "593-681",
+          "lines": "608-696",
           "title": "cdn_vuart_avip 示例配置与全流程 --gen-only 渲染回归测试",
           "what_written": "test_load_example_cdn_vuart_avip_toml_and_render_gen_only 加载 examples/cdn_vuart_avip/cdn_vuart_avip.toml，校验 build/sim/release 按需规则、vuart_hw.f 与 run_sa.tcl 配套内容，并在临时目录执行 run_build(all, gen_only=True) 与 run_sim(gen_only=True) 检查全部生成脚本关键参数。",
           "what_does": "确保 Cadence UART AVIP SendData 演示配置在离线单测与 Rocky 8 deploy.csh 自测中持续保持可解析、可渲染且与 WXE 25.08 契约一致。",
@@ -3266,7 +3266,7 @@
       "file": "tests/test_render.py",
       "symbol": "test_render_all_13_templates_success()",
       "start_line": 90,
-      "end_line": 354,
+      "end_line": 355,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3287,7 +3287,7 @@
           "why_written": "特别传入空字符串 '' 触发 {{ var | default('...', true) }} 分支，验证不会写出 '-module .sv' 这类残缺命令。"
         },
         {
-          "lines": "227-354",
+          "lines": "227-355",
           "title": "验证 ixcom_build、xrun_comp、sim.csh 与 run.tcl 双分支",
           "what_written": "渲染 ixcom_build（分别覆盖 et3confg 优先覆盖 XE_HOST 与无 et3confg 回退 setenv XE_HOST 并 unsetenv XE_HOST_FILE）、xrun_comp、sim.csh（校验 db_path 前置检查、xeDebug -xmlibdirname hw_lib、-sv_lib 透传、--input run.tcl 与 unsetenv XE_HOST_FILE）以及 run.tcl（分别验证含/不含 runtime_options 与 tdf_file、tcl_file，且固定先输出参数化的 debug <db_path> -session <session_name> / host <emu_host> 会话上下文，runtime_options 在 host 之后、tdf/tcl 之前渲染）。",
           "what_does": "确保所有编译与仿真脚本在完整配置和极简配置两种场景下都不含多余语法或遗漏参数。",
@@ -3299,8 +3299,8 @@
       "id": "test_render-strict_file_isolation",
       "file": "tests/test_render.py",
       "symbol": "严格契约、StrictUndefined、文件落盘、环境隔离与 MODULES_COLOR 测试",
-      "start_line": 356,
-      "end_line": 505,
+      "start_line": 357,
+      "end_line": 506,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3317,14 +3317,14 @@
       "summary": "验证缺/多键与未知模板拦截、Nested StrictUndefined、render_to_file 权限与错误零残留、build_env_header_context 隔离，以及 `_env_header.csh.j2` 默认关闭 `MODULES_COLOR` 与用户覆盖。",
       "chunks": [
         {
-          "lines": "356-373",
+          "lines": "357-374",
           "title": "双向契约检查 + 关闭契约后的 StrictUndefined 兜底",
           "what_written": "测试缺字段 missing=、多字段 unexpected= 和未知模板报错；再令 strict_contracts=False，验证缺变量与 worklibs 元素缺 path 键依然被 StrictUndefined 拦住。",
           "what_does": "证明两层防线（键名契约 + Jinja2 StrictUndefined）各自独立生效。",
           "why_written": "防止未来某处临时跳过契约模式时退化成静默空值渲染。"
         },
         {
-          "lines": "375-505",
+          "lines": "376-506",
           "title": "render_to_file() 权限/换行、环境变量隔离与 MODULES_COLOR 默认/覆盖测试",
           "what_written": "验证 executable=True 赋 0o111 可执行位（0o755）、文件不含 \\r\\n、executable=False 不可执行、报错路径连父目录都不创建；验证 os.environ 隔离与空白 stage_name 拒绝；最后 test_env_header_disables_modules_color_by_default_and_allows_override 验证默认输出 setenv MODULES_COLOR 'never' 且用户显式配置 MODULES_COLOR 时按用户值输出不重复注入。",
           "what_does": "锁定落盘原子性、环境变量隔离以及从源头抑制 Rocky 8 Environment Modules 颜色转义字符。",
@@ -4225,8 +4225,8 @@
       "id": "deploy-pack_main",
       "file": "tools/emu_pack_deploy",
       "symbol": "build_parser() & main()",
-      "start_line": 353,
-      "end_line": 408,
+      "start_line": 364,
+      "end_line": 419,
       "stage": "L5 · 离线部署打包与 Rocky 8 csh 安装 (tools/)",
       "depth": 0,
       "calls": [
@@ -4240,7 +4240,7 @@
       "summary": "离线发布包命令行入口：构造刚性参数解析器，调用 build_deploy_tarball 产出 .tar.gz，捕获 DeployPackError(2) 与 KeyboardInterrupt(130)。",
       "chunks": [
         {
-          "lines": "353-408",
+          "lines": "364-419",
           "title": "刚性参数解析与打包主流程",
           "what_written": "build_parser(allow_abbrev=False) 定义 --out-dir（默认 dist）、--name（默认 kemu_deploy_<YYMMDDHHMM>）和 --no-vendor；main() 解析路径并调用 build_deploy_tarball，DeployPackError 统一转成 stderr ERROR 并返回退出码 2。",
           "what_does": "一键将 KEMU 运行时、deploy.csh、自测用例及纯 Python jinja2/markupsafe 打成干净的 .tar.gz，可直接拷上无网 Rocky 8 服务器解压部署。",
@@ -4253,7 +4253,7 @@
       "file": "tools/emu_pack_deploy",
       "symbol": "collect_vendor_packages / stage_deploy_tree / build_deploy_tarball",
       "start_line": 1,
-      "end_line": 350,
+      "end_line": 361,
       "stage": "L5 · 离线部署打包与 Rocky 8 csh 安装 (tools/)",
       "depth": 1,
       "calls": [],
@@ -4265,16 +4265,16 @@
       "summary": "离线收集纯 Python 版 jinja2/markupsafe（剔除 .so/__pycache__ 并用 python -I -B 复核）、筛选运行时目录并原子写出 0755/0644 tar.gz。",
       "chunks": [
         {
-          "lines": "1-106",
+          "lines": "1-107",
           "title": "包名校验与离线纯 Python vendor 收集（含 python -I -B 验证）",
           "what_written": "validate_bundle_name 锁死 [A-Za-z0-9._-]+；collect_vendor_packages 拷贝 jinja2 与 markupsafe 并忽略 __pycache__/*.pyc/*.so，确认 markupsafe/_native.py 存在后，用 python -I -B 隔离验证模板渲染并显式断言 jinja2.__file__ 与 markupsafe.__file__ 均位于 staged vendor 目录内。",
           "what_does": "保证打进包里的依赖跨 Python 3.11+ 小版本与 Linux 发行版（Ubuntu -> Rocky 8）零二进制 ABI 兼容问题，且绝不残留字节码垃圾。",
           "why_written": "开发机上的 markupsafe/_speedups.*.so 与 Rocky 8 Python ABI 不一定匹配；markupsafe 原生自带纯 Python _native.py，去掉 .so 反而跨平台 100% 稳定。"
         },
         {
-          "lines": "109-350",
+          "lines": "110-361",
           "title": "目录清理筛选、DEPLOY_README 生成与原子写 tar.gz",
-          "what_written": "stage_deploy_tree 只复制 deploy.csh、kemu、kemu_src、templates、tools/{kemu.modulefile,emu_gen_computefarm,emu_gen_verdi_lib,emu_scan_log}、examples、全部运行期单测与 vendor/（若存在 README.md 一并复制），并在 DEPLOY_README.txt 中给出 module use / module load kemu 启用说明；build_deploy_tarball 用 NamedTemporaryFile + _normalize_tarinfo 设 0755/0644 权限再 os.replace。",
+          "what_written": "stage_deploy_tree 只复制 deploy.csh、kemu、kemu_src、templates、tools/{kemu.modulefile,emu_gen_clocks,emu_gen_computefarm,emu_gen_verdi_lib,emu_scan_log}、examples、全部运行期单测与 vendor/（若存在 README.md 一并复制），并在 DEPLOY_README.txt 中给出 module use / module load kemu 启用说明；build_deploy_tarball 用 NamedTemporaryFile + _normalize_tarinfo 设 0755/0644 权限再 os.replace。",
           "what_does": "排除 .git/docs/__pycache__/Makefile/TAGS 等非运行期文件，写盘失败绝不留半截压缩包。",
           "why_written": "确保解包后即可直接运行 deploy.csh 且自带完整的离线服务器自测能力。"
         }
@@ -4309,7 +4309,7 @@
         {
           "lines": "129-385",
           "title": "幂等清理复制、bin/ 包装脚本、modulefile 生成与安装后全量自测",
-          "what_written": "先清理旧托管子目录（含 modulefiles）与历史遗留 setup_kemu.csh 再拷贝新版本；在 bin/ 生成带 #!/usr/bin/env -S tcsh -f 与显式 exec \"\" 的 kemu 及全部 3 个 tools/ 包装脚本；通过 Python tomllib 读取 pyproject.toml 版本并转义 Tcl 特殊字符，基于 tools/kemu.modulefile 渲染 <prefix>/modulefiles/kemu/<version> 与 .version；自测阶段用 tclsh 实测加载该 modulefile，并在子 shell 中启用 Python -P (safe_path) 执行运行期 unittest 与 --gen-only 冒烟测试。",
+          "what_written": "先清理旧托管子目录（含 modulefiles）与历史遗留 setup_kemu.csh 再拷贝新版本；在 bin/ 生成带 #!/usr/bin/env -S tcsh -f 与显式 exec \"\" 的 kemu 及全部 4 个 tools/ 包装脚本；通过 Python tomllib 读取 pyproject.toml 版本并转义 Tcl 特殊字符，基于 tools/kemu.modulefile 渲染 <prefix>/modulefiles/kemu/<version> 与 .version；自测阶段用 tclsh 实测加载该 modulefile，并在子 shell 中启用 Python -P (safe_path) 执行运行期 unittest 与 --gen-only 冒烟测试。",
           "what_does": "免除 Linux 127 字节 shebang 截断风险与外部 setup 脚本依赖，部署完成即可在任意 shell 通过 module use <prefix>/modulefiles && module load kemu 直接执行 kemu。",
           "why_written": "每次重新部署自动清除旧托管目录下的陈旧文件（idempotent redeploy），并用子 shell setenv PYTHONPATH 运行自测以保持调用者当前 shell 干净。"
         }
@@ -4346,7 +4346,7 @@
       "file": "tests/test_deploy.py",
       "symbol": "TestDeploy 离线打包、tcsh 端到端部署与 Ctrl+C 中断测试",
       "start_line": 1,
-      "end_line": 481,
+      "end_line": 487,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 0,
       "calls": [
@@ -4359,19 +4359,19 @@
         "python -I",
         "Ctrl+C 退出码 130"
       ],
-      "summary": "验证离线压缩包结构洁净（含 kemu.modulefile 与全部 3 个 tools/ 脚本且无 .so/setup_kemu.csh/仓库杂项）、恶意 ~/.cshrc 下直接运行 deploy.csh 安装与自测、真实 tclsh 解析 modulefile 并注入 tcsh 执行 kemu、modulefile 边界语义（load/unload/help/特殊路径字符）、幂等重部署清理旧 setup_kemu.csh 及 Ctrl+C 返回 130。",
+      "summary": "验证离线压缩包结构洁净（含 kemu.modulefile 与全部 4 个 tools/ 脚本且无 .so/setup_kemu.csh/仓库杂项）、恶意 ~/.cshrc 下直接运行 deploy.csh 安装与自测、真实 tclsh 解析 modulefile 并注入 tcsh 执行 kemu、modulefile 边界语义（load/unload/help/特殊路径字符）、幂等重部署清理旧 setup_kemu.csh 及 Ctrl+C 返回 130。",
       "chunks": [
         {
-          "lines": "1-108",
+          "lines": "1-111",
           "title": "打包产物内容、0755 权限、禁止杂项与非法包名测试",
           "what_written": "subprocess 运行 tools/emu_pack_deploy 后逐项检查 tar 成员权限、vendor/jinja2 与 markupsafe/_native.py 存在性，并断言不含 __pycache__ / .so / .git / Makefile / TAGS 等；测试非法 --name 返回 2。",
           "what_does": "锁死发布包纯净度与可执行权限。",
           "why_written": "避免把本地二进制 .so 或开发临时文件打进服务器压缩包。"
         },
         {
-          "lines": "110-481",
+          "lines": "113-487",
           "title": "恶意 ~/.cshrc 端到端安装、tclsh/tcsh module load 验证、幂等清理与 Ctrl+C 130",
-          "what_written": "构造含越界 [99] 的恶意 .cshrc/.tcshrc 与毒化 kemu_src/__init__.py，直跑 deploy.csh 验证不生成 setup_kemu.csh 而生成 modulefiles/kemu/0.1.0 与 .version；用真实 tclsh 模拟 modulecmd tcsh load 评估 modulefile 后在干净 tcsh 中执行 kemu 与全部 3 个工具；测试幂等重装清理旧 setup_kemu.csh / 旧版本 modulefile、未渲染模板 load 阻断 / unload 放行 / 特殊字符路径转义，以及 KeyboardInterrupt 返回 130。",
+          "what_written": "构造含越界 [99] 的恶意 .cshrc/.tcshrc 与毒化 kemu_src/__init__.py，直跑 deploy.csh 验证不生成 setup_kemu.csh 而生成 modulefiles/kemu/0.1.0 与 .version；用真实 tclsh 模拟 modulecmd tcsh load 评估 modulefile 后在干净 tcsh 中执行 kemu 与全部 4 个工具；测试幂等重装清理旧 setup_kemu.csh / 旧版本 modulefile、未渲染模板 load 阻断 / unload 放行 / 特殊字符路径转义，以及 KeyboardInterrupt 返回 130。",
           "what_does": "真实复现 Rocky 8 复杂 .cshrc 环境，确保 deploy.csh 与 bin/ 包装脚本绝不因外部启动脚本报错，并守住全部边界退出码与中断行为。",
           "why_written": "直接用 shebang 拉起脚本才能真实测出 Rocky 8 环境下 #!/usr/bin/env -S tcsh -f 是否生效，同时锁死打包中断退出码 130。"
         }
@@ -4656,7 +4656,7 @@
         {
           "lines": "26-49",
           "title": "ixcom 主命令骨架、时钟联动、-vaelabargs 合并与裁剪选项",
-          "what_written": "固定骨架 `+sv -ua -libmaprc ... +dut+<top>[+<clk_module>] -top <top> +1xua +targetTop+<top>`；有 `clk_module` 时追加 `-top <clk_module>`、`-timescale` 并在 `-vaelabargs` 末尾自动拼入 `-iscDelay=<clk_module>`；遍历 `wipe_modules` 生成 `-bbcell`，按需附加 `-instanceStubFile ./stubConfig` 与 `opts`，最后落盘 `-l ixcom_build.log` 并校验 `$status`。",
+          "what_written": "固定骨架 `+sv -ua -libmaprc ... +dut+<top>[+<clk_module>] -top <top> +1xua +targetTop+<top>`；有 `clk_module` 时追加 `-top <clk_module>` 与 `-timescale`（不再向 `-vaelabargs` 注入无效的 `-iscDelay=<clk_module>`，`ixclkgen` 产物已自带 `map_delays`）；遍历 `wipe_modules` 生成 `-bbcell`，按需附加 `-instanceStubFile ./stubConfig` 与 `opts`，最后落盘 `-l ixcom_build.log` 并校验 `$status`。",
           "what_does": "一次编译完成硬件 RTL 综合、时钟绑定、黑盒裁剪与（在 `opts` 含 `-xmcompile` 时）导出 `xc_work/xrun.f`。",
           "why_written": "依据 `compileIXCOM.pdf` P19/P40–P41/P45–P46/P162–P163/P282；把项目级开关留给 `opts` 透传，保持模板最小刚性骨架。"
         }
@@ -4880,6 +4880,100 @@
           "why_written": "对嵌入 JSON 的 `</` 做安全转义是把任意源码安全塞进 `<script>` 的必备防线。"
         }
       ]
+    },
+    {
+      "id": "clk-main",
+      "file": "tools/emu_gen_clocks",
+      "symbol": "build_parser() & main()",
+      "start_line": 373,
+      "end_line": 434,
+      "stage": "L5 · 独立集群工具 (tools/emu_gen_clocks)",
+      "depth": 0,
+      "calls": [
+        "clk-parse_and_render"
+      ],
+      "tags": [
+        "M7",
+        "clocks.qel",
+        "Excel",
+        "CAKE"
+      ],
+      "summary": "纯标准库 Excel (.xlsx) 转 IXCOM clocks.qel 命令行入口（try-flow 零第三方依赖），捕获 ClockGenError(2) 与 KeyboardInterrupt(130)。",
+      "chunks": [
+        {
+          "lines": "373-434",
+          "title": "刚性参数解析与 Excel -> clocks.qel 主流程",
+          "what_written": "build_parser(allow_abbrev=False) 定义 --input、--output、--sheet（默认首个工作表）与 --cake-mode（1 或 2，默认 1 对应 +1xua）；main() 依次调用 read_xlsx_rows / parse_clock_entries / render_clocks_qel / write_clocks_qel。",
+          "what_does": "把时钟信息 Excel 转为符合 WXE 25.08 ClockingICE_SA.pdf P69-P74 的 clocks.qel，供 ixclkgen 生成 ixcom_clks.sv。",
+          "why_written": "离线 Rocky 8 无第三方 openpyxl，使用纯标准库即可开箱运行且保持与其他 tools/ 一致的退出码约定。"
+        }
+      ]
+    },
+    {
+      "id": "clk-parse_and_render",
+      "file": "tools/emu_gen_clocks",
+      "symbol": "read_xlsx_rows / parse_clock_entries / render_clocks_qel / write_clocks_qel",
+      "start_line": 1,
+      "end_line": 370,
+      "stage": "L5 · 独立集群工具 (tools/emu_gen_clocks)",
+      "depth": 1,
+      "calls": [],
+      "tags": [
+        "stdlib XML",
+        "strict schema",
+        "原子写盘"
+      ],
+      "summary": "纯 Python 3.11+ 标准库解析 .xlsx（sharedStrings/inlineStr/numeric/bool 与稀疏列索引），严格校验表头与频率/信号名并原子写出 CAKE clocks.qel。",
+      "chunks": [
+        {
+          "lines": "1-205",
+          "title": "标准库 XML .xlsx 读取与列索引还原",
+          "what_written": "read_xlsx_rows 通过 zipfile + ElementTree 解析 workbook.xml、workbook.xml.rels、可选 sharedStrings.xml 与目标 worksheet XML，按 cell ref (A/B/...) 还原稀疏列下标。",
+          "what_does": "零第三方依赖读取任意常见 .xlsx 时钟表并准确映射每一列，不因空单元格发生列错位。",
+          "why_written": "保证 Rocky 8 离线环境无需安装 openpyxl 即可解析正式/演示 Excel。"
+        },
+        {
+          "lines": "208-370",
+          "title": "表头/字段校验、CAKE QEL 渲染与原子写盘",
+          "what_written": "parse_clock_entries 校验必填列（clock_signal, frequency）、可选列（primary, enabled, comment）、信号名正则、重复检测、频率单位归一化及单 primary 约束；render_clocks_qel 输出 clockOption/clockFrequency/primaryClockSource；write_clocks_qel 通过 NamedTemporaryFile + os.replace 原子落盘。",
+          "what_does": "非法表格 fail-closed 返回退出码 2，合法输出直接满足 ixclkgen 输入格式且无半截文件风险。",
+          "why_written": "显式写入 technology CAKE 1 或 2（ClockingICE_SA.pdf P69-P74），避免缺省回落 CAKE 2X 与 +1xua 冲突。"
+        }
+      ]
+    },
+    {
+      "id": "test_clk-all",
+      "file": "tests/test_emu_gen_clocks.py",
+      "symbol": "TestEmuGenClocks Excel 解析、CAKE 渲染与 CLI 回归测试",
+      "start_line": 1,
+      "end_line": 291,
+      "stage": "L6 · 单元测试代码解析 (tests/)",
+      "depth": 0,
+      "calls": [
+        "clk-main"
+      ],
+      "tags": [
+        "clocks.qel 测试",
+        "stdlib Excel",
+        "Ctrl+C 退出码 130"
+      ],
+      "summary": "验证 mixed_hdl_demo 时钟 Excel 与提交 clocks.qel 逐字节一致、多表 sharedStrings/稀疏列/CAKE 2X、表头及值非法拦截、sys.executable 冒烟与 Ctrl+C 返回 130。",
+      "chunks": [
+        {
+          "lines": "1-153",
+          "title": "模块动态加载与多工作表 sharedStrings 测试表格构造",
+          "what_written": "注册 sys.modules 后加载 tools/emu_gen_clocks；构造含 notes/crg 双表、sharedStrings、boolean、数值与稀疏列单元格的测试 .xlsx。",
+          "what_does": "覆盖真实 Excel 工具常见保存形态而不依赖外部二进制样本。",
+          "why_written": "确保解析器在面对 sharedStrings 与稀疏行时同样零偏差。"
+        },
+        {
+          "lines": "156-287",
+          "title": "Demo 一致性、多表 CAKE2、11 类非法拦截与 CLI 退出码测试",
+          "what_written": "覆盖 mixed_hdl_clocks.xlsx 复现校验、--sheet/--cake-mode 2、禁用行跳过、11 项非法表头/值/多 primary 报错、sys.executable --help 冒烟与 KeyboardInterrupt 130。",
+          "what_does": "锁死 tools/emu_gen_clocks 全部正常与异常退出码契约。",
+          "why_written": "同时兼容 Rocky 8 默认 Python 3.6 环境下的 deploy.csh 运行期自测。"
+        }
+      ]
     }
   ],
   "test_cases": [
@@ -5054,35 +5148,35 @@
     {
       "suite": "tests/test_render.py",
       "name": "test_render_all_13_templates_success",
-      "lines": "90-354",
+      "lines": "90-355",
       "scenario": "逐一渲染全部 13 个模板（含 default(..., true) 空串回退、et3confg 覆写 XE_HOST、run.tcl 参数化 debug <db_path> -session <session_name>/host <emu_host>、[sim].runtime_options 固定配置与可选段）",
       "expected": "全部渲染成功且生成的 tcsh/QEL/Tcl/stubConfig 关键字完全符合 WXE 25.08 规范，run.tcl 先输出 debug/host 并随后渲染 runtime_options 固定配置行"
     },
     {
       "suite": "tests/test_render.py",
       "name": "test_strict_contract_rejects_missing_extra_and_unknown_template",
-      "lines": "356-363",
+      "lines": "357-364",
       "scenario": "缺传字段、多传未知字段或指定不存在模板名进行渲染",
       "expected": "均抛出精确提示 missing=/unexpected=/Unknown 的 RenderError"
     },
     {
       "suite": "tests/test_render.py",
       "name": "test_strict_undefined_in_non_contract_mode_and_nested_attr",
-      "lines": "365-373",
+      "lines": "366-374",
       "scenario": "关闭契约前置校验后测试缺变量或 worklibs 列表元素缺失 path 键",
       "expected": "Jinja2 StrictUndefined 立即拦截并包装抛出 RenderError"
     },
     {
       "suite": "tests/test_render.py",
       "name": "test_render_to_file_creates_dirs_sets_executable_and_no_partial_on_error",
-      "lines": "375-428",
+      "lines": "376-429",
       "scenario": "分别以 executable=True/False 落盘脚本与 QEL，再测试渲染失败时不写文件",
       "expected": "自动创建父目录、仅 LF 换行、.csh 获 0o755 权限；失败路径连父目录都不创建"
     },
     {
       "suite": "tests/test_render.py",
       "name": "test_build_env_header_context_isolated_from_os_environ",
-      "lines": "430-490",
+      "lines": "431-491",
       "scenario": "在外部 os.environ 注入干扰 EMU_ROOT 后调用 build_env_header_context()",
       "expected": "只采用 DbConfig 字段，空白 stage_name 抛 RenderError"
     },
@@ -5579,14 +5673,14 @@
     {
       "suite": "tests/test_db_config.py",
       "name": "test_load_example_mixed_hdl_demo_and_render_gen_only",
-      "lines": "489-591",
+      "lines": "489-606",
       "scenario": "加载 examples/mixed_hdl_demo/mixed_hdl_demo.toml 及全部 SV/Verilog/VHDL/C++ 配套文件，执行 build(all) 与 sim --gen-only 全流程渲染",
       "expected": "配置校验通过，生成 libmap.rc（含系统 STD/IEEE 引入）、vhan/vlan、QEL/stubConfig、ixcom -L、xrun DPI 及 run.tcl 全部符合 WXE 25.08 规范"
     },
     {
       "suite": "tests/test_db_config.py",
       "name": "test_load_example_cdn_vuart_avip_toml_and_render_gen_only",
-      "lines": "593-681",
+      "lines": "608-696",
       "scenario": "加载 examples/cdn_vuart_avip/cdn_vuart_avip.toml 与配套 vuart_hw.f/run_sa.tcl，执行 build(all) 与 sim 的 --gen-only 全流程渲染",
       "expected": "配置校验通过，且生成的 libmap.rc / vlan / ixcom / xrun / sim.csh / run.tcl 包含全部 WXE 25.08 AVIP DPI 必需参数"
     },
@@ -5600,35 +5694,35 @@
     {
       "suite": "tests/test_deploy.py",
       "name": "test_pack_deploy_creates_clean_offline_tarball_without_so_or_junk",
-      "lines": "27-108",
+      "lines": "27-111",
       "scenario": "运行 tools/emu_pack_deploy 生成离线发布包并传入非法 --name",
       "expected": "tar.gz 权限与纯 Python vendor 完备且零 .so/__pycache__/杂项，非法 --name 返回退出码 2"
     },
     {
       "suite": "tests/test_deploy.py",
       "name": "test_deploy_csh_end_to_end_unpack_install_and_selftest",
-      "lines": "110-304",
+      "lines": "113-310",
       "scenario": "解压 tar.gz 后用真实 tcsh 执行 deploy.csh 安装，经 tclsh 解析 modulefile 并注入 tcsh 运行 kemu 与全部示例 build/sim --gen-only",
       "expected": "不生成 setup_kemu.csh，生成 modulefiles/kemu/0.1.0 与 .version，tclsh/tcsh 加载后可直接调用 kemu 与全部 tools 并渲染三个示例"
     },
     {
       "suite": "tests/test_deploy.py",
       "name": "test_deploy_csh_cli_errors_and_redeploy_idempotency",
-      "lines": "306-382",
+      "lines": "312-388",
       "scenario": "测试 deploy.csh --help、缺 --prefix/未知选项/自覆写/坏 python 报错，以及向已安装目录覆盖重部署",
       "expected": "非法参数均返回退出码 2，幂等重装清空旧文件、历史 setup_kemu.csh 与旧版 modulefile 后恢复可用环境"
     },
     {
       "suite": "tests/test_deploy.py",
       "name": "test_modulefile_tcl_semantics_help_unload_and_missing_path_guard",
-      "lines": "384-465",
+      "lines": "390-471",
       "scenario": "用真实 tclsh 测试 tools/kemu.modulefile 在 load/unload/ModulesHelp 及含 Tcl 元字符路径下的解析行为",
       "expected": "未渲染模板 load 触发 break 阻断且不污染环境、unload 正常放行，含特殊字符的渲染路径精确还原且元信息完整"
     },
     {
       "suite": "tests/test_render.py",
       "name": "test_env_header_disables_modules_color_by_default_and_allows_override",
-      "lines": "492-505",
+      "lines": "493-506",
       "scenario": "验证 shared/_env_header.csh.j2 默认注入 setenv MODULES_COLOR 'never'，并在 [env.vars] 显式指定 MODULES_COLOR 时尊重用户覆盖",
       "expected": "默认紧跟 EMU_ROOT 后输出 MODULES_COLOR 'never'；显式配置时仅保留用户值不重复注入"
     },
@@ -5705,7 +5799,7 @@
     {
       "suite": "tests/test_deploy.py",
       "name": "test_keyboard_interrupt_returns_130",
-      "lines": "467-481",
+      "lines": "473-487",
       "scenario": "模拟 emu_pack_deploy.main() 打包过程中收到 KeyboardInterrupt",
       "expected": "stderr 仅打印单行 ERROR: Interrupted by user (Ctrl+C) 无 Traceback，返回退出码 130"
     },
@@ -5722,6 +5816,34 @@
       "lines": "152-295",
       "scenario": "校验渲染 HTML 零外网 CDN 引用与高亮/折叠/注解钩子；无 node 时显式 self.skipTest，有 node 时通过 node --check 与内嵌 JS harness 实跑验证多语言高亮（含跨行 docstring 与 XSS 转义）、缩进/段落折叠、jumpToCodeLines 相交折叠展开（startLn===s、跨折叠体、嵌套折叠）及 toggleStageGroup/navigate 侧边栏折叠交互。",
       "expected": "嵌入式 JS 零语法错误；无 node 时显式标记跳过，有 node 时高亮、折叠、区间定位展开与常态/搜索态侧边栏阶段折展全部通过断言。"
+    },
+    {
+      "suite": "tests/test_emu_gen_clocks.py",
+      "name": "test_mixed_hdl_demo_excel_matches_checked_in_clocks_qel",
+      "lines": "159-177",
+      "scenario": "运行 tools/emu_gen_clocks 解析 examples/mixed_hdl_demo/clocks/mixed_hdl_clocks.xlsx",
+      "expected": "成功输出 1 clock(s), CAKE 1X，生成内容与仓库 clocks.qel 逐字节一致"
+    },
+    {
+      "suite": "tests/test_emu_gen_clocks.py",
+      "name": "test_multi_clock_sheet_selection_cake2_disabled_row_and_sparse_cells",
+      "lines": "179-215",
+      "scenario": "解析含 sharedStrings、boolean、数值与稀疏列的多工作表 .xlsx，传 --sheet crg --cake-mode 2",
+      "expected": "正确跳过禁用行与空白列、输出 CAKE 2 与归一化频率；不存在的 sheet 返回退出码 2"
+    },
+    {
+      "suite": "tests/test_emu_gen_clocks.py",
+      "name": "test_rejects_invalid_excel_schema_values_duplicates_and_multiple_primaries",
+      "lines": "217-242",
+      "scenario": "传入缺列/未知列/重复列/全禁用/非法信号/重复信号/坏频率/零频率/坏布尔/多 primary 表格",
+      "expected": "11 类非法场景均精确抛出 ClockGenError 并给出清晰字段定位信息"
+    },
+    {
+      "suite": "tests/test_emu_gen_clocks.py",
+      "name": "test_cli_main_io_errors_executable_smoke_and_keyboard_interrupt_130",
+      "lines": "244-287",
+      "scenario": "校验 +x 权限后经 sys.executable 执行 --help，并测缺文件、坏 zip、缩略参数与 Ctrl+C",
+      "expected": "--help 返回 0，非法输入/损坏文件返回 2，KeyboardInterrupt 无 Traceback 返回 130"
     }
   ],
   "glossary": [

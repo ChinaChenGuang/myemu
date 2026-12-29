@@ -176,7 +176,7 @@ endif
 
 chmod 755 "$ABS_PREFIX/kemu"
 if ( $status != 0 ) exit 1
-foreach tool_name ( emu_gen_computefarm emu_gen_verdi_lib emu_scan_log )
+foreach tool_name ( emu_gen_clocks emu_gen_computefarm emu_gen_verdi_lib emu_scan_log )
     if ( ! -f "$ABS_PREFIX/tools/$tool_name" ) then
         echo "ERROR: Missing required tool '$ABS_PREFIX/tools/$tool_name'"
         exit 1
@@ -197,7 +197,7 @@ if ( $status != 0 ) exit 1
 chmod 755 "$ABS_PREFIX/bin/kemu"
 if ( $status != 0 ) exit 1
 
-foreach tool_name ( emu_gen_computefarm emu_gen_verdi_lib emu_scan_log )
+foreach tool_name ( emu_gen_clocks emu_gen_computefarm emu_gen_verdi_lib emu_scan_log )
     cat << EOF > "$ABS_PREFIX/bin/$tool_name"
 #!/usr/bin/env -S tcsh -f
 exec "${ABS_PYTHON}" "${ABS_PREFIX}/tools/${tool_name}" \$argv:q
@@ -341,7 +341,7 @@ if { [lsearch -exact $conflicts "kemu"] < 0 || $whatis_msg eq "" } {
         exit 1
     endif
 
-    foreach tool_name ( emu_gen_computefarm emu_gen_verdi_lib emu_scan_log )
+    foreach tool_name ( emu_gen_clocks emu_gen_computefarm emu_gen_verdi_lib emu_scan_log )
         "$tool_name" --help >& /dev/null
         if ( $status != 0 ) then
             echo "ERROR: Deployed '$tool_name --help' failed"

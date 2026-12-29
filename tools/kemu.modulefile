@@ -23,7 +23,7 @@ proc ModulesHelp { } {
     puts stderr "KEMU $version - Cadence Palladium IXCOM unified-flow orchestrator"
     puts stderr "  KEMU_HOME   : $kemu_home"
     puts stderr "  KEMU_PYTHON : $kemu_python"
-    puts stderr "  Commands    : kemu, emu_gen_computefarm, emu_gen_verdi_lib, emu_scan_log"
+    puts stderr "  Commands    : kemu, emu_gen_clocks, emu_gen_computefarm, emu_gen_verdi_lib, emu_scan_log"
 }
 
 module-whatis "KEMU $version - Cadence Palladium IXCOM unified-flow compilation, simulation, and release orchestrator"

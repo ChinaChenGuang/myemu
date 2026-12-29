@@ -8,7 +8,7 @@
 CLI 参数 + database.toml -> Python 解析与严格校验 -> Jinja2 渲染 xxx.csh / xxx.tcl / libmap.rc -> 执行（支持多线程 / 可选 LSF）
 ```
 
-*(注：`computeFarm.json` 生成（`tools/emu_gen_computefarm`）、`clocks.qel` 生成（`tools/emu_gen_clocks`，待 DE CRG 时钟表格输入）、Verdi Lib 库生成（`tools/emu_gen_verdi_lib`，`vhdlcom`/`vericom`）与错误日志快速提取（`tools/emu_scan_log`）拆分为独立专属脚本工具，保持 `kemu` 核心简洁；DE 交付干净可编译的 `*.f` filelist，由 `[[analysis.module]]` 直接消费，不再在 `kemu` 内做 filelist 清洗。)*
+*(注：`computeFarm.json` 生成（`tools/emu_gen_computefarm`）、`clocks.qel` 生成（`tools/emu_gen_clocks`，当前提供基于纯标准库 `.xlsx` 的 try-flow 版本，待 DE CRG 正式表格就绪后对齐列映射）、Verdi Lib 库生成（`tools/emu_gen_verdi_lib`，`vhdlcom`/`vericom`）与错误日志快速提取（`tools/emu_scan_log`）拆分为独立专属脚本工具，保持 `kemu` 核心简洁；DE 交付干净可编译的 `*.f` filelist，由 `[[analysis.module]]` 直接消费，不再在 `kemu` 内做 filelist 清洗。)*
 
 **开发原则**：
 1. **宁可死板也不留冗余写法**：CLI 与配置规范保持严格单一，不引入兼容别名、兜底分支或双形态写法；核心定位是简单可维护的模板渲染与可执行脚本调度工具，而不是“灵活”的通用框架。
@@ -28,7 +28,7 @@ CLI 参数 + database.toml -> Python 解析与严格校验 -> Jinja2 渲染 xxx.
 5. **发起 PR 并请求协作者 Review**：向 `main` 发起 Pull Request，指定协作者 Review；跑通单元测试并等待对方明确 Approve 同意后再 Merge（有评审意见则在原 PR 分支继续修改推送）。
 6. **合并与清理**：Merge 到 `main` 后删除远程分支与本地分支（`git push origin --delete <分支名>`、`git switch main && git pull origin main --prune && git branch -d <分支名>`）；推荐在 GitHub 仓库设置开启 *Automatically delete head branches* 自动删除已合并的远程分支。
 7. **运行环境隔离**：实际跑 Palladium 项目的目录固定在稳定 tag / commit（如 `v0.1`），与日常开发分支分离，避免开发改动打断正在运行的环境。
-8. **当前阶段说明**：M0–M6 以及 M7 的 `tools/emu_gen_computefarm`、`tools/emu_gen_verdi_lib`、`tools/emu_scan_log` 与离线知识字典 `docs/` 均已开发完成并合入 `main`（全量 `unittest` 通过）；`tools/emu_gen_clocks` 待 DE CRG 时钟表格格式就绪后实现（Issue #16），当前进入 Rocky 8 真机实测验证阶段。
+8. **当前阶段说明**：M0–M6 以及 M7 的 `tools/emu_gen_computefarm`、`tools/emu_gen_verdi_lib`、`tools/emu_scan_log`、`tools/emu_gen_clocks`（try-flow Excel 解析版）与离线知识字典 `docs/` 均已开发完成（全量 `unittest` 通过）；待 DE CRG 正式时钟表格格式就绪后按需调整 `tools/emu_gen_clocks` 列映射（Issue #16），当前进入 Rocky 8 真机实测验证阶段。
 
 ---
 
@@ -85,7 +85,7 @@ KEMU/
 │       └── run.tcl.j2
 ├── tools/                      # 解耦的独立专属脚本工具（不写模板，保持 kemu_src 精简）
 │   ├── emu_gen_computefarm     # LSF 队列实时探测并生成 computeFarm.json
-│   ├── emu_gen_clocks          # 解析 DE CRG 时钟表格生成 clocks.qel（待 CRG 表格，Issue #16）
+│   ├── emu_gen_clocks          # 解析 Excel (.xlsx) 时钟表生成 clocks.qel（try-flow 版，待正式 CRG 列映射，Issue #16）
 │   ├── emu_gen_verdi_lib       # 两阶段并行生成 Verdi Lib 库（vhdlcom -> vericom）
 │   └── emu_scan_log            # 流式扫描编译/仿真日志提取高信噪比错误摘要
 ├── docs/                       # 离线单文件交互式代码与规范字典
@@ -147,7 +147,7 @@ KEMU/
 | **M4（已完成）** | 实现 `sim.py`（`--db-path`/`--simdir`/`--session`、`run.tcl`、`sim.csh` 自动准备 `./hw_lib` 软链、`xeDebug -xmlibdirname hw_lib --input run.tcl` 与 `<username>_session_<MMDDHHMMSS>` 会话归集） | 多编译目录切换仿真、软链建立与 `run.tcl` / `sim.csh` 单元测试通过 |
 | **M5（已完成）** | 实现 `release.py`（`tar` 与 `DB` 单层时间戳目录原子输出） | tar 包内容完整性、DB 目录命名、符号链接不越界与缺失文件校验通过 |
 | **M6（已完成）** | 完善全套离线单元测试 `tests/`、IXCOM 示例配置、离线知识字典 `docs/` 与精简 `README.md` | `unittest` 全量通过，`docs/build_dict.py` 零偏差生成字典 |
-| **M7（进行中）** | 实现 `tools/` 独立专属脚本工具：`emu_gen_computefarm`（已完成）、`emu_gen_verdi_lib`（已完成）、`emu_scan_log`（已完成）、`emu_gen_clocks`（待 DE CRG 时钟表格，Issue #16） | 已完成工具均配备独立离线单测，当前进入 Rocky 8 真机实测验证 |
+| **M7（进行中）** | 实现 `tools/` 独立专属脚本工具：`emu_gen_computefarm`（已完成）、`emu_gen_verdi_lib`（已完成）、`emu_scan_log`（已完成）、`emu_gen_clocks`（try-flow `.xlsx` 版已完成，待正式 DE CRG 列映射，Issue #16） | 已完成工具均配备独立离线单测，当前进入 Rocky 8 真机实测验证 |
 
 ---
 

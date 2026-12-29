@@ -32,8 +32,8 @@ ixcom \
   -timescale {{ clk_timescale | default('1ps/1ps', true) }} \
 {% endif %}
   +1xua +targetTop+{{ top }} \
-{% if vaelab_opts or clk_module %}
-  -vaelabargs "{% if vaelab_opts %}{{ vaelab_opts | join(' ') }}{% endif %}{% if vaelab_opts and clk_module %} {% endif %}{% if clk_module %}-iscDelay={{ clk_module }}{% endif %}" \
+{% if vaelab_opts %}
+  -vaelabargs "{{ vaelab_opts | join(' ') }}" \
 {% endif %}
 {% for mod in wipe_modules %}
   -bbcell {{ mod }} \

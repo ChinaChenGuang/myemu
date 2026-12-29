@@ -50,7 +50,7 @@ IXCOM_HOME = '/tools/cadence/IXCOM/2508.s003'
 AXIS_HOME = '${IXCOM_HOME}/share'
 MMP_HOME = '/tools/cadence/mmp/2306/23.06.000.s000'
 # TODO(上机前修改): Rocky 8 真机上的 Xcelium 安装目录与 KEMU 部署目录
-XLM_HOME = '/tools/cadence/XCELIUM/2503'
+XLM_HOME = '/tools/cadence/xcelium/2512.081'
 KEMU_HOME = '/proj/emu/kemu'
 DEMO_DIR = '${KEMU_HOME}/examples/mixed_hdl_demo'
 
@@ -62,7 +62,7 @@ DEMO_DIR = '${KEMU_HOME}/examples/mixed_hdl_demo'
 active = 'horizon_z2'
 
 [emulator.machines]
-horizon_z2 = { host = 'horizon_z2', et3confg = '/match3/scd.et3confg' }
+horizon_z2 = { host = 'horizon_z2', et3confg = '/et3mach/scd.et3confg' }
 # 若机台无需 et3confg 文件、直接通过 XE_HOST 连接，可改用：
 # z2_direct = { host = 'horizon_z2' }
 
@@ -98,6 +98,8 @@ verilog_filelist = ['${DEMO_DIR}/flist/tb_top.f']
 [ixcom]
 # TODO(上机前修改): 按实际机台板卡分配填写（如 '0' / '0-11'，留空则不导出 XE_BOARDS）
 boards = '0'
+# 由 tools/emu_gen_clocks 解析 clocks/mixed_hdl_clocks.xlsx 生成，触发 gen_clk.csh (ixclkgen -> ixcom_clks.sv)
+clocks_qel = '${DEMO_DIR}/clocks/clocks.qel'
 # 说明：compileIXCOM.pdf P45 指出 -bbcell（wipe_modules）仅支持纯 Verilog/SV；
 #       混合语言设计裁剪模拟桩实例必须使用 instance_stubs（-instanceStubFile ./stubConfig，compileIXCOM.pdf P39-P40）
 instance_stubs = ['tb_mixed_top.u_dut.u_ana_sensor']
@@ -106,16 +108,17 @@ compiler_options = ['compilerOption -add {SAProtocol CLASSIC}']
 tie_nets = [['tb_mixed_top.u_dut.scan_mode', '0']]
 # 保留 VHDL -> Verilog 内部连线供运行期 value 查询（xecmdref.pdf P395-P396, P879-P881）
 keep_nets = ['tb_mixed_top.u_dut.vhdl_mac_val']
-# -work tb_lib 解析顶层 tb_mixed_top；-L dut_lib 与 -L vhdl_lib 解析跨库例化（compileIXCOM.pdf P23, xecmdref.pdf P1026/P1058）
+# -work tb_lib 解析顶层 tb_mixed_top；-L dut_lib / -L vhdl_lib / -L ixcom_clks 解析跨库例化（compileIXCOM.pdf P23, xecmdref.pdf P1026/P1058）
+# 注：配置 clocks_qel 后 ixcom_build.csh.j2 会自动添加 -timescale 1ps/1ps，无需在 opts 中重复指定
 opts = [
   '-64',
   '-xmcompile',
   '-work tb_lib',
   '-L dut_lib',
   '-L vhdl_lib',
-  '-timescale 1ns/1ps',
+  '-L ixcom_clks',
   '-rtlchk error',
-  '+nowarn+_IGNORE_DELAY',
+  '+nowarn+IGNORE_DELAY',
 ]
 
 # ------------------------------------------------------------------------------

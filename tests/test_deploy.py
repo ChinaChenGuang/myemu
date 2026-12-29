@@ -52,6 +52,7 @@ class TestDeploy(unittest.TestCase):
             for exe_rel in (
                 "kemu_pkg_test/deploy.csh",
                 "kemu_pkg_test/kemu",
+                "kemu_pkg_test/tools/emu_gen_clocks",
                 "kemu_pkg_test/tools/emu_gen_computefarm",
                 "kemu_pkg_test/tools/emu_gen_verdi_lib",
                 "kemu_pkg_test/tools/emu_scan_log",
@@ -65,6 +66,8 @@ class TestDeploy(unittest.TestCase):
             self.assertIn("kemu_pkg_test/examples/mixed_hdl_demo/mixed_hdl_demo.toml", members)
             self.assertIn("kemu_pkg_test/examples/mixed_hdl_demo/rtl/vhdl/vhdl_mac_core.vhd", members)
             self.assertIn("kemu_pkg_test/examples/mixed_hdl_demo/tb/dpi_mon.cpp", members)
+            self.assertIn("kemu_pkg_test/examples/mixed_hdl_demo/clocks/mixed_hdl_clocks.xlsx", members)
+            self.assertIn("kemu_pkg_test/examples/mixed_hdl_demo/clocks/clocks.qel", members)
             self.assertIn("kemu_pkg_test/examples/cdn_vuart_avip/cdn_vuart_avip.toml", members)
             self.assertIn("kemu_pkg_test/examples/cdn_vuart_avip/vuart_hw.f", members)
             self.assertIn("kemu_pkg_test/examples/cdn_vuart_avip/run_sa.tcl", members)
@@ -186,7 +189,7 @@ class TestDeploy(unittest.TestCase):
             self.assertTrue(ver_file.is_file())
             self.assertIn('set ModulesVersion "0.1.0"', ver_file.read_text(encoding="utf-8"))
             self.assertTrue((prefix / "bin" / "kemu").is_file())
-            for tool_name in ("emu_gen_computefarm", "emu_gen_verdi_lib", "emu_scan_log"):
+            for tool_name in ("emu_gen_clocks", "emu_gen_computefarm", "emu_gen_verdi_lib", "emu_scan_log"):
                 self.assertTrue((prefix / "bin" / tool_name).is_file())
                 self.assertTrue((prefix / "tools" / tool_name).is_file())
             self.assertTrue((prefix / "vendor" / "jinja2" / "__init__.py").is_file())
@@ -273,6 +276,7 @@ class TestDeploy(unittest.TestCase):
             csh_cmd = (
                 f'source "{module_env_csh}" && '
                 "kemu help >/dev/null && "
+                "emu_gen_clocks --help >/dev/null && "
                 "emu_gen_computefarm --help >/dev/null && "
                 "emu_gen_verdi_lib --help >/dev/null && "
                 "emu_scan_log --help >/dev/null && "
@@ -295,6 +299,8 @@ class TestDeploy(unittest.TestCase):
             self.assertEqual(csh_res.returncode, 0, msg=csh_res.stderr or csh_res.stdout)
             self.assertTrue((smoke_com / "ixcom_database" / "libmap.rc").is_file())
             self.assertTrue((smoke_com / "ixcom_database" / "ixcom_build.csh").is_file())
+            self.assertTrue((smoke_com / "rel_db" / "mixed_hdl_demo" / "gen_clk.csh").is_file())
+            self.assertTrue((smoke_com / "rel_db" / "mixed_hdl_demo" / "analysis_ixcom_clks_vlan.csh").is_file())
             self.assertTrue((smoke_com / "rel_db" / "mixed_hdl_demo" / "analysis_vhdl_core_vhan.csh").is_file())
             self.assertTrue((smoke_com / "rel_db" / "mixed_hdl_demo" / "compilerOptions.qel").is_file())
             self.assertTrue((smoke_com / "rel_db" / "mixed_hdl_demo" / "stubConfig").is_file())
@@ -462,7 +468,7 @@ class TestDeploy(unittest.TestCase):
             self.assertIn(f"PATH0={special_prefix / 'bin'}", res_ok.stdout)
             self.assertIn("CONFLICT=kemu", res_ok.stdout)
             self.assertIn("WHATIS=KEMU 0.1.0", res_ok.stdout)
-            self.assertIn("Commands    : kemu, emu_gen_computefarm, emu_gen_verdi_lib, emu_scan_log", res_ok.stderr)
+            self.assertIn("Commands    : kemu, emu_gen_clocks, emu_gen_computefarm, emu_gen_verdi_lib, emu_scan_log", res_ok.stderr)
 
     def test_keyboard_interrupt_returns_130(self) -> None:
         loader = importlib.machinery.SourceFileLoader("emu_pack_deploy", str(_PACK_TOOL))
