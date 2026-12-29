@@ -50,7 +50,7 @@ IXCOM_HOME = '/tools/cadence/IXCOM/2508.s003'
 AXIS_HOME = '${IXCOM_HOME}/share'
 MMP_HOME = '/tools/cadence/mmp/2306/23.06.000.s000'
 # TODO(上机前修改): Rocky 8 真机上的 Xcelium 安装目录与 KEMU 部署目录
-XLM_HOME = '/tools/cadence/XCELIUM/2503'
+XLM_HOME = '/tools/cadence/xcelium/2512.081'
 KEMU_HOME = '/proj/emu/kemu'
 DEMO_DIR = '${KEMU_HOME}/examples/mixed_hdl_demo'
 
