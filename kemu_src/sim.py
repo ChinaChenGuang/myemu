@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 from kemu_src.db_config import (
+    SIM_MODES,
     DbConfig,
     validate_for_command,
     validate_name,
@@ -23,6 +24,9 @@ from kemu_src.runner import CommandExecutor, RunResult, run_script
 SIM_SCRIPT_NAME = "sim.csh"
 RUN_TCL_NAME = "run.tcl"
 SIM_LOG_NAME = "sim.run.log"
+SIM_SW_SCRIPT_NAME = "sim_sw.csh"
+SW_RUN_TCL_NAME = "sw_run.tcl"
+SIM_SW_LOG_NAME = "sim_sw.run.log"
 SESSION_TIMESTAMP_FORMAT = "%m%d%H%M%S"
 
 
@@ -40,6 +44,7 @@ class SimSummary:
     gen_only: bool
     generated_files: tuple[Path, ...]
     run_result: RunResult
+    mode: str = "hw"
 
 
 def resolve_sim_db_path(cfg: DbConfig, db_path: str | Path) -> Path:
@@ -77,20 +82,68 @@ def run_sim(
     simdir: str | Path,
     session: str,
     *,
+    mode: str = "hw",
     gen_only: bool = False,
     templates_dir: Path | None = None,
     executor: CommandExecutor | None = None,
     now: datetime | None = None,
 ) -> SimSummary:
-    """Render `run.tcl` / `sim.csh` under `<simdir>/<session>` and execute `sim.csh`."""
-    validate_for_command(cfg, "sim")
+    """Render and execute SA hardware (`xeDebug`) or software (`xrun -R` on `hw_lib`) sim."""
+    validate_for_command(cfg, "sim", sim_mode=mode)
     resolved_db_path = resolve_sim_db_path(cfg, db_path)
     workdir = resolve_sim_workdir(cfg, simdir, session)
-    machine = cfg.active_machine()
-    session_name = build_session_name(now=now)
 
     _ensure_workdir(workdir)
     renderer = TemplateRenderer(templates_dir or DEFAULT_TEMPLATES_DIR)
+
+    if mode == "sw":
+        sw_run_tcl = renderer.render_to_file(
+            "ixcom/sw_run.tcl.j2",
+            {
+                "db_name": cfg.database.name,
+                "sw_tcl_file": cfg.sim.sw_tcl_file,
+            },
+            workdir / SW_RUN_TCL_NAME,
+            executable=False,
+        )
+        sim_sw_ctx = build_env_header_context(cfg, "sim_sw", workdir)
+        sim_sw_ctx.update(
+            {
+                "db_path": str(resolved_db_path),
+                "sw_opts": list(cfg.sim.sw_opts),
+                "sw_run_tcl": SW_RUN_TCL_NAME,
+            }
+        )
+        sim_sw_script = renderer.render_to_file(
+            "ixcom/sim_sw.csh.j2",
+            sim_sw_ctx,
+            workdir / SIM_SW_SCRIPT_NAME,
+            executable=True,
+        )
+        result = run_script(
+            sim_sw_script,
+            cfg.env,
+            name="sim_sw",
+            cwd=workdir,
+            log_path=workdir / SIM_SW_LOG_NAME,
+            job_name=f"{cfg.database.name}_sim_sw_{session}",
+            gen_only=gen_only,
+            check=True,
+            interactive=True,
+            executor=executor,
+        )
+        return SimSummary(
+            workdir=workdir,
+            db_path=resolved_db_path,
+            session=session,
+            gen_only=gen_only,
+            generated_files=(sw_run_tcl, sim_sw_script),
+            run_result=result,
+            mode=mode,
+        )
+
+    machine = cfg.active_machine()
+    session_name = build_session_name(now=now)
 
     run_tcl = renderer.render_to_file(
         "ixcom/run.tcl.j2",
@@ -143,4 +196,5 @@ def run_sim(
         gen_only=gen_only,
         generated_files=(run_tcl, sim_script),
         run_result=result,
+        mode=mode,
     )

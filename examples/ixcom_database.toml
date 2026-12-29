@@ -155,6 +155,10 @@ runtime_options = [
   'run -swap',
 ]
 # ICE 模式固定配置由项目按手册步骤（DebuggingDesigns.pdf P31：download / configPM -vd|-stb|-la）在此配置
+# [可选 | 默认 ''] kemu sim --mode sw 下在 sw_run.tcl 中 source 的纯软仿 Tcl 脚本（留空默认 run + exit，不含 debug/host/xc on/run -swap）
+# sw_tcl_file = 'sim/run_sw.tcl'
+# [可选 | 默认 []] kemu sim --mode sw 下透传给 xrun -R -64 -xmlibdirname hw_lib 的运行期选项
+# sw_opts = ['-xmfatal NOTEXP', '-status', '-exit']
 
 # ------------------------------------------------------------------------------
 # [8/8] [release] — 数据库发布打包（kemu release --type <tar|DB>）

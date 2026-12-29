@@ -574,6 +574,148 @@ class TestSim(unittest.TestCase):
             self.assertIn(str(lsf_batch_dir / "sim.run.log"), batch_cmd)
             self.assertEqual(batch_kwargs.get("process_group"), 0)
 
+    def test_run_sim_sw_mode_renders_xrun_r_without_hw_commands_and_real_tcsh_symlink(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
+            root = Path(tmp).resolve()
+            fake_bin = root / "fake_bin"
+            fake_bin.mkdir()
+            fake_xrun = fake_bin / "xrun"
+            fake_xrun.write_text(
+                "#!/usr/bin/env tcsh\n"
+                "if ( ! -d ./hw_lib ) exit 31\n"
+                "if ( $?XE_HOST ) exit 32\n"
+                "if ( $?XE_HOST_FILE ) exit 33\n"
+                "echo xrun_sw_ok\n"
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            fake_xrun.chmod(0o755)
+            setup_csh = root / "setup.csh"
+            setup_csh.write_text(f'setenv PATH "{fake_bin}:$PATH"\n', encoding="utf-8")
+
+            db1 = root / "com" / "db1"
+            (db1 / "hw_lib").mkdir(parents=True)
+            db2 = root / "com" / "db2"
+            (db2 / "hw_lib").mkdir(parents=True)
+
+            # SW mode works even when [emulator].active is empty
+            sw_cfg = DbConfig(
+                source_file=root / "sw_only.toml",
+                database=DatabaseSection(name="sw_only", top="tb_top"),
+                env=EnvSection(
+                    emu_root=root,
+                    setup_scripts=[str(setup_csh)],
+                    vars={"XE_HOST": "stale_host", "XE_HOST_FILE": "/stale/et3confg"},
+                ),
+                emulator=EmulatorSection(active="", machines={}),
+                analysis=_make_cfg(root).analysis,
+                ixcom=_make_cfg(root).ixcom,
+                xrun=_make_cfg(root).xrun,
+                sim=SimSection(
+                    runtime_options=["xc on -xt0 -zt0 -tbrun", "run -swap"],
+                    sw_opts=["-xmfatal NOTEXP", "-status", "-exit"],
+                ),
+                release=_make_cfg(root).release,
+            )
+
+            with mock.patch.dict(os.environ, {"XE_HOST": "ext_host", "XE_HOST_FILE": "/ext/conf"}):
+                s1 = run_sim(sw_cfg, str(db1), "runs", "sw_fresh", mode="sw")
+            self.assertEqual(s1.mode, "sw")
+            self.assertEqual(
+                s1.generated_files,
+                (s1.workdir / "sw_run.tcl", s1.workdir / "sim_sw.csh"),
+            )
+            self.assertTrue((s1.workdir / "hw_lib").is_symlink())
+            self.assertEqual((s1.workdir / "hw_lib").resolve(), (db1 / "hw_lib").resolve())
+
+            sim_sw_text = (s1.workdir / "sim_sw.csh").read_text(encoding="utf-8")
+            self.assertIn("unsetenv XE_HOST\n", sim_sw_text)
+            self.assertIn("unsetenv XE_HOST_FILE\n", sim_sw_text)
+            self.assertIn("xrun \\\n  -R \\\n  -64 \\\n  -xmlibdirname hw_lib \\", sim_sw_text)
+            self.assertIn("  -xmfatal NOTEXP \\", sim_sw_text)
+            self.assertIn("  -input sw_run.tcl", sim_sw_text)
+            self.assertNotIn("xeDebug", sim_sw_text)
+
+            sw_tcl_text = (s1.workdir / "sw_run.tcl").read_text(encoding="utf-8")
+            self.assertIn("run\nexit\n", sw_tcl_text)
+            for forbidden in ("debug ", "host ", "xc on", "run -swap", "sdl "):
+                self.assertNotIn(forbidden, sw_tcl_text)
+
+            # Re-running updates symlink; existing real directory is preserved
+            s2 = run_sim(sw_cfg, str(db2), "runs", "sw_fresh", mode="sw")
+            self.assertEqual((s2.workdir / "hw_lib").resolve(), (db2 / "hw_lib").resolve())
+
+            real_hw = root / "runs" / "sw_real" / "hw_lib"
+            real_hw.mkdir(parents=True)
+            marker = real_hw / "keep.txt"
+            marker.write_text("local_copy\n", encoding="utf-8")
+            run_sim(sw_cfg, str(db1), "runs", "sw_real", mode="sw")
+            self.assertFalse(real_hw.is_symlink())
+            self.assertTrue(marker.is_file())
+
+            # Custom sw_tcl_file + CLI --mode sw --gen-only & invalid mode exit 2
+            custom_sw_tcl = root / "sim" / "custom_sw.tcl"
+            toml_path = root / "sw_cli_db.toml"
+            toml_path.write_text(
+                "\n".join(
+                    [
+                        "[database]",
+                        "name = 'sw_cli_db'",
+                        "[env]",
+                        f"emu_root = '{root}'",
+                        "[emulator]",
+                        "active = 'z2'",
+                        "[emulator.machines]",
+                        "z2 = { host = 'emu1' }",
+                        "[sim]",
+                        "sw_tcl_file = 'sim/custom_sw.tcl'",
+                        "sw_opts = ['-xmfatal NOTEXP', '-status', '-exit']",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            out_buf = io.StringIO()
+            with redirect_stdout(out_buf):
+                rc_sw = cli_main(
+                    [
+                        "sim",
+                        "--db",
+                        str(toml_path),
+                        "--db-path",
+                        "com/sw_cli_db",
+                        "--simdir",
+                        "runs",
+                        "--session",
+                        "s_sw",
+                        "--mode",
+                        "sw",
+                        "--gen-only",
+                    ]
+                )
+            self.assertEqual(rc_sw, 0)
+            self.assertIn("OK (gen-only): sim --session s_sw --mode sw", out_buf.getvalue())
+            cli_sw_tcl = (root / "runs" / "s_sw" / "sw_run.tcl").read_text(encoding="utf-8")
+            self.assertIn(f'source "{custom_sw_tcl}"', cli_sw_tcl)
+
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ctx:
+                cli_main(
+                    [
+                        "sim",
+                        "--db",
+                        str(toml_path),
+                        "--db-path",
+                        "com/sw_cli_db",
+                        "--simdir",
+                        "runs",
+                        "--session",
+                        "s_sw",
+                        "--mode",
+                        "invalid",
+                    ]
+                )
+            self.assertEqual(ctx.exception.code, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

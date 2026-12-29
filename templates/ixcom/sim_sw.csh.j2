@@ -1,0 +1,34 @@
+{% include 'shared/_env_header.csh.j2' %}
+{## =========================================================================== ##}
+{## Stage: IXCOM Software Simulation Run (xrun -R on hw_lib, no emulator)      ##}
+{## Reference: DebuggingDesigns.pdf P15 (Software Simulation Mode),             ##}
+{##            xceliumIXCOM.pdf P22-P23 (xrun -R without -xeDebug),             ##}
+{##            compileIXCOM.pdf P92 (xrun -R -input <tcl>), WXE 25.08           ##}
+{## =========================================================================== ##}
+unsetenv XE_HOST
+unsetenv XE_HOST_FILE
+
+{% if db_path %}
+if ( ! -d "{{ db_path }}/hw_lib" ) then
+    echo "ERROR: IXCOM snapshot directory not found: {{ db_path }}/hw_lib"
+    exit 1
+endif
+if ( -l "./hw_lib" ) then
+    ln -snf "{{ db_path }}/hw_lib" ./hw_lib
+    if ( $status != 0 ) exit $status
+else if ( ! -e "./hw_lib" ) then
+    ln -snf "{{ db_path }}/hw_lib" ./hw_lib
+    if ( $status != 0 ) exit $status
+endif
+{% endif %}
+
+xrun \
+  -R \
+  -64 \
+  -xmlibdirname hw_lib \
+{% for opt in sw_opts %}
+  {{ opt }} \
+{% endfor %}
+  -input {{ sw_run_tcl | default('sw_run.tcl', true) }}
+set rc = $status
+if ( $rc != 0 ) exit $rc

@@ -7,6 +7,7 @@ import sys
 
 from kemu_src.build import BuildError, run_build
 from kemu_src.db_config import (
+    SIM_MODES,
     ConfigError,
     DbConfig,
     load_db_config,
@@ -38,12 +39,12 @@ def format_help_text() -> str:
         "Commands:\n"
         "  help     Show usage and canonical examples\n"
         "  build    Compile database (analysis / ixcom / xrun / all / comma-separated)\n"
-        "  sim      Run SA simulation via xeDebug\n"
+        "  sim      Run SA simulation via xeDebug (hw) or xrun -R on hw_lib (sw)\n"
         "  release  Package database into tar.gz or timestamped DB directory\n\n"
         "Examples:\n"
         "  kemu build --db examples/ixcom_database --comdir com --act all [--gen-only]\n"
         "  kemu build --db examples/ixcom_database --comdir com --act analysis,ixcom [--gen-only]\n"
-        "  kemu sim --db examples/ixcom_database --db-path com/ixcom_database --simdir sim --session s1 [--gen-only]\n"
+        "  kemu sim --db examples/ixcom_database --db-path com/ixcom_database --simdir sim --session s1 [--mode hw|sw] [--gen-only]\n"
         "  kemu release --db examples/ixcom_database --comdir com --type tar\n"
     )
 
@@ -72,11 +73,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     build_p.add_argument("--gen-only", action="store_true", help="Render scripts only without executing")
 
-    sim_p = subparsers.add_parser("sim", help="Run SA simulation", allow_abbrev=False)
+    sim_p = subparsers.add_parser("sim", help="Run SA simulation (hw) or software simulation on hw_lib (sw)", allow_abbrev=False)
     sim_p.add_argument("--db", required=True, help="Path to database.toml (.toml optional)")
     sim_p.add_argument("--db-path", required=True, help="Compiled database directory path")
     sim_p.add_argument("--simdir", required=True, help="Simulation output root directory")
     sim_p.add_argument("--session", required=True, help="Simulation session name")
+    sim_p.add_argument(
+        "--mode",
+        choices=SIM_MODES,
+        default="hw",
+        help="Simulation mode: hw (Palladium SA via xeDebug) or sw (Xcelium xrun -R on hw_lib)",
+    )
     sim_p.add_argument("--gen-only", action="store_true", help="Render scripts only without executing")
 
     rel_p = subparsers.add_parser("release", help="Package database artifacts", allow_abbrev=False)
@@ -118,6 +125,7 @@ def _dispatch(args: argparse.Namespace, cfg: DbConfig) -> int:
                 args.db_path,
                 args.simdir,
                 args.session,
+                mode=args.mode,
                 gen_only=args.gen_only,
             )
         except ConfigError as exc:
@@ -128,7 +136,7 @@ def _dispatch(args: argparse.Namespace, cfg: DbConfig) -> int:
             return 1
         mode = "gen-only" if summary.gen_only else "executed"
         print(
-            f"OK ({mode}): sim --session {summary.session} in {summary.workdir} "
+            f"OK ({mode}): sim --session {summary.session} --mode {summary.mode} in {summary.workdir} "
             f"({len(summary.generated_files)} file(s), 1 step(s))"
         )
         return 0
@@ -163,7 +171,8 @@ def main(argv: list[str] | None = None) -> int:
                 validate_name("--session", args.session)
             cfg = load_db_config(args.db)
             act = getattr(args, "act", "")
-            validate_for_command(cfg, args.command, act=act)
+            sim_mode = getattr(args, "mode", "hw")
+            validate_for_command(cfg, args.command, act=act, sim_mode=sim_mode)
         except ConfigError as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
             return 2

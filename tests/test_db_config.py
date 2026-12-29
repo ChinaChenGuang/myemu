@@ -695,6 +695,54 @@ z2 = { host = 'z2' }
             ):
                 self.assertIn(token, run_tcl)
 
+    def test_sim_sw_fields_and_mode_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            p = self._write_toml(
+                root,
+                "\n".join(
+                    [
+                        "[database]",
+                        "name = 'sw_cfg_db'",
+                        "[env]",
+                        f"emu_root = '{root}'",
+                        "[env.vars]",
+                        "SIM_DIR = 'sim'",
+                        "[emulator]",
+                        "active = 'z2'",
+                        "[emulator.machines]",
+                        "z2 = { host = 'emu1' }",
+                        "[sim]",
+                        "sw_tcl_file = '${SIM_DIR}/run_sw.tcl'",
+                        "sw_opts = ['-xmfatal NOTEXP', '-status', '-exit']",
+                    ]
+                )
+                + "\n",
+                "sw_cfg_db.toml",
+            )
+            cfg = load_db_config(str(p))
+            self.assertEqual(cfg.sim.sw_tcl_file, str(root / "sim" / "run_sw.tcl"))
+            self.assertEqual(cfg.sim.sw_opts, ["-xmfatal NOTEXP", "-status", "-exit"])
+            # `sw` mode skips [emulator].active requirement; `hw` mode enforces it
+            from kemu_src.db_config import DbConfig, EmulatorSection
+
+            no_emu_cfg = DbConfig(
+                source_file=cfg.source_file,
+                database=cfg.database,
+                env=cfg.env,
+                emulator=EmulatorSection(active="", machines={}),
+                analysis=cfg.analysis,
+                ixcom=cfg.ixcom,
+                xrun=cfg.xrun,
+                sim=cfg.sim,
+                release=cfg.release,
+            )
+            validate_for_command(no_emu_cfg, "sim", sim_mode="sw")
+            with self.assertRaisesRegex(ConfigError, r"\[emulator\]\.active is required"):
+                validate_for_command(no_emu_cfg, "sim", sim_mode="hw")
+            with self.assertRaisesRegex(ConfigError, "Unsupported simulation --mode"):
+                validate_for_command(no_emu_cfg, "sim", sim_mode="bogus")
+
 
 if __name__ == "__main__":
     unittest.main()

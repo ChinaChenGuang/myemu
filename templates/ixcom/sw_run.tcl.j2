@@ -1,0 +1,20 @@
+{## =========================================================================== ##}
+{## Stage: IXCOM Software Simulation Tcl Script (xrun -R -input)                ##}
+{## Reference: DebuggingDesigns.pdf P15 (Software Simulation Mode),             ##}
+{##            xceliumIXCOM.pdf P22 (no xeDebug host/debug/xc/swap), WXE 25.08   ##}
+{## =========================================================================== ##}
+# Auto-generated IXCOM software simulation script for {{ db_name }}
+{% if sw_tcl_file %}
+
+# Source user software simulation Tcl script
+if { [file exists "{{ sw_tcl_file }}"] } {
+    source "{{ sw_tcl_file }}"
+} else {
+    puts "ERROR: Software simulation script not found: {{ sw_tcl_file }}"
+    exit 1
+}
+{% else %}
+
+run
+exit
+{% endif %}

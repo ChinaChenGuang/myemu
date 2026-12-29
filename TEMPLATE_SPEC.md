@@ -111,6 +111,15 @@
    - `runtime_options` (`list[str]`): `[sim].runtime_options`（固定 Runtime XEL 配置行，已展开 `${VAR}`；非空时逐行原样渲染在 `host {{ emu_host }}` 之后、`tdf_file`/`tcl_file` 之前，用于 ICE/SA 模式固定步骤，如 SA 的 `xeset allowExtraForcing warn` / `xeset mtHost {host1 host2}`（参数化写法，`xecmdref.pdf` P919） / `xc on -xt0 -zt0 -tbrun` / `run -swap`（`DebuggingDesigns.pdf` P49/P53/P57、`xecmdref.pdf` P798/P801/P892/P919/P1215）或 ICE 的 `download` / `configPM -vd|-stb|-la`（`DebuggingDesigns.pdf` P31））。
    - `tdf_file` (`str`): `[sim].tdf_file`（已解析路径；空串则不渲染 `sdl` 段）。
    - `tcl_file` (`str`): `[sim].tcl_file`（已解析路径；空串则不渲染 `source` 段）。
+10. **`ixcom/sim_sw.csh.j2`**
+   - 继承 `shared/_env_header.csh.j2`，显式执行 `unsetenv XE_HOST` / `unsetenv XE_HOST_FILE` 防止硬件主机环境变量泄露；以 `xrun -R -64 -xmlibdirname hw_lib ... -input <sw_run_tcl>` 复用同一份 `hw_lib` 运行纯软件仿真（`DebuggingDesigns.pdf` P15、`xceliumIXCOM.pdf` P22–P23、`compileIXCOM.pdf` P92）。
+   - `db_path` (`str`): CLI `--db-path` 解析后的绝对路径（同 `sim.csh.j2` 安全管理 `./hw_lib` 软链）。
+   - `sw_opts` (`list[str]`): `[sim].sw_opts`（透传给 `xrun -R`，如 `'-xmfatal NOTEXP'`、`'-status'`、`'-exit'`）。
+   - `sw_run_tcl` (`str`): 固定传 `'sw_run.tcl'`，模板以 `-input` 传入。
+11. **`ixcom/sw_run.tcl.j2`**
+   - 纯软件仿真 Tcl 入口，严禁包含 `debug` / `host` / `xc on` / `run -swap` / `sdl` 等硬件或 `xeDebug` XEL 命令（`DebuggingDesigns.pdf` P15、`xceliumIXCOM.pdf` P22）。
+   - `db_name` (`str`): `[database].name`。
+   - `sw_tcl_file` (`str`): `[sim].sw_tcl_file`（已解析绝对路径；非空时检查存在并 `source`，留空时默认输出 `run` 与 `exit`）。
 
 ---
 

@@ -151,6 +151,13 @@ runtime_options = [
   'xc on -xt0 -zt0 -tbrun',
   'run -swap',
 ]
+# 纯软件仿真（kemu sim --mode sw，复用同一份 hw_lib，不占硬件机台；默认 sw_run.tcl 仅执行 run + exit）
+# sw_tcl_file = '${DEMO_DIR}/sim/run_sw.tcl'
+sw_opts = [
+  '-xmfatal NOTEXP',
+  '-status',
+  '-exit',
+]
 
 # ------------------------------------------------------------------------------
 # [8/8] [release] — 数据库发布打包
