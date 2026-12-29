@@ -392,7 +392,7 @@ class TestSim(unittest.TestCase):
                 rc = cli_main(
                     [
                         "sim",
-                        "--db",
+                        "--db-cfg",
                         str(toml_path),
                         "--db-path",
                         "com/sim_cli_db",
@@ -424,7 +424,7 @@ class TestSim(unittest.TestCase):
                 rc_bad = cli_main(
                     [
                         "sim",
-                        "--db",
+                        "--db-cfg",
                         str(toml_path),
                         "--db-path",
                         "   ",
@@ -444,7 +444,7 @@ class TestSim(unittest.TestCase):
                     rc_run = cli_main(
                         [
                             "sim",
-                            "--db",
+                            "--db-cfg",
                             str(toml_path),
                             "--db-path",
                             "com/sim_cli_db",
@@ -704,7 +704,7 @@ class TestSim(unittest.TestCase):
                 rc_sw = cli_main(
                     [
                         "sim",
-                        "--db",
+                        "--db-cfg",
                         str(toml_path),
                         "--db-path",
                         "com/sw_cli_db",
@@ -726,7 +726,7 @@ class TestSim(unittest.TestCase):
                 cli_main(
                     [
                         "sim",
-                        "--db",
+                        "--db-cfg",
                         str(toml_path),
                         "--db-path",
                         "com/sw_cli_db",

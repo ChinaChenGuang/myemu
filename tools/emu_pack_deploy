@@ -127,7 +127,7 @@ def _render_deploy_readme(bundle_name: str, *, include_vendor: bool) -> str:
         "  module use /path/to/install_kemu/modulefiles\n"
         "  module load kemu\n"
         "  kemu help\n"
-        "  kemu build --db <your_db.toml> --comdir <comdir> --act all --gen-only\n"
+        "  kemu build --db-cfg <your_db.toml> --comdir <comdir> --act all --gen-only\n"
         "  emu_gen_clocks --input <clocks.xlsx> --output <clocks.qel>\n"
         "  emu_scan_log --path <comdir_or_simdir>\n"
     )

@@ -101,7 +101,7 @@ KEMU/
 >
 > **模板与 `tools/` 边界**：仅骨架固定且随 `database.toml` / `session` 变化的文件放在 `templates/`；整个项目周期或仅当 CRG/环境更新时生成一次的产物（如 `clocks.qel`、`computeFarm.json`、`verdi_lib`）统一由 `tools/` 独立脚本生成。
 >
-> **`examples/` 命名对齐规则**：每个 `database.toml`（含 `examples/` 下的示例）的文件名主干必须与 `[database].name` 完全一致（如 `examples/ixcom_database.toml` ↔ `[database].name = 'ixcom_database'`），从而 `kemu ... --db <db_name>`（未带 `.toml` 后缀时自动补全）与配置文件一一对应，避免同名歧义；文件名与 DB 名不一致视为非法配置，由 `db_config.py` 在加载时严格校验并报错，不做自动推断或回退。
+> **`examples/` 命名对齐规则**：每个 `database.toml`（含 `examples/` 下的示例）的文件名主干必须与 `[database].name` 完全一致（如 `examples/ixcom_database.toml` ↔ `[database].name = 'ixcom_database'`），从而 `kemu ... --db-cfg <db_name>`（未带 `.toml` 后缀时自动补全）与配置文件一一对应，避免同名歧义；文件名与 DB 名不一致视为非法配置，由 `db_config.py` 在加载时严格校验并报错，不做自动推断或回退。
 
 ---
 
@@ -111,8 +111,8 @@ KEMU/
 - 输出 `build` / `sim` / `release` 的用法说明与典型使用示例。
 
 ### 5.2 `kemu build`
-- `kemu build --db <db_name> --comdir <path> --act <analysis|ixcom|xrun|all|stage1,stage2,...> [--gen-only]`
-  - **唯一参数规范**：仅支持 `--db`（无 `-db` 别名）；`--comdir` 展开 `${VAR}` 后绝对路径直接使用，相对路径以当前工作目录（`$PWD`）为基准解析（如需指向项目根可显式写 `${EMU_ROOT}/...`）。
+- `kemu build --db-cfg <db_name> --comdir <path> --act <analysis|ixcom|xrun|all|stage1,stage2,...> [--gen-only]`
+  - **唯一参数规范**：仅支持 `--db-cfg`（无 `-db` 别名）；`--comdir` 展开 `${VAR}` 后绝对路径直接使用，相对路径以当前工作目录（`$PWD`）为基准解析（如需指向项目根可显式写 `${EMU_ROOT}/...`）。
   - **工作目录**：`<comdir>/<database.name>/`
   - **`--act` 支持的动作**：
     - 单个阶段：`analysis`、`ixcom`、`xrun`
@@ -124,12 +124,12 @@ KEMU/
     - `all`：顺序执行 `analysis` -> `ixcom` -> `xrun`。
 
 ### 5.3 `kemu sim`
-- `kemu sim --db <db_name> --db-path <path> --simdir <path> --session <session_dir> [--gen-only]`
+- `kemu sim --db-cfg <db_name> --db-path <path> --simdir <path> --session <session_dir> [--gen-only]`
   - CLI `--session <session_dir>` 决定外层仿真工作目录 `<simdir>/<session_dir>/`（与 LSF 作业名后缀）；`sim.py` 同时通过 `pwd.getpwuid(os.getuid()).pw_name`（不读外部 `os.environ`）自动生成内层调试会话名 `session_name = <username>_session_<MMDDHHMMSS>`。
   - 在 `<simdir>/<session_dir>/` 下渲染 `run.tcl`（固定先执行 `debug "<db_path>" -session <session_name>` 与 `host <emu_host>` 建立 SA 调试会话与主机上下文，`debug -session` 会在该运行目录下创建 `<session_name>.session/` 并切换当前目录；在 `host` 之后按需原样渲染 `[sim].runtime_options`，再按需加载绝对路径的 `[sim].tdf_file` 与 `[sim].tcl_file`）与 `sim.csh`（注入 `XE_HOST` / `XE_HOST_FILE` 与可选 `DBE_HOST`，检查 `<db_path>/hw_lib` 存在后在运行目录自动建立/更新 `./hw_lib -> <db_path>/hw_lib` 软链，最后运行 `xeDebug -xmlibdirname hw_lib <[sim].opts> --input run.tcl`）。
 
 ### 5.4 `kemu release`
-- `kemu release --db <db_name> --comdir <path> --type <tar|DB>`
+- `kemu release --db-cfg <db_name> --comdir <path> --type <tar|DB>`
   - 从 `<comdir>/<database.name>/` 收集 `[release].include`（缺失即报错中止）：
     - `--type tar`：打包为 `<dest_dir>/<db_prefix>_<name>_<yymmddhhmm>.tar.gz`；
     - `--type DB`：拷贝到单层时间戳目录 `<dest_dir>/<db_prefix>_<name>_<yymmddhhmm>/`。
@@ -141,7 +141,7 @@ KEMU/
 | 阶段           | 任务                                                                                                                                               | 验证方式                                                                            |
 |----------------|----------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------|
 | **M0（已完成）** | 对齐团队协作规则、`PLAN.md`、`TOML_SPEC.md`（8-Section 基线）与 `TEMPLATE_SPEC.md`（13 个模板），清理独立 ICE 残留 | PR #1/#2/#4/#5/#7 已合并，`13/13` 模板 AST 与 `StrictUndefined` 校验通过 |
-| **M1（已完成）** | 重建精简骨架、`cli.py`（仅 `help` / `build` / `sim` / `release`，无二级模式，仅 `--db`）与 `db_config.py`（8-Section IXCOM 基线与严格校验） | `kemu help` 与配置校验全覆盖单元测试通过 |
+| **M1（已完成）** | 重建精简骨架、`cli.py`（仅 `help` / `build` / `sim` / `release`，无二级模式，仅 `--db-cfg`）与 `db_config.py`（8-Section IXCOM 基线与严格校验） | `kemu help` 与配置校验全覆盖单元测试通过 |
 | **M2（已完成）** | 实现 `render.py`（Jinja2 `StrictUndefined`，100% 对齐 `TEMPLATE_SPEC.md` 契约与 AST 校验）与 `runner.py`（`tcsh -f`、全局 `[env]` LSF 调度、`--gen-only`） | AST 契约、LSF 命令拼接、失败日志提示与 `--gen-only` 单元测试通过 |
 | **M3（已完成）** | 实现 `build.py`（`libmap.rc`、`ixclkgen` 独立时钟库、`vlan`/`vhan` 按 `worklib` 并发、`compilerOptions`/`tieNet`/`keepNet`/`stubConfig`、`ixcom` 单次编译、`xrun_comp.csh.j2` 及逗号分隔多阶段 `--act`） | 单阶段、`all` 与多阶段顺序编排及错误隔离单元测试通过 |
 | **M4（已完成）** | 实现 `sim.py`（`--db-path`/`--simdir`/`--session`、`run.tcl`、`sim.csh` 自动准备 `./hw_lib` 软链、`xeDebug -xmlibdirname hw_lib --input run.tcl` 与 `<username>_session_<MMDDHHMMSS>` 会话归集） | 多编译目录切换仿真、软链建立与 `run.tcl` / `sim.csh` 单元测试通过 |

@@ -407,7 +407,7 @@ class TestRelease(unittest.TestCase):
             out_tar = io.StringIO()
             with redirect_stdout(out_tar):
                 rc_tar = cli_main(
-                    ["release", "--db", str(toml_path), "--comdir", "com", "--type", "tar"]
+                    ["release", "--db-cfg", str(toml_path), "--comdir", "com", "--type", "tar"]
                 )
             self.assertEqual(rc_tar, 0)
             self.assertIn("OK: release --type tar ->", out_tar.getvalue())
@@ -417,7 +417,7 @@ class TestRelease(unittest.TestCase):
             out_db = io.StringIO()
             with redirect_stdout(out_db):
                 rc_db = cli_main(
-                    ["release", "--db", str(toml_path), "--comdir", "com", "--type", "DB"]
+                    ["release", "--db-cfg", str(toml_path), "--comdir", "com", "--type", "DB"]
                 )
             self.assertEqual(rc_db, 0)
             self.assertIn("OK: release --type DB ->", out_db.getvalue())
@@ -451,7 +451,7 @@ class TestRelease(unittest.TestCase):
             err_missing = io.StringIO()
             with redirect_stderr(err_missing):
                 rc_missing = cli_main(
-                    ["release", "--db", str(toml_path), "--comdir", "com", "--type", "tar"]
+                    ["release", "--db-cfg", str(toml_path), "--comdir", "com", "--type", "tar"]
                 )
             self.assertEqual(rc_missing, 1)
             self.assertIn("ERROR:", err_missing.getvalue())
@@ -478,14 +478,14 @@ class TestRelease(unittest.TestCase):
             err_cfg = io.StringIO()
             with redirect_stderr(err_cfg):
                 rc_cfg = cli_main(
-                    ["release", "--db", str(toml_path), "--comdir", "com", "--type", "tar"]
+                    ["release", "--db-cfg", str(toml_path), "--comdir", "com", "--type", "tar"]
                 )
             self.assertEqual(rc_cfg, 2)
             self.assertIn("[release].dest_dir is required", err_cfg.getvalue())
 
             with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ctx:
                 cli_main(
-                    ["release", "--db", str(toml_path), "--comdir", "com", "--type", "zip"]
+                    ["release", "--db-cfg", str(toml_path), "--comdir", "com", "--type", "zip"]
                 )
             self.assertEqual(ctx.exception.code, 2)
 

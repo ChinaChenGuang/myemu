@@ -494,21 +494,21 @@
         {
           "lines": "64-74",
           "title": "注册 build 子命令参数（type=_parse_act_arg）",
-          "what_written": "注册 build 子解析器，添加必填参数 --db、--comdir、--act（type=_parse_act_arg, metavar='ACT'），以及布尔开关 --gen-only（action='store_true'）。",
+          "what_written": "注册 build 子解析器，添加必填参数 --db-cfg、--comdir、--act（type=_parse_act_arg, metavar='ACT'），以及布尔开关 --gen-only（action='store_true'）。",
           "what_does": "强制执行 kemu build 时必须指明配置、编译输出目录与阶段（支持单阶段、all 或逗号分隔多阶段如 analysis,ixcom），非法写法在 parse_args 阶段即退出码 2。",
           "why_written": "argparse 的 choices 只能精确匹配固定列表，无法放行 analysis,ixcom；改为自定义 type=_parse_act_arg 校验器既支持多阶段组合，又能保持旧动作/混用 all/重复/空格的退出码 2 一致行为。"
         },
         {
           "lines": "76-87",
           "title": "注册 sim 子命令参数",
-          "what_written": "注册 sim 子解析器，全部使用长选项：--db、--db-path、--simdir、--session（全部 required=True）和可选开关 --gen-only。",
+          "what_written": "注册 sim 子解析器，全部使用长选项：--db-cfg、--db-path、--simdir、--session（全部 required=True）和可选开关 --gen-only。",
           "what_does": "要求仿真前必须明确编译产物目录 --db-path、仿真输出根目录 --simdir 以及当前会话名 --session。",
           "why_written": "注意 --db-path 中间的短横线会被 argparse 自动转成属性名 args.db_path，符合 Python 变量命名规则。"
         },
         {
           "lines": "89-100",
           "title": "注册 release 子命令并汇总返回",
-          "what_written": "注册 release 子解析器，添加 --db、--comdir 与 --type（dest='release_type'，choices=RELEASE_TYPES），最后返回完整 parser。",
+          "what_written": "注册 release 子解析器，添加 --db-cfg、--comdir 与 --type（dest='release_type'，choices=RELEASE_TYPES），最后返回完整 parser。",
           "what_does": "限制发布类型只能选 tar 或 DB，并用 dest='release_type' 把结果存到更语义化的属性名上（避开 Python 内置函数名 type）。",
           "why_written": "用 dest 重命名可以避免覆盖内置名称认知冲突；独立返回 parser 对象而非在函数内部 parse，方便单元测试单独测试参数解析边界。"
         }
@@ -684,14 +684,14 @@
         "公开函数",
         "文件路径校验"
       ],
-      "summary": "处理 --db 参数：允许省略 .toml 后缀并校验文件真实存在于磁盘。",
+      "summary": "处理 --db-cfg 参数：允许省略 .toml 后缀并校验文件真实存在于磁盘。",
       "chunks": [
         {
           "lines": "224-232",
           "title": "去空白、自动补 .toml 后缀并验证为常规文件",
           "what_written": "先 cleaned = db_arg.strip() 检查非空；通过条件表达式决定是否拼 '.toml'；用 candidate.is_file() 确认存在且不是目录。",
-          "what_does": "无论是 --db examples/ixcom_database 还是 --db examples/ixcom_database.toml 都能正确定位到实际文件；找不到或传了目录路径则报 ConfigError。",
-          "why_written": "使用 is_file() 而不是 exists() 可以同时拦住用户把目录路径误传给 --db；仅允许省略扩展名这一个规范习惯，保持接口简洁。"
+          "what_does": "无论是 --db-cfg examples/ixcom_database 还是 --db-cfg examples/ixcom_database.toml 都能正确定位到实际文件；找不到或传了目录路径则报 ConfigError。",
+          "why_written": "使用 is_file() 而不是 exists() 可以同时拦住用户把目录路径误传给 --db-cfg；仅允许省略扩展名这一个规范习惯，保持接口简洁。"
         }
       ],
       "stage": "L2 · 配置加载与严格校验 (db_config.py)",
@@ -2614,12 +2614,12 @@
         "argparse",
         "allow_abbrev=False"
       ],
-      "summary": "构建严格命令行解析器，禁用参数前缀缩写，接收 --db、--comdir、--max-threads 及 6 个阶段的 LSF 附加参数。",
+      "summary": "构建严格命令行解析器，禁用参数前缀缩写，接收 --db-cfg、--comdir、--max-threads 及 6 个阶段的 LSF 附加参数。",
       "chunks": [
         {
           "lines": "783-816",
           "title": "强制规范参数与 6 阶段覆盖参数定义",
-          "what_written": "使用 argparse.ArgumentParser(allow_abbrev=False) 定义必填 --db / --comdir，以及可选 --max-threads 与 FullDesign / Partitions / Buckets / Import / dbgPrepare / remotePDBServers 附加选项。",
+          "what_written": "使用 argparse.ArgumentParser(allow_abbrev=False) 定义必填 --db-cfg / --comdir，以及可选 --max-threads 与 FullDesign / Partitions / Buckets / Import / dbgPrepare / remotePDBServers 附加选项。",
           "what_does": "规范脚本调用接口，防止拼写不全的缩写参数被静默匹配。",
           "why_written": "遵循 Strict over flexible 原则，只认 canonical 参数名，不留兼容别名。"
         }
@@ -2960,7 +2960,7 @@
       "file": "tests/test_cli.py",
       "symbol": "test_canonical_flags_only_no_legacy_aliases()",
       "start_line": 33,
-      "end_line": 68,
+      "end_line": 69,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -2981,7 +2981,7 @@
           "why_written": "贯彻 KEMU『宁可死板也不留冗余』原则，避免双形态参数增加维护负担，且 exit code 2 是 Unix/argparse 约定俗成的用法错误码。"
         },
         {
-          "lines": "48-68",
+          "lines": "48-69",
           "title": "验证禁用长参数缩写（allow_abbrev=False）与合法分支全覆盖",
           "what_written": "构造 abbrev_cases 列表测试 --comd、--ac、--gen、--db-p、--typ 等半截缩写并断言退出码 2；随后循环验证 analysis/ixcom/xrun/all 与 --gen-only 均能解析到正确属性。",
           "what_does": "用 subTest 逐项锁定每个子命令均关闭了 argparse 默认的模糊前缀匹配，并覆盖全部合法 action 值。",
@@ -2993,8 +2993,8 @@
       "id": "test_cli-errors_dispatch_smoke",
       "file": "tests/test_cli.py",
       "symbol": "多阶段 --act 解析、错误处理、_dispatch 钩子、冒烟与 Ctrl+C 中断测试",
-      "start_line": 70,
-      "end_line": 146,
+      "start_line": 71,
+      "end_line": 147,
       "stage": "L6 · 单元测试代码解析 (tests/)",
       "depth": 1,
       "calls": [
@@ -3012,21 +3012,21 @@
       "summary": "测试多阶段 `--act` 解析与非法写法拒绝、非法 `--session` / 缺失配置返回码 2、`_dispatch` 钩子、直接子进程运行 `./kemu` 入口脚本，以及 `KeyboardInterrupt` 清理并返回 130。",
       "chunks": [
         {
-          "lines": "70-93",
+          "lines": "71-94",
           "title": "多阶段 --act 解析放行与非法组合拦截",
           "what_written": "test_multi_stage_act_parsing_and_rejection 逐一验证 analysis,ixcom / ixcom,xrun / analysis,xrun / analysis,ixcom,xrun 正常解析，并校验 all,ixcom / analysis,analysis / 尾逗号 / 前导逗号 / 含空格 / bogus / 空串全部触发 SystemExit(2)。",
           "what_does": "保证自定义 _parse_act_arg 类型转换器放行合法多阶段并严格阻断所有不规范写法。",
           "why_written": "将 --act 从固定枚举改为自定义 _parse_act_arg 类型解析后，必须把非法组合退出码 2 行为用独立单测锁死。"
         },
         {
-          "lines": "95-119",
+          "lines": "96-120",
           "title": "校验错误提前返回退出码 2",
-          "what_written": "分别传含斜杠的 '--session bad/session' 与不存在配置 '--db no_such_db' 调用 main(...)，断言返回码等于 2 且 stderr 包含提示关键字。",
+          "what_written": "分别传含斜杠的 '--session bad/session' 与不存在配置 '--db-cfg no_such_db' 调用 main(...)，断言返回码等于 2 且 stderr 包含提示关键字。",
           "what_does": "确认命令行和配置层的合法性错误均被统一转换成退出码 2。",
           "why_written": "调用方或 CI 脚本可以通过 $? == 2 精确识别配置/参数问题。"
         },
         {
-          "lines": "121-146",
+          "lines": "122-147",
           "title": "Mock 调度钩子、真实进程冒烟与 KeyboardInterrupt 返回 130 测试",
           "what_written": "L121-125 用 mock.patch('kemu_src.cli._dispatch', return_value=0) 验证调度；L127-135 用 subprocess.run 冒烟 ./kemu；L137-146 模拟 _dispatch 抛出 KeyboardInterrupt，验证调用 terminate_active_processes()、stderr 仅打印单行 ERROR: Interrupted by user (Ctrl+C) 无 Traceback 且返回 130。",
           "what_does": "确保 CLI 正常分发、独立可执行与 Ctrl+C 优雅中断清理全部锁定。",
@@ -3983,12 +3983,12 @@
         "CLI",
         "退出码"
       ],
-      "summary": "提供仅 --db/--comdir 的严格命令行接口，按配置错误 2、执行错误 1、Ctrl+C 中断 130、成功 0 的约定返回退出码。",
+      "summary": "提供仅 --db-cfg/--comdir 的严格命令行接口，按配置错误 2、执行错误 1、Ctrl+C 中断 130、成功 0 的约定返回退出码。",
       "chunks": [
         {
           "lines": "825-869",
           "title": "固定 CLI 参数、ConfigError/ToolError/KeyboardInterrupt 分流与成功输出",
-          "what_written": "build_parser 只注册必填 --db 与 --comdir 且关闭参数缩写；main 依次调用 load_verdi_inputs、resolve_verdi_workdir、run_verdi_lib，ConfigError 返回 2、ToolError 返回 1、KeyboardInterrupt 调用 terminate_active_processes() 打印单行中断提示并返回 130，成功时在 stderr 打印任务数并在 stdout 输出 <workdir>/verdi_lib 路径。",
+          "what_written": "build_parser 只注册必填 --db-cfg 与 --comdir 且关闭参数缩写；main 依次调用 load_verdi_inputs、resolve_verdi_workdir、run_verdi_lib，ConfigError 返回 2、ToolError 返回 1、KeyboardInterrupt 调用 terminate_active_processes() 打印单行中断提示并返回 130，成功时在 stderr 打印任务数并在 stdout 输出 <workdir>/verdi_lib 路径。",
           "what_does": "让脚本可被人类或上层自动化稳定调用，stdout 仅保留生成目录路径，Ctrl+C 退出干净无孤儿进程。",
           "why_written": "与 kemu 及 tools/emu_gen_computefarm 保持一致的独立工具 CLI 风格和退出码契约（0/1/2/130）。"
         }
@@ -4091,7 +4091,7 @@
         {
           "lines": "782-841",
           "title": "main() 成功输出、退出码 1/2 与 allow_abbrev 校验",
-          "what_written": "用 mock 替换 _exec_command 测试 --db 自动补 .toml 的成功路径、tcsh -f 执行参数、stdout 仅输出 verdi_lib 路径、stderr 任务计数，以及编译返回 3 -> 退出码 1、缺失 [analysis] -> 退出码 2、--com 缩写被 argparse 拒绝。",
+          "what_written": "用 mock 替换 _exec_command 测试 --db-cfg 自动补 .toml 的成功路径、tcsh -f 执行参数、stdout 仅输出 verdi_lib 路径、stderr 任务计数，以及编译返回 3 -> 退出码 1、缺失 [analysis] -> 退出码 2、--com 缩写被 argparse 拒绝。",
           "what_does": "锁定独立脚本面向 shell 调用方的输出通道和错误码契约。",
           "why_written": "上层流水线依赖退出码区分配置错误与编译失败，并解析 stdout 获取输出目录。"
         },
@@ -5054,7 +5054,7 @@
       "suite": "tests/test_cli.py",
       "name": "test_missing_config_returns_2",
       "lines": "114-119",
-      "scenario": "kemu release --db no_such_db（TOML 文件不存在）",
+      "scenario": "kemu release --db-cfg no_such_db（TOML 文件不存在）",
       "expected": "返回码 2，stderr 包含 not found"
     },
     {
@@ -5664,7 +5664,7 @@
       "name": "test_executable_help_smoke",
       "lines": "956-967",
       "scenario": "校验 tools/emu_gen_verdi_lib 具备 +x 权限并通过 sys.executable 执行 --help",
-      "expected": "帮助输出包含 usage: emu_gen_verdi_lib、--db 与 --comdir 且返回 0"
+      "expected": "帮助输出包含 usage: emu_gen_verdi_lib、--db-cfg 与 --comdir 且返回 0"
     },
     {
       "suite": "tests/test_emu_scan_log.py",
@@ -6029,7 +6029,7 @@
     {
       "term": "Strict over flexible（KEMU 原则）",
       "category": "KEMU 架构规范",
-      "plain": "宁可严格只留一种规范语法（如只认 --db、只认 ${VAR}、加载即要求 [emulator].active），绝不写五花八门的兼容别名和静默回退，把分支数量和维护成本压到最低。",
+      "plain": "宁可严格只留一种规范语法（如只认 --db-cfg、只认 ${VAR}、加载即要求 [emulator].active），绝不写五花八门的兼容别名和静默回退，把分支数量和维护成本压到最低。",
       "related_ids": [
         "cli-build_parser",
         "dbc-expand_vars",

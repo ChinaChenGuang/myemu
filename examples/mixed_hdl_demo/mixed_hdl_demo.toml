@@ -16,11 +16,11 @@
 #   4. [emulator] & [ixcom].boards — 实际 Palladium 机台 host / et3confg / 板卡号
 #
 # Rocky 8 全流程实测命令（先 module use <KEMU_HOME>/modulefiles && module load kemu）：
-#   kemu build   --db <KEMU_HOME>/examples/mixed_hdl_demo/mixed_hdl_demo --comdir com --act all
-#   kemu sim     --db <KEMU_HOME>/examples/mixed_hdl_demo/mixed_hdl_demo \
+#   kemu build   --db-cfg <KEMU_HOME>/examples/mixed_hdl_demo/mixed_hdl_demo --comdir com --act all
+#   kemu sim     --db-cfg <KEMU_HOME>/examples/mixed_hdl_demo/mixed_hdl_demo \
 #                --db-path com/mixed_hdl_demo --simdir sim_runs --session mixed_smoke_01
-#   kemu release --db <KEMU_HOME>/examples/mixed_hdl_demo/mixed_hdl_demo --comdir com --type tar
-#   emu_gen_verdi_lib --db <KEMU_HOME>/examples/mixed_hdl_demo/mixed_hdl_demo --comdir com
+#   kemu release --db-cfg <KEMU_HOME>/examples/mixed_hdl_demo/mixed_hdl_demo --comdir com --type tar
+#   emu_gen_verdi_lib --db-cfg <KEMU_HOME>/examples/mixed_hdl_demo/mixed_hdl_demo --comdir com
 #   emu_scan_log --path com/mixed_hdl_demo
 # ==============================================================================
 

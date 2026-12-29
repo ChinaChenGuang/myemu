@@ -129,10 +129,10 @@ class QueueMetrics:
 
 
 def resolve_db_file(db_arg: str) -> Path:
-    """Normalize `--db` path (append `.toml` if omitted) and verify it exists."""
+    """Normalize `--db-cfg` path (append `.toml` if omitted) and verify it exists."""
     cleaned = db_arg.strip()
     if not cleaned:
-        raise ConfigError("--db must not be empty")
+        raise ConfigError("--db-cfg must not be empty")
     candidate = Path(cleaned if cleaned.endswith(".toml") else f"{cleaned}.toml")
     if not candidate.is_file():
         raise ConfigError(f"Database config file not found: {candidate}")
@@ -787,7 +787,7 @@ def build_parser() -> argparse.ArgumentParser:
         description="Probe LSF queues and generate Palladium computeFarm.json under <comdir>/<db_name>/",
         allow_abbrev=False,
     )
-    parser.add_argument("--db", required=True, help="Path to database.toml (.toml optional)")
+    parser.add_argument("--db-cfg", required=True, help="Path to database.toml (.toml optional)")
     parser.add_argument(
         "--comdir",
         required=True,
@@ -861,7 +861,7 @@ def main(argv: list[str] | None = None) -> int:
         args = parser.parse_args(argv)
 
         try:
-            inputs = load_farm_inputs(args.db)
+            inputs = load_farm_inputs(args.db_cfg)
             out_path = resolve_output_path(
                 inputs.emu_root, args.comdir, inputs.db_name, inputs.env_table
             )

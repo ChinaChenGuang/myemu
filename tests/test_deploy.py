@@ -280,12 +280,12 @@ class TestDeploy(unittest.TestCase):
                 "emu_gen_computefarm --help >/dev/null && "
                 "emu_gen_verdi_lib --help >/dev/null && "
                 "emu_scan_log --help >/dev/null && "
-                f'kemu build --db "$KEMU_HOME/examples/ixcom_database" --comdir "{smoke_com}" --act all --gen-only && '
-                f'kemu build --db "$KEMU_HOME/examples/mixed_hdl_demo/mixed_hdl_demo" --comdir ./rel_db --act all --gen-only && '
-                f'kemu sim --db "$KEMU_HOME/examples/mixed_hdl_demo/mixed_hdl_demo" '
+                f'kemu build --db-cfg "$KEMU_HOME/examples/ixcom_database" --comdir "{smoke_com}" --act all --gen-only && '
+                f'kemu build --db-cfg "$KEMU_HOME/examples/mixed_hdl_demo/mixed_hdl_demo" --comdir ./rel_db --act all --gen-only && '
+                f'kemu sim --db-cfg "$KEMU_HOME/examples/mixed_hdl_demo/mixed_hdl_demo" '
                 f'--db-path ./rel_db/mixed_hdl_demo --simdir ./sim --session smoke_mixed --gen-only && '
-                f'kemu build --db "$KEMU_HOME/examples/cdn_vuart_avip/cdn_vuart_avip" --comdir "{smoke_com}" --act all --gen-only && '
-                f'kemu sim --db "$KEMU_HOME/examples/cdn_vuart_avip/cdn_vuart_avip" '
+                f'kemu build --db-cfg "$KEMU_HOME/examples/cdn_vuart_avip/cdn_vuart_avip" --comdir "{smoke_com}" --act all --gen-only && '
+                f'kemu sim --db-cfg "$KEMU_HOME/examples/cdn_vuart_avip/cdn_vuart_avip" '
                 f'--db-path "{smoke_com}/cdn_vuart_avip" --simdir "{smoke_com}/sim" --session smoke_vuart --gen-only'
             )
             csh_res = subprocess.run(

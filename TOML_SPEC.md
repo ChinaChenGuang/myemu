@@ -20,9 +20,9 @@
 | `[release]` | 交付打包规则 | `dest_dir`、`db_prefix`、`include`、`exclude` |
 
 2. **严格接口与路径规则**：
-   - **唯一 CLI 参数**：仅支持 `--db <db_name>`（无 `-db` 别名；未带 `.toml` 后缀时自动补全），无 `ice`/`ixcom` 二级子命令（统一为 `kemu build` / `kemu sim` / `kemu release`）。
+   - **唯一 CLI 参数**：仅支持 `--db-cfg <db_name>`（无 `-db` 别名；未带 `.toml` 后缀时自动补全），无 `ice`/`ixcom` 二级子命令（统一为 `kemu build` / `kemu sim` / `kemu release`）。
    - **严格环境隔离**：Python 侧绝不读取外部 shell 环境变量；`[env].emu_root` 必须为绝对路径，并在生成的 `.csh` 脚本第 1 行导出 `setenv EMU_ROOT '<emu_root>'`。
-   - **路径基准与变量展开**：TOML 配置内部的相对路径（支持 `../`）统一以 `[env].emu_root` 为基准解析；CLI 配置文件参数 `--db` 按普通文件系统路径相对当前工作目录（`$PWD`）定位（未带 `.toml` 时自动补全，不做 `${VAR}` 展开）；其余 CLI 路径参数（`--comdir` / `--db-path` / `--simdir`）先展开 `${VAR}`，再将相对路径以执行命令时的当前工作目录（`$PWD`）为基准解析（如需指向项目根下路径，可显式写 `${EMU_ROOT}/...` 或绝对路径）；TOML 内部变量引用**只支持 `${VAR}` 写法**（禁止裸 `$VAR`），且仅从 `EMU_ROOT` 与 `[env.vars]` 解析。
+   - **路径基准与变量展开**：TOML 配置内部的相对路径（支持 `../`）统一以 `[env].emu_root` 为基准解析；CLI 配置文件参数 `--db-cfg` 按普通文件系统路径相对当前工作目录（`$PWD`）定位（未带 `.toml` 时自动补全，不做 `${VAR}` 展开）；其余 CLI 路径参数（`--comdir` / `--db-path` / `--simdir`）先展开 `${VAR}`，再将相对路径以执行命令时的当前工作目录（`$PWD`）为基准解析（如需指向项目根下路径，可显式写 `${EMU_ROOT}/...` 或绝对路径）；TOML 内部变量引用**只支持 `${VAR}` 写法**（禁止裸 `$VAR`），且仅从 `EMU_ROOT` 与 `[env.vars]` 解析。
    - **全局一套 LSF 配置**：`bsub`、`queues`、`bsub_opts` 仅在 `[env]` 配置，不在各阶段重复覆写。
    - **书写风格**：UTF-8 + LF；字符串默认用单引号 `'...'`（避免正则 `\` 二次转义）；完整命令行 flag 与参数值写在同一字符串元素中（如 `'-timescale 1ns/1ps'`）。
 
@@ -90,7 +90,7 @@
 
 ### 2.5 `[ixcom]` — IXCOM 编译配置（`ixcom` / `ixclkgen`）
 
-对应 `kemu build --db <db_name> --comdir <path> --act <analysis|ixcom|xrun|all|stage1,stage2,...> [--gen-only]`（支持逗号分隔的无重复多阶段顺序执行，如 `analysis,ixcom`；硬件模式固定启用 `+1xua`）。
+对应 `kemu build --db-cfg <db_name> --comdir <path> --act <analysis|ixcom|xrun|all|stage1,stage2,...> [--gen-only]`（支持逗号分隔的无重复多阶段顺序执行，如 `analysis,ixcom`；硬件模式固定启用 `+1xua`）。
 
 | 字段               | 类型            | 必填 | 默认值 | 说明                                                                                                                                                                                                                                                                                                                                                          |
 |--------------------|-----------------|------|--------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -119,7 +119,7 @@
 
 ### 2.7 `[sim]` — 运行期仿真（硬件加速 `xeDebug` / 软件仿真 `xrun -R`）
 
-对应 `kemu sim --db <db_name> --db-path <path> --simdir <path> --session <session_dir> [--mode hw|sw] [--gen-only]`：
+对应 `kemu sim --db-cfg <db_name> --db-path <path> --simdir <path> --session <session_dir> [--mode hw|sw] [--gen-only]`：
 - **`--mode hw`（默认 · 硬件加速 SA）**：固定以 `xeDebug -xmlibdirname hw_lib ... --input run.tcl` 启动（`xeDebug` 语法与选项见 `xecmdref.pdf` P243–P249；SA 模式运行步骤见 `DebuggingDesigns.pdf` P15, P26–P28, P49–P50）。CLI `--session <session_dir>` 决定外层运行目录 `<simdir>/<session_dir>/`；`--db-path` 用于前置检查 `<db_path>/hw_lib` 是否存在并在运行目录自动创建/更新 `./hw_lib -> <db_path>/hw_lib` 软链，同时作为 `run.tcl` 中 `debug "<db_path>" -session <session_name>` 的 `<dbPath>`；`<session_name>` 由 `sim.py` 通过 `pwd.getpwuid(os.getuid()).pw_name`（不读外部 `os.environ`）自动生成为 `<username>_session_<MMDDHHMMSS>`（如 `chen_session_1216190342`），`debug -session` 会在运行目录内创建 `<session_name>.session/` 并切换为当前目录以归集 `xe.msg`、波形等产物（`xecmdref.pdf` P614–P615）。日志由 `xeDebug` 默认写入 `xeDebug.log`（`xecmdref.pdf` P248）。
 - **`--mode sw`（复用 `hw_lib` 纯软件仿真 · 无硬件机台）**：参考官方 `cdn_vuart_avip` `xm_hwRun_pd_dpi_f.csh` 与 WXE 25.08 手册（`DebuggingDesigns.pdf` P15、`xceliumIXCOM.pdf` P22–P23、`compileIXCOM.pdf` P92、`emulator.pdf` P92、`xecmdref.pdf` P216–P217），渲染 `sim_sw.csh` 与 `sw_run.tcl`：显式 `unsetenv XE_HOST` / `unsetenv XE_HOST_FILE`，安全软链必需的 `hw_lib`/`xc_work` 与存在的编译期 DB 目录（`dbFiles`/`QTDB`/`PDB` 等，供 `libxcrt` 读取 `xc_work/pdb.ucdb` 与 `dbFiles/memoryInfo`）并直接调用 `xrun -R -64 -xmlibdirname hw_lib ... -input sw_run.tcl`，**不包含** `debug`、`host`、`xc on`、`run -swap` 或 `sdl` 命令（默认 `sw_run.tcl` 仅输出 `run` 与 `exit`）。该模式不校验 `[emulator].active`。
 
@@ -136,7 +136,7 @@
 
 ### 2.8 `[release]` — 发布打包配置
 
-对应 `kemu release --db <db_name> --comdir <path> --type <tar|DB>`（收集 `<comdir>/<database.name>/` 下的文件，缺失任意 `include` 项即报错中止）：
+对应 `kemu release --db-cfg <db_name> --comdir <path> --type <tar|DB>`（收集 `<comdir>/<database.name>/` 下的文件，缺失任意 `include` 项即报错中止）：
 - `dest_dir`（必填）、`db_prefix`（默认 `'database'`）、`include`（必填，相对路径模式，支持 `**` 跨目录递归匹配）、`exclude`（可选，基于 `fnmatchcase` 匹配相对路径及祖先目录前缀的单层通配列表，刻意不支持 `**` 递归语法；`include`/`exclude` 均禁止空串、首尾空白、绝对路径与 `..`）。
 - 输出：`--type tar` → `<dest_dir>/<db_prefix>_<name>_<yymmddhhmm>.tar.gz`；`--type DB` → `<dest_dir>/<db_prefix>_<name>_<yymmddhhmm>/`。
 

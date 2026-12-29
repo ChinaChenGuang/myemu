@@ -77,7 +77,7 @@ class TestEmuGenComputefarm(unittest.TestCase):
                 with redirect_stdout(out_buf):
                     rc = tool.main(
                         [
-                            "--db",
+                            "--db-cfg",
                             str(_REPO_ROOT / "examples" / "ixcom_database"),
                             "--comdir",
                             str(abs_comdir),
@@ -164,7 +164,7 @@ Q_FAST = 'verif_r8'
                 with redirect_stdout(out_buf), redirect_stderr(err_buf):
                     rc = tool.main(
                         [
-                            "--db",
+                            "--db-cfg",
                             str(db_toml),
                             "--comdir",
                             "../build_com",
@@ -238,7 +238,7 @@ h2                  ok   8.0   8.0   8.0  99%   0.0   2     0  100G   16G   40G
             err = io.StringIO()
             with mock.patch.object(tool, "_run_lsf_cmd", side_effect=fake_runner):
                 with redirect_stdout(io.StringIO()), redirect_stderr(err):
-                    rc = tool.main(["--db", str(p), "--comdir", "com"])
+                    rc = tool.main(["--db-cfg", str(p), "--comdir", "com"])
             self.assertEqual(rc, 0)
             self.assertIn("WARNING:", err.getvalue())
             data = json.loads((Path(tmp) / "com" / "full_q" / "computeFarm.json").read_text())
@@ -282,7 +282,7 @@ h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  200G
             err = io.StringIO()
             with mock.patch.object(tool, "_run_lsf_cmd", side_effect=fake_closed):
                 with redirect_stderr(err):
-                    rc = tool.main(["--db", str(p), "--comdir", "com"])
+                    rc = tool.main(["--db-cfg", str(p), "--comdir", "com"])
             self.assertEqual(rc, 2)
             self.assertIn("No Open:Active", err.getvalue())
 
@@ -290,7 +290,7 @@ h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  200G
             err2 = io.StringIO()
             with mock.patch.object(tool.subprocess, "run", side_effect=FileNotFoundError("bqueues")):
                 with redirect_stderr(err2):
-                    rc2 = tool.main(["--db", str(p), "--comdir", "com"])
+                    rc2 = tool.main(["--db-cfg", str(p), "--comdir", "com"])
             self.assertEqual(rc2, 2)
             self.assertIn("not found in PATH", err2.getvalue())
 
@@ -302,7 +302,7 @@ h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  200G
             )
             err3 = io.StringIO()
             with redirect_stderr(err3):
-                rc3 = tool.main(["--db", str(p_empty_q), "--comdir", "com"])
+                rc3 = tool.main(["--db-cfg", str(p_empty_q), "--comdir", "com"])
             self.assertEqual(rc3, 2)
             self.assertIn("at least one LSF queue", err3.getvalue())
 
@@ -343,7 +343,7 @@ h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  400G
                 with redirect_stderr(err):
                     rc = tool.main(
                         [
-                            "--db",
+                            "--db-cfg",
                             str(p),
                             "--comdir",
                             "com",
@@ -388,14 +388,14 @@ h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  400G
             )
             with mock.patch.object(tool, "_run_lsf_cmd", side_effect=fake_runner):
                 with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-                    rc = tool.main(["--db", str(p), "--comdir", "com", "--max-threads", "32"])
+                    rc = tool.main(["--db-cfg", str(p), "--comdir", "com", "--max-threads", "32"])
                 self.assertEqual(rc, 0)
                 data = json.loads((Path(tmp) / "com" / "thr" / "computeFarm.json").read_text())
                 self.assertEqual(data["maxCumulativeThreads"], 32)
 
                 err = io.StringIO()
                 with redirect_stderr(err):
-                    rc_bad = tool.main(["--db", str(p), "--comdir", "com", "--max-threads", "0"])
+                    rc_bad = tool.main(["--db-cfg", str(p), "--comdir", "com", "--max-threads", "0"])
                 self.assertEqual(rc_bad, 2)
                 self.assertIn("--max-threads must be >= 1", err.getvalue())
 
@@ -454,14 +454,14 @@ h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  400G
                     err = io.StringIO()
                     with mock.patch.dict(os.environ, {"EXT_Q": "secret_q"}, clear=False):
                         with redirect_stderr(err):
-                            rc = tool.main(["--db", str(p), "--comdir", str(tmp)])
+                            rc = tool.main(["--db-cfg", str(p), "--comdir", str(tmp)])
                     self.assertEqual(rc, 2)
                     self.assertRegex(err.getvalue(), pattern)
 
     def test_abbreviated_cli_flag_rejected(self) -> None:
         parser = tool.build_parser()
         with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as ctx:
-            parser.parse_args(["--db", "x", "--comd", "c"])
+            parser.parse_args(["--db-cfg", "x", "--comd", "c"])
         self.assertEqual(ctx.exception.code, 2)
 
     def test_host_info_exact_status_matching(self) -> None:
@@ -505,7 +505,7 @@ h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  400G
             bad_utf8.write_bytes(b"\xff\xfe[env]\n")
             err = io.StringIO()
             with redirect_stderr(err):
-                rc = tool.main(["--db", str(bad_utf8), "--comdir", "com"])
+                rc = tool.main(["--db-cfg", str(bad_utf8), "--comdir", "com"])
             self.assertEqual(rc, 2)
             self.assertIn("Failed to read config", err.getvalue())
 
@@ -513,7 +513,7 @@ h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  400G
             err2 = io.StringIO()
             with mock.patch.object(Path, "read_text", side_effect=PermissionError("permission denied")):
                 with redirect_stderr(err2):
-                    rc2 = tool.main(["--db", str(perm_toml), "--comdir", "com"])
+                    rc2 = tool.main(["--db-cfg", str(perm_toml), "--comdir", "com"])
             self.assertEqual(rc2, 2)
             self.assertIn("Failed to read config", err2.getvalue())
 
@@ -576,7 +576,7 @@ h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  400G
                     p = self._write_toml(root, content, filename)
                     err = io.StringIO()
                     with redirect_stderr(err):
-                        rc = tool.main(["--db", str(p), "--comdir", "com"])
+                        rc = tool.main(["--db-cfg", str(p), "--comdir", "com"])
                     self.assertEqual(rc, 2)
                     self.assertRegex(err.getvalue(), pattern)
 
@@ -594,7 +594,7 @@ h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  400G
                 with self.subTest(comdir=comdir_arg):
                     err = io.StringIO()
                     with redirect_stderr(err):
-                        rc = tool.main(["--db", str(p), "--comdir", comdir_arg])
+                        rc = tool.main(["--db-cfg", str(p), "--comdir", comdir_arg])
                     self.assertEqual(rc, 2)
                     self.assertIn("--comdir must not expand to empty string", err.getvalue())
 
@@ -610,7 +610,7 @@ h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  400G
                     err = io.StringIO()
                     with mock.patch.object(tool.subprocess, "run", side_effect=exc):
                         with redirect_stderr(err):
-                            rc = tool.main(["--db", str(p), "--comdir", "com"])
+                            rc = tool.main(["--db-cfg", str(p), "--comdir", "com"])
                     self.assertEqual(rc, 2)
                     self.assertIn("Failed to execute LSF command 'bqueues'", err.getvalue())
 
@@ -864,7 +864,7 @@ h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  200G
                 err1 = io.StringIO()
                 with mock.patch.object(tool, "_run_lsf_cmd", side_effect=fake_runner):
                     with redirect_stderr(err1):
-                        rc1 = tool.main(["--db", str(p_bsub_true), "--comdir", "file_as_comdir"])
+                        rc1 = tool.main(["--db-cfg", str(p_bsub_true), "--comdir", "file_as_comdir"])
                 self.assertEqual(rc1, 2)
                 self.assertIn("ERROR: Failed to write", err1.getvalue())
 
@@ -873,7 +873,7 @@ h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  200G
                 with mock.patch.object(tool, "_run_lsf_cmd", side_effect=fake_runner):
                     with mock.patch.object(tool.os, "replace", side_effect=PermissionError("disk full")):
                         with redirect_stderr(err2):
-                            rc2 = tool.main(["--db", str(p_bsub_true), "--comdir", "com_replace_fail"])
+                            rc2 = tool.main(["--db-cfg", str(p_bsub_true), "--comdir", "com_replace_fail"])
                 self.assertEqual(rc2, 2)
                 self.assertIn("ERROR: Failed to write", err2.getvalue())
                 target_dir = root / "com_replace_fail" / "io_err"
@@ -892,7 +892,7 @@ h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  200G
                 err3 = io.StringIO()
                 with mock.patch.object(tool.Path, "unlink", side_effect=PermissionError("read-only")):
                     with redirect_stderr(err3):
-                        rc3 = tool.main(["--db", str(p_bsub_false), "--comdir", "com_unlink_fail"])
+                        rc3 = tool.main(["--db-cfg", str(p_bsub_false), "--comdir", "com_unlink_fail"])
                 self.assertEqual(rc3, 2)
                 self.assertIn("ERROR: Failed to remove stale", err3.getvalue())
 
@@ -911,7 +911,7 @@ h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  200G
                 [
                     sys.executable,
                     str(_TOOL_PATH),
-                    "--db",
+                    "--db-cfg",
                     str(_REPO_ROOT / "examples" / "ixcom_database"),
                     "--comdir",
                     tmp,
@@ -927,7 +927,7 @@ h1                  ok   0.1   0.1   0.1   1%   0.0   1     0  100G   16G  200G
         err = io.StringIO()
         with mock.patch.object(tool, "load_farm_inputs", side_effect=KeyboardInterrupt):
             with redirect_stderr(err):
-                rc = tool.main(["--db", "any", "--comdir", "com"])
+                rc = tool.main(["--db-cfg", "any", "--comdir", "com"])
         self.assertEqual(rc, 130)
         self.assertIn("ERROR: Interrupted by user (Ctrl+C)", err.getvalue())
         self.assertNotIn("Traceback", err.getvalue())

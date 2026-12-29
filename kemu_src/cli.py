@@ -42,10 +42,10 @@ def format_help_text() -> str:
         "  sim      Run SA simulation via xeDebug (hw) or xrun -R on hw_lib (sw)\n"
         "  release  Package database into tar.gz or timestamped DB directory\n\n"
         "Examples:\n"
-        "  kemu build --db examples/ixcom_database --comdir com --act all [--gen-only]\n"
-        "  kemu build --db examples/ixcom_database --comdir com --act analysis,ixcom [--gen-only]\n"
-        "  kemu sim --db examples/ixcom_database --db-path com/ixcom_database --simdir sim --session s1 [--mode hw|sw] [--gen-only]\n"
-        "  kemu release --db examples/ixcom_database --comdir com --type tar\n"
+        "  kemu build --db-cfg examples/ixcom_database --comdir com --act all [--gen-only]\n"
+        "  kemu build --db-cfg examples/ixcom_database --comdir com --act analysis,ixcom [--gen-only]\n"
+        "  kemu sim --db-cfg examples/ixcom_database --db-path com/ixcom_database --simdir sim --session s1 [--mode hw|sw] [--gen-only]\n"
+        "  kemu release --db-cfg examples/ixcom_database --comdir com --type tar\n"
     )
 
 
@@ -62,7 +62,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser("help", help="Show usage and canonical examples", allow_abbrev=False)
 
     build_p = subparsers.add_parser("build", help="Compile database via IXCOM flow", allow_abbrev=False)
-    build_p.add_argument("--db", required=True, help="Path to database.toml (.toml optional)")
+    build_p.add_argument("--db-cfg", required=True, help="Path to database.toml (.toml optional)")
     build_p.add_argument("--comdir", required=True, help="Compile output root directory")
     build_p.add_argument(
         "--act",
@@ -74,7 +74,7 @@ def build_parser() -> argparse.ArgumentParser:
     build_p.add_argument("--gen-only", action="store_true", help="Render scripts only without executing")
 
     sim_p = subparsers.add_parser("sim", help="Run SA simulation (hw) or software simulation on hw_lib (sw)", allow_abbrev=False)
-    sim_p.add_argument("--db", required=True, help="Path to database.toml (.toml optional)")
+    sim_p.add_argument("--db-cfg", required=True, help="Path to database.toml (.toml optional)")
     sim_p.add_argument("--db-path", required=True, help="Compiled database directory path")
     sim_p.add_argument("--simdir", required=True, help="Simulation output root directory")
     sim_p.add_argument("--session", required=True, help="Simulation session name")
@@ -87,7 +87,7 @@ def build_parser() -> argparse.ArgumentParser:
     sim_p.add_argument("--gen-only", action="store_true", help="Render scripts only without executing")
 
     rel_p = subparsers.add_parser("release", help="Package database artifacts", allow_abbrev=False)
-    rel_p.add_argument("--db", required=True, help="Path to database.toml (.toml optional)")
+    rel_p.add_argument("--db-cfg", required=True, help="Path to database.toml (.toml optional)")
     rel_p.add_argument("--comdir", required=True, help="Compile output root directory")
     rel_p.add_argument(
         "--type",
@@ -169,7 +169,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             if args.command == "sim":
                 validate_name("--session", args.session)
-            cfg = load_db_config(args.db)
+            cfg = load_db_config(args.db_cfg)
             act = getattr(args, "act", "")
             sim_mode = getattr(args, "mode", "hw")
             validate_for_command(cfg, args.command, act=act, sim_mode=sim_mode)

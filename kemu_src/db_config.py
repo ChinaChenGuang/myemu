@@ -222,10 +222,10 @@ class DbConfig:
 
 
 def resolve_db_file(db_arg: str) -> Path:
-    """Normalize `--db` path (append `.toml` if omitted) and verify it exists."""
+    """Normalize `--db-cfg` path (append `.toml` if omitted) and verify it exists."""
     cleaned = db_arg.strip()
     if not cleaned:
-        raise ConfigError("--db must not be empty")
+        raise ConfigError("--db-cfg must not be empty")
     candidate = Path(cleaned if cleaned.endswith(".toml") else f"{cleaned}.toml")
     if not candidate.is_file():
         raise ConfigError(f"Database config file not found: {candidate}")
